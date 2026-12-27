@@ -182,6 +182,31 @@ final class ProfileHtmlUnitTest extends TestCase
         $this->assertSame('profile.view.title|<div class="section-card">VIEW</div>', (string) $response->getBody());
     }
 
+    public function testTheWayBackBroughtByTheApplicationSurvivesTheNavigationInsideTheProfile(): void
+    {
+        $back = 'https://app.example/clientes?page=2#row-7';
+        $this->deps['clientStore']->method('defaultRedirectUri')->willReturn('https://app.example/');
+        $this->deps['backLink']->method('accept')->willReturnCallback(fn (string $tenant, SessionInfo $session, ?string $url): ?string => $url === $back ? $url : null);
+        $this->deps['backLink']->method('withIssuer')->willReturnCallback(fn (string $tenant, string $url): string => $url);
+        $rendered = [];
+        $this->deps['viewPanel']->method('render')->willReturnCallback(function (...$args) use (&$rendered): string {
+            $rendered[] = $args[12];
+            return 'PANEL';
+        });
+
+        $first = $this->profile()->view($this->get(['back' => $back]), new Response(), ['tenant' => 'acme']);
+        $cookie = $first->getHeaderLine('Set-Cookie');
+        $again = $this->get()->withCookieParams(['AUTH_SESSION_ID_ACME' => 'cookie-1', 'PROFILE_BACK_ACME' => $back]);
+        $this->profile()->view($again, new Response(), ['tenant' => 'acme']);
+        $foreign = $this->get()->withCookieParams(['AUTH_SESSION_ID_ACME' => 'cookie-1', 'PROFILE_BACK_ACME' => 'https://evil.example/']);
+        $this->profile()->view($foreign, new Response(), ['tenant' => 'acme']);
+
+        $this->assertStringStartsWith('PROFILE_BACK_ACME=' . urlencode($back) . ';', $cookie);
+        $this->assertStringContainsString('Path=/oauth/openid/acme/me;', $cookie);
+        $this->assertStringContainsString('HttpOnly', $cookie);
+        $this->assertSame([$back, $back, 'https://app.example/'], $rendered);
+    }
+
     public function testTheViewHidesThePasskeysWhenTheTenantDisablesThem(): void
     {
         $this->deps['passkeyPolicy']->method('isEnabled')->willReturn(false);

@@ -5,6 +5,7 @@ declare(strict_types=1);
 
 namespace Civi\Lughauth\Features\OAuth\Profile\Infrastructure\Driver\Html;
 
+use Civi\Lughauth\Shared\Infrastructure\Http\Cookie;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Throwable;
@@ -69,6 +70,9 @@ class ProfileHtml
     use LoggerAwareTrait;
     use TracerAwareTrait;
 
+    /** Cookie (per tenant) with the way back to the application while browsing the profile. */
+    private const BACK_COOKIE = 'PROFILE_BACK_';
+
     public function __construct(
         private readonly Context $context,
         private readonly SqlTemplate $sql,
@@ -119,8 +123,15 @@ class ProfileHtml
             $profile = $this->gateway->findByUser($session->userId);
             $translator = $this->translatorFor($request, $profile?->locale ?? '');
             $base = $this->context->getBaseUrl() . '/oauth/openid/' . $tenant . '/me';
-            // Only a URL of an application of this session becomes the way back.
-            $backUrl = $this->backLink->accept($tenant, $session, $this->backCandidate($request))
+            // Only a URL of an application of this session becomes the way back. The one brought
+            // by `back` (or the Referer) is remembered, because the pages of the profile link back
+            // to the view without it.
+            $arrived = $this->backLink->accept($tenant, $session, $this->backCandidate($request));
+            if ($arrived !== null) {
+                $response = $this->backCookie($tenant, $arrived)->attach($response);
+            }
+            $backUrl = $arrived
+                ?? $this->backLink->accept($tenant, $session, $this->rememberedBack($request, $tenant))
                 ?? ($session->clientId !== '' ? $this->clientStore->defaultRedirectUri($tenant, $session->clientId) : null);
             if ($backUrl !== null) {
                 // With iss, the application resumes the session through a silent login.
@@ -1003,6 +1014,35 @@ class ProfileHtml
         }
         $baseHost = parse_url($this->context->getBaseUrl(), PHP_URL_HOST);
         return $baseHost !== null && parse_url($referer, PHP_URL_HOST) === $baseHost ? null : $referer;
+    }
+
+    /**
+     * The way back remembered by an earlier visit to the view, while the user moves between the
+     * pages of the profile. It is checked again against the session like a fresh one.
+     */
+    private function rememberedBack(ServerRequestInterface $request, string $tenant): ?string
+    {
+        $value = $request->getCookieParams()[self::BACK_COOKIE . strtoupper($tenant)] ?? null;
+        return is_string($value) && $value !== '' ? $value : null;
+    }
+
+    /**
+     * Cookie with the way back, only sent to the profile pages of the tenant. Lax: the application
+     * opens the profile with a top-level navigation.
+     */
+    private function backCookie(string $tenant, string $url): Cookie
+    {
+        $base = $this->context->getBaseUrl();
+        $basePath = rtrim((string) (parse_url($base, PHP_URL_PATH) ?? ''), '/');
+        return new Cookie(
+            name: self::BACK_COOKIE . strtoupper($tenant),
+            value: $url,
+            expiration: new \DateInterval('PT8H'),
+            path: $basePath . '/oauth/openid/' . $tenant . '/me',
+            sameSite: true,
+            secure: str_starts_with(strtolower($base), 'https://'),
+            httpOnly: true,
+        );
     }
 
     private function loadSession(ServerRequestInterface $request, string $tenant): ?\Civi\Lughauth\Features\OAuth\Session\Domain\SessionInfo
