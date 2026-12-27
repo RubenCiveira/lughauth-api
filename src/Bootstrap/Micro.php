@@ -25,7 +25,9 @@ use Slim\Psr7\Response;
 use Slim\Factory\AppFactory;
 use Slim\Middleware\ErrorMiddleware;
 use GuzzleHttp\Client;
+use Monolog\Level;
 use Monolog\Logger;
+use Monolog\Handler\StreamHandler;
 use Monolog\Formatter\JsonFormatter;
 use Nimbly\Capsule\Factory\RequestFactory;
 use Nimbly\Capsule\Factory\StreamFactory;
@@ -43,11 +45,13 @@ use Symfony\Component\Cache\Adapter\FilesystemAdapter;
 use Symfony\Component\Cache\Adapter\RedisAdapter;
 use Symfony\Component\Cache\Psr16Cache;
 use Symfony\Component\Lock\LockFactory;
+use Civi\Lughauth\Shared\Infrastructure\Lock\NamespacedLockFactory;
 use Symfony\Component\Lock\Store\FlockStore;
 use Symfony\Component\Lock\Store\RedisStore;
 use Symfony\Component\RateLimiter\Storage\CacheStorage;
 use Symfony\Component\RateLimiter\Storage\StorageInterface;
 use Civi\Lughauth\Shared\AppConfig;
+use Civi\Lughauth\Shared\RuntimeProfile;
 use Civi\Lughauth\Shared\Context;
 use Civi\Lughauth\Shared\Event\EventListenersRegistrarInterface;
 use Civi\Lughauth\Shared\Infrastructure\Audit\AuditablePdoWrapper;
@@ -77,7 +81,8 @@ use Civi\Lughauth\Shared\Infrastructure\TemplateMapper;
 use Civi\Lughauth\Shared\Security\SecurityPlugin;
 use Civi\Lughauth\Bootstrap\Plugin\ErrorsPlugin;
 use Civi\Lughauth\Bootstrap\Plugin\ManagementPlugin;
-use Civi\Lughauth\Bootstrap\Telemetry\InjectResourceAttrsProcessor;
+use Civi\Lughauth\Bootstrap\Provider\Telemetry\InjectResourceAttrsProcessor;
+use Civi\Lughauth\Bootstrap\Provider\Telemetry\BufferedSpanExporter;
 use Civi\Lughauth\Shared\Security\AcrValues;
 
 /**
@@ -108,6 +113,9 @@ use Civi\Lughauth\Shared\Security\AcrValues;
  */
 class Micro
 {
+    /** Seconds between two checks that the background scheduler supervisor is running. */
+    public const int SUPERVISOR_CHECK_SECONDS = 60;
+
     /** @var App|null The Slim application instance, available after build. */
     public ?App $app = null;
 
@@ -144,12 +152,12 @@ class Micro
     private function build(): void
     {
         $depenencies = $this->depenencies;
+        $this->config = new AppConfig();
         $def = $this->def;
         if (!$def) {
-            $def = new MicroConfig();
+            $def = new MicroConfig($this->config);
         }
         $this->definition = $def;
-        $this->config = new AppConfig();
         $cacheFile = $this->storeDir('cache/di-definitions.php');
         if (file_exists($cacheFile)) {
             $defs = require $cacheFile;
@@ -164,6 +172,7 @@ class Micro
             $this->withAudit($defs);
         }
         $this->withContainer($defs, $depenencies);
+        $this->withRedis($defs);
         $this->withCache($defs);
         $this->withLock($defs);
         $this->withLogging($defs);
@@ -173,9 +182,10 @@ class Micro
         if ($this->definition->withTelemetry) {
             $this->withTelementry($defs);
         }
-        if ($this->definition->withMetrics) {
-            $this->withMetrics($defs);
-        }
+        // Always registered, even with the metrics off: the history and histogram management
+        // endpoints and the scheduled dump read them (they only cost when used). The flag
+        // decides whether requests are measured (PrometheusMetricMiddleware).
+        $this->withMetrics($defs);
         if ($this->definition->withRate) {
             $this->withRate($defs);
         }
@@ -229,9 +239,20 @@ class Micro
         $this->app->addRoutingMiddleware();
         CorsMiddleware::register($this->app);
         $this->errorHandler = $this->app->addErrorMiddleware($this->config->develop, null !== $logger, $this->config->develop, $logger);
-        $this->errorHandler->setErrorHandler(Exception::class, function (ServerRequestInterface $request, Exception $exception): ResponseInterface {
-            echo $exception->getTraceAsString();
-            return new Response();
+        $develop = $this->config->develop;
+        $this->errorHandler->setErrorHandler(Exception::class, function (ServerRequestInterface $request, Exception $exception) use ($logger, $develop): ResponseInterface {
+            // An unexpected failure is a 500 (never a 200 with a trace printed in the body): clients
+            // and load balancers must see it failed. The trace goes to the log, and to the body only
+            // in the dev and test profiles.
+            $logger?->error('Unhandled exception: ' . $exception->getMessage(), ['exception' => $exception]);
+            $body = ['error' => 'Internal Server Error'];
+            if ($develop) {
+                $body['detail'] = $exception->getMessage();
+                $body['trace'] = explode("\n", $exception->getTraceAsString());
+            }
+            $response = new Response(500);
+            $response->getBody()->write((string) json_encode($body, JSON_UNESCAPED_SLASHES));
+            return $response->withHeader('Content-Type', 'application/json');
         });
         $container->set(ErrorMiddleware::class, $this->errorHandler);
         $this->interfaces = [];
@@ -264,13 +285,24 @@ class Micro
         if (!is_dir($vardir)) {
             mkdir($vardir, 0777, true);
         }
-        $this->build();
+        try {
+            $this->build();
+        } catch (\Throwable $failure) {
+            // A container that cannot be built is a 500 in JSON: with display_errors on, PHP
+            // would print the fatal error with a 200 and clients would take it for an answer.
+            $this->failStartup($failure);
+            return;
+        }
         if ($this->app === null || $this->container === null) {
             throw new \RuntimeException('Micro application not built');
         }
-        $this->registerManagers($this->app, $this->container);
-        $lockFile = fopen($vardir.'startup.lock', 'c');
+        if ($this->definition === null || $this->definition->withManagement) {
+            $this->registerManagers($this->app, $this->container);
+        }
         $startUpFile = $vardir.'startup.flag';
+        // Once started, a request only checks the flag (a stat): the lock is opened only while the
+        // startup tasks have not run, and the flag is checked again under it.
+        $lockFile = file_exists($startUpFile) ? false : fopen($vardir.'startup.lock', 'c');
         if ($lockFile !== false && flock($lockFile, LOCK_EX | LOCK_NB)) {
             if (!file_exists($startUpFile)) {
                 $logger = $this->container->has(LoggerInterface::class)
@@ -328,6 +360,24 @@ class Micro
         $this->plugins[] = $base;
     }
 
+    /**
+     * Answers a request whose application could not be built: a 500 in JSON, the detail in the
+     * PHP error log (and in the body only in the dev and test profiles).
+     */
+    private function failStartup(\Throwable $failure): void
+    {
+        error_log('Unable to build the application: ' . $failure->getMessage() . "\n" . $failure->getTraceAsString());
+        $body = ['error' => 'Internal Server Error'];
+        if ($this->config !== null && $this->config->develop) {
+            $body['detail'] = $failure->getMessage();
+        }
+        if (!headers_sent()) {
+            http_response_code(500);
+            header('Content-Type: application/json');
+        }
+        echo json_encode($body, JSON_UNESCAPED_SLASHES);
+    }
+
     private function ensureBackgroundSupervisor(): void
     {
         if (isset($_ENV['DISABLE_SUPERVISOR']) && $_ENV['DISABLE_SUPERVISOR'] !== '') {
@@ -340,6 +390,14 @@ class Micro
         $scriptName = $this->resolveScriptName();
         $url = $scheme . '://' . ($_SERVER['SERVER_NAME'] ?? 'localhost') . ':' . ($_SERVER['SERVER_PORT'] ?? 80)
                     . dirname($scriptName) . '/cron';
+        // At most once a minute per installation: the time of a marker file says when it was last
+        // checked (a stat, without opening the supervisor lock and pid files on every request).
+        $marker = $this->storeDir('supervisor.checked');
+        $checkedAt = @filemtime($marker);
+        if ($checkedAt !== false && time() - $checkedAt < self::SUPERVISOR_CHECK_SECONDS) {
+            return;
+        }
+        @touch($marker);
         $supervisor = new Supervisor(dirname(__DIR__, 2));
         $supervisor->ensureRunning($url);
     }
@@ -359,28 +417,36 @@ class Micro
             $name = $config->name;
             $endpoint = $config->get("app.telemetry.collector.url");
             if ($endpoint) {
+                // OTLP over HTTP with protobuf (port 4318, path /v1/traces). Headers, for a collector
+                // that asks for credentials: "Name=value,Other=value", as OTEL_EXPORTER_OTLP_HEADERS.
                 $transport = (new PsrTransportFactory())->create(
-                    endpoint: $endpoint, // URL del OTLP endpoint
-                    contentType: 'application/x-protobuf',        // Protobuf es el estándar OTLP
-                    headers: []                                   // opcional: ['Authorization' => 'Bearer ...']
+                    endpoint: $endpoint,
+                    contentType: 'application/x-protobuf',
+                    headers: self::collectorHeaders((string) $config->get('app.telemetry.collector.headers', '')),
+                    // A collector that does not answer holds the FPM worker after the response: keep
+                    // the wait short (the library default is 10 s and 3 retries).
+                    timeout: (float) $config->get('app.telemetry.collector.timeout', 2.0),
+                    maxRetries: (int) $config->get('app.telemetry.collector.max-retries', 1)
                 );
-                $exporter = new SpanExporter($transport);
+                // One request to the collector per API request, not one per span.
+                $exporter = new BufferedSpanExporter(new SpanExporter($transport));
             } else {
                 $base = $config->get('app.telemetry.exporter.path', $this->storeDir('trace'));
                 if (!is_dir($base)) {
                     mkdir($base, 0777, true);
                 }
-                $exporter = new SpanJsonGzipRotatingFileExporter($base . '/' . $name . '-telemetry.json', 10);
+                $segment = (int) ((float) $config->get('app.telemetry.exporter.segment-mb', 16) * 1024 * 1024);
+                $exporter = new SpanJsonGzipRotatingFileExporter($base . '/' . $name . '-telemetry.json', 10, segmentBytes: $segment);
             }
             return $exporter;
         };
         $def[TracerInterface::class] = function (SpanExporterInterface $exporter, AppConfig $config, Context $context): TracerInterface {
             $resource = ResourceInfo::create(Attributes::create([
-                'service.name'        => 'phylax-logs',
-                'service.namespace'   => 'backoffice',
-                'service.version'     => '1.4.2',
+                'service.name'        => (string) $config->get('app.name', 'php-service'),
+                'service.namespace'   => (string) $config->get('app.telemetry.service-namespace', ''),
+                'service.version'     => (string) $config->get('app.version', '1'),
                 'service.instance.id' => php_uname('n') . '-' . (string) getmypid(),
-                'deployment.environment' => 'prod',
+                'deployment.environment' => RuntimeProfile::of($config),
             ]));
             $processor = new InjectResourceAttrsProcessor($exporter, $context);
             $provider = (new TracerProviderBuilder())
@@ -395,7 +461,7 @@ class Micro
     {
         $def[StorageInterface::class] = function (ContainerInterface $container, AppConfig $conf): StorageInterface {
             if ("redis" === $conf->get("app.state.vault.engine")) {
-                return new CacheStorage(new RedisAdapter(new \Redis()));
+                return new CacheStorage(new RedisAdapter($container->get(\Redis::class), self::cacheNamespace($conf) . '.rate'));
             } else {
                 return new PdoRateLimiterStorage($container->get(PDO::class));
             }
@@ -414,7 +480,8 @@ class Micro
         };
         $def[CollectorRegistry::class] = function (ContainerInterface $container, AppConfig $conf): CollectorRegistry {
             if ("redis" === $conf->get("app.state.vault.engine")) {
-                $storage = new StorageRedis();
+                StorageRedis::setPrefix(self::cacheNamespace($conf) . ':PROMETHEUS_');
+                $storage = StorageRedis::fromExistingConnection($container->get(\Redis::class));
             } else {
                 $storage = new StoragePDO($container->get(PDO::class), '_prometheus_');
             }
@@ -426,12 +493,13 @@ class Micro
     {
         $def[AuditContext::class] = \DI\autowire(AuditContext::class);
         $def[AuditMiddleware::class] = function (Container $container, Context $appContext, AppConfig $conf): AuditMiddleware {
-            $pdo = $container->get('DIRECT_PDO');
+            // The connection opens only when the request writes an audit record or purges.
+            $pdo = fn (): PDO => $container->get('DIRECT_PDO');
             $context = $container->get(AuditContext::class);
             return new AuditMiddleware($pdo, $context, $appContext, $conf, $container->get(LockFactory::class));
         };
         $def[AuditQueryService::class] = function (Container $container): AuditQueryService {
-            $pdo = $container->get('DIRECT_PDO');
+            $pdo = fn (): PDO => $container->get('DIRECT_PDO');
             return new AuditQueryService($pdo);
         };
     }
@@ -443,13 +511,13 @@ class Micro
 
     private function withCache(array &$def): void
     {
-        $def[CacheInterface::class] = function (AppConfig $conf): CacheInterface {
+        $def[CacheInterface::class] = function (ContainerInterface $container, AppConfig $conf): CacheInterface {
             if ("redis" === $conf->get("app.state.vault.engine")) {
                 $interval = new DateInterval($conf->get('app.cache.lifetime', 'PT2H'));
                 $now = new \DateTimeImmutable();
                 $future = $now->add($interval);
                 $defaultLifetime = $future->getTimestamp() - $now->getTimestamp();
-                return new Psr16Cache(new RedisAdapter(new \Redis(), $conf->get('app.cache.namespace', ''), $defaultLifetime));
+                return new Psr16Cache(new RedisAdapter($container->get(\Redis::class), self::cacheNamespace($conf), $defaultLifetime));
             } else {
                 $dir = $this->storeDir('cache');
                 if (!is_dir($dir)) {
@@ -465,9 +533,7 @@ class Micro
         $definition = $this->definition ?? new MicroConfig();
         if ($definition->withAudit) {
             $def['DIRECT_PDO'] = function (AppConfig $config): PDO {
-                return new PDO($config->get('database.url'), $config->get('database.username'), $config->get('database.password'), [
-                    PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION
-                ]);
+                return new PDO($config->get('database.url'), $config->get('database.username'), $config->get('database.password'), self::pdoOptions($config));
             };
             $def[PDO::class] = function (Container $container, AppConfig $config): PDO {
                 $context = $container->get(AuditContext::class);
@@ -477,22 +543,99 @@ class Micro
             };
         } else {
             $def[PDO::class] = function (AppConfig $config): PDO {
-                return new PDO($config->get('database.url'), $config->get('database.username'), $config->get('database.password'), [
-                    PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION
-                ]);
+                return new PDO($config->get('database.url'), $config->get('database.username'), $config->get('database.password'), self::pdoOptions($config));
             };
         }
     }
 
+    /**
+     * Options of the plain connections. With database.persistent each FPM worker keeps its connection
+     * between requests instead of opening one per request (as a pool would): fewer handshakes and no
+     * sockets in TIME_WAIT under load. The audited connection cannot be persistent, because PHP refuses
+     * a statement class on a persistent PDO, so it only applies when the audit is off and to DIRECT_PDO.
+     * A persistent connection keeps its session state: whatever a request leaves open (a transaction, a
+     * session variable) reaches the next one of that worker.
+     *
+     * @return array<int, mixed>
+     */
+    private static function pdoOptions(AppConfig $config): array
+    {
+        $options = [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION];
+        if ($config->is('database.persistent', false)) {
+            $options[PDO::ATTR_PERSISTENT] = true;
+        }
+        return $options;
+    }
+
+    /**
+     * Headers of the OTLP collector from "Name=value,Other=value" (values may be URL-encoded,
+     * as in OTEL_EXPORTER_OTLP_HEADERS). Entries without a name are ignored.
+     *
+     * @return array<string, string>
+     */
+    public static function collectorHeaders(string $spec): array
+    {
+        $headers = [];
+        foreach (explode(',', $spec) as $entry) {
+            $pair = explode('=', $entry, 2);
+            $name = trim($pair[0]);
+            if ($name === '' || count($pair) < 2) {
+                continue;
+            }
+            $headers[$name] = rawurldecode(trim($pair[1]));
+        }
+        return $headers;
+    }
+
+    /**
+     * Namespace of the keys this installation keeps in a shared store (Redis): app.cache.namespace
+     * plus, unless app.cache.namespace-scope is "shared", a short hash of the database it uses.
+     * Two installations of the same application (same issuer URL, different databases) on one
+     * Redis would otherwise read each other's cached keys: for example a JWKS from the other
+     * database, which rejects every token until it expires.
+     */
+    public static function cacheNamespace(AppConfig $conf): string
+    {
+        $base = (string) $conf->get('app.cache.namespace', '');
+        if ('shared' === $conf->get('app.cache.namespace-scope', 'database')) {
+            return $base;
+        }
+        $installation = substr(hash('sha256', $conf->get('database.url', '') . '|' . $conf->get('database.username', '')), 0, 8);
+        return '' === $base ? $installation : $base . '_' . $installation;
+    }
+
+    /**
+     * One redis connection per request, shared by the cache, the locks, the rate limiter and the
+     * metrics (each used to open its own, to localhost). Host and port come from app.state.redis;
+     * with app.state.redis.persistent each FPM worker keeps it between requests.
+     */
+    private function withRedis(array &$def): void
+    {
+        $def[\Redis::class] = function (AppConfig $conf): \Redis {
+            $redis = new \Redis();
+            $host = (string) $conf->get('app.state.redis.host', '127.0.0.1');
+            $port = (int) $conf->get('app.state.redis.port', 6379);
+            $timeout = (float) $conf->get('app.state.redis.timeout', 2.0);
+            if ($conf->is('app.state.redis.persistent', false)) {
+                $redis->pconnect($host, $port, $timeout);
+            } else {
+                $redis->connect($host, $port, $timeout);
+            }
+            $password = (string) $conf->get('app.state.redis.password', '');
+            if ('' !== $password) {
+                $redis->auth($password);
+            }
+            return $redis;
+        };
+    }
+
     private function withLock(array &$def): void
     {
-        $def[LockFactory::class] = function (AppConfig $conf): LockFactory {
+        $def[LockFactory::class] = function (ContainerInterface $container, AppConfig $conf): LockFactory {
             if ("redis" === $conf->get("app.state.vault.engine")) {
-                $store = new RedisStore(new \Redis());
-            } else {
-                $store = new FlockStore();
+                return new NamespacedLockFactory(new RedisStore($container->get(\Redis::class)), self::cacheNamespace($conf));
             }
-            return new LockFactory($store);
+            return new LockFactory(new FlockStore());
         };
     }
 
@@ -500,11 +643,19 @@ class Micro
     {
         $def[LoggerInterface::class] = function (AppConfig $config, TraceContextProcessor $tracer): LoggerInterface {
             $name = $config->name;
-            $base = $this->storeDir('log');
-            if (!is_dir($base)) {
-                mkdir($base, 0777, true);
+            // DEBUG only in the dev and test profiles: every list writes several debug lines.
+            $level = Level::fromName((string) $config->get('app.log.level', $config->develop ? 'debug' : 'info'));
+            if ('stderr' === $config->get('app.log.target', 'file')) {
+                // Containers: FPM collects it (catch_workers_output) and no file is opened.
+                $handler = new StreamHandler('php://stderr', $level);
+            } else {
+                $base = $this->storeDir('log');
+                if (!is_dir($base)) {
+                    mkdir($base, 0777, true);
+                }
+                $segment = (int) ((float) $config->get('app.log.segment-mb', 16) * 1024 * 1024);
+                $handler = new MonologGzipRotatingFileHandler($base . "/".$name.".jsonl", 10, $level, segmentBytes: $segment);
             }
-            $handler = new MonologGzipRotatingFileHandler($base . "/".$name.".jsonl", 10);
             $handler->setFormatter(new JsonFormatter(JsonFormatter::BATCH_MODE_NEWLINES));
             $logger = new Logger($name, [$handler]);
             $logger->pushProcessor($tracer);

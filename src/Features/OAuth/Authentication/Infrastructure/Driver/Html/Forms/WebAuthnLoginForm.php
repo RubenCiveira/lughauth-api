@@ -5,6 +5,8 @@ declare(strict_types=1);
 
 namespace Civi\Lughauth\Features\OAuth\Authentication\Infrastructure\Driver\Html\Forms;
 
+use InvalidArgumentException;
+use JsonException;
 use Override;
 use Psr\Http\Message\ResponseInterface;
 use Civi\Lughauth\Features\OAuth\Authentication\Application\AuthenticateUser;
@@ -12,213 +14,88 @@ use Civi\Lughauth\Features\OAuth\Authentication\Domain\IdentificationMethod;
 use Civi\Lughauth\Features\OAuth\Authentication\Domain\AuthenticationResult;
 use Civi\Lughauth\Features\OAuth\Authentication\Domain\Exception\LoginException;
 use Civi\Lughauth\Features\OAuth\Authentication\Domain\StepInput;
-use Civi\Lughauth\Features\OAuth\Authentication\Domain\StepName;
 use Civi\Lughauth\Features\OAuth\Authentication\Domain\StepResult;
-use Civi\Lughauth\Features\OAuth\Theme\Application\DecorateHtml;
-use Civi\Lughauth\Features\OAuth\Authentication\Infrastructure\Driver\Html\Services\HtmlSecurer;
-use Civi\Lughauth\Features\OAuth\WebAuthn\Domain\Gateway\WebAuthnChallengeGateway;
-use Civi\Lughauth\Features\Access\Tenant\Domain\Gateway\TenantQueryRepositoryGateway;
-use Civi\Lughauth\Shared\Infrastructure\Translation\MessageProvider;
+use Civi\Lughauth\Features\OAuth\WebAuthn\Application\Usecase\FinishAuthentication\FinishAuthenticationUsecase;
+use Civi\Lughauth\Features\OAuth\WebAuthn\Domain\Exception\WebAuthnException;
+use Civi\Lughauth\Features\OAuth\WebAuthn\Infrastructure\Driver\WebAuthnRelyingParty;
+use Civi\Lughauth\Shared\Exception\NotFoundException;
+use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
 
 /**
- * Login step form that enables passwordless authentication using WebAuthn / FIDO2 passkeys.
+ * Sign-in with a passkey: the webauthn-login step of the authorize flow.
  *
- * This form renders a button that triggers the browser's WebAuthn credential selection dialog.
- * All WebAuthn ceremony steps — fetching a challenge from the begin endpoint, calling
- * navigator.credentials.get(), and posting the signed assertion to the finish endpoint — are
- * performed entirely in JavaScript injected by the render method. On a successful assertion
- * the finish endpoint marks the challenge as verified and stores the resolved username; the
- * form's hidden fields then carry the challenge ID back to the server via a standard POST.
+ * The login page (LoginForm) carries a hidden passkey form that /oauth/assets/webauthn.js shows
+ * when the browser supports WebAuthn. On a click, or when the user picks a passkey in the
+ * username autofill, the script asks the begin endpoint for a challenge, runs
+ * navigator.credentials.get() and posts here the challenge id and the assertion as JSON.
  *
- * During the authenticate phase, the challenge record is retrieved from WebAuthnChallengeGateway
- * and validated for both the verified flag and expiry. If valid, the challenge's verified
- * username is used to update the challenges state and pre-authenticate the user. Expired or
- * unverified challenges result in a LoginException with wrong-credentials.
- *
- * Relationships: uses WebAuthnChallengeGateway for challenge lookup, TenantQueryRepositoryGateway to
- * resolve the tenant UUID, AuthenticateUser for post-assertion pre-authentication, and
- * HtmlSecurer / DecorateHtml for rendering.
+ * FinishAuthenticationUsecase checks the assertion (origin and rp id of WebAuthnRelyingParty,
+ * user verification required) and consumes the challenge. A valid answer identifies the user and
+ * proves two factors, possession plus PIN or biometrics: the flow goes on as after a password and
+ * an OTP (terms, consents, then the redirect with the code), with amr hwk, user and mfa. Any
+ * failure shows the login form again with the PASSKEY_FAILED error.
  */
 class WebAuthnLoginForm implements StepForm
 {
+    use LoggerAwareTrait;
+
     public function __construct(
-        private readonly MessageProvider $messages,
         private readonly AuthenticateUser $authenticator,
-        private readonly DecorateHtml $decorator,
-        private readonly HtmlSecurer $securer,
-        private readonly WebAuthnChallengeGateway $challengeGateway,
-        private readonly TenantQueryRepositoryGateway $tenants,
+        private readonly LoginForm $loginForm,
+        private readonly FinishAuthenticationUsecase $finishAuthentication,
+        private readonly WebAuthnRelyingParty $relyingParty,
     ) {
     }
 
     /**
-     * Renders the WebAuthn login page with the authenticator button and ceremony JavaScript.
-     *
-     * Injects an inline script that orchestrates the full WebAuthn get-credential ceremony:
-     * fetching the challenge from the begin endpoint, invoking navigator.credentials.get(),
-     * posting the assertion to the finish endpoint, and auto-submitting the hidden form with
-     * the challenge ID on success.
+     * There is no page of its own: the passkey button lives on the login page.
      */
     #[Override]
     public function render(StepInput $input, ResponseInterface $response, ?AuthenticationResult $error): StepResult
     {
-        $locale = $input->context->locale;
-        $tenant = $input->context->tenant;
-        $step = StepName::WEBAUTHN_LOGIN->value;
-        $backStep = StepName::LOGIN->value;
-
-        $js = $this->securer->configureScripts([
-            $this->securer->addSign('sign'),
-        ]);
-
-        $translator = $this->messages->messages('forms', $locale, __DIR__ . '/../../Translations');
-        $title = $translator->get('webauthn.title');
-        $help = $translator->get('webauthn.help');
-        $buttonLabel = $translator->get('webauthn.authenticate');
-        $backText = $translator->get('webauthn.back-text', [
-            '<input class="inline" type="submit" value="' . $translator->get('webauthn.back-label') . '" />',
-        ]);
-
-        $errorCode = $error?->error;
-        $errorHtml = $errorCode !== null && $errorCode !== ''
-            ? '<p class="error">' . $translator->get('webauthn.error-format', [$translator->get('error.' . strtolower($errorCode))]) . '</p>'
-            : '';
-
-        $authenticateBeginPath = "/oauth/openid/{$tenant}/webauthn/authenticate/begin";
-        $authenticateFinishPath = "/oauth/openid/{$tenant}/webauthn/authenticate/finish";
-
-        $webAuthnScript = <<<JS
-            <script>
-            (function() {
-                function b64url(bytes) {
-                    return btoa(String.fromCharCode(...new Uint8Array(bytes)))
-                        .replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '');
-                }
-                function fromB64url(str) {
-                    str = str.replace(/-/g, '+').replace(/_/g, '/');
-                    while (str.length % 4) str += '=';
-                    return Uint8Array.from(atob(str), c => c.charCodeAt(0));
-                }
-
-                document.getElementById('webauthn-btn').addEventListener('click', async function() {
-                    const statusEl = document.getElementById('webauthn-status');
-                    statusEl.textContent = '';
-                    try {
-                        const beginRes = await fetch('{$authenticateBeginPath}', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'});
-                        const options = await beginRes.json();
-
-                        const publicKey = {
-                            challenge: fromB64url(options.challenge),
-                            timeout: options.timeout || 60000,
-                            rpId: options.rpId,
-                            userVerification: options.userVerification || 'preferred',
-                        };
-
-                        const credential = await navigator.credentials.get({publicKey});
-
-                        const credPayload = {
-                            id: credential.id,
-                            rawId: b64url(credential.rawId),
-                            type: credential.type,
-                            response: {
-                                clientDataJSON: b64url(credential.response.clientDataJSON),
-                                authenticatorData: b64url(credential.response.authenticatorData),
-                                signature: b64url(credential.response.signature),
-                                userHandle: credential.response.userHandle ? b64url(credential.response.userHandle) : null,
-                            },
-                        };
-
-                        const finishRes = await fetch('{$authenticateFinishPath}', {
-                            method: 'POST',
-                            headers: {'Content-Type': 'application/json'},
-                            body: JSON.stringify({challengeId: options.challengeId, credential: credPayload}),
-                        });
-                        const finishData = await finishRes.json();
-
-                        if (finishData.status === 'ok') {
-                            document.getElementById('webauthn-challenge-id').value = finishData.challengeId;
-                            document.getElementById('webauthn-form').submit();
-                        } else {
-                            statusEl.textContent = 'Authentication failed';
-                        }
-                    } catch (err) {
-                        statusEl.textContent = err.message || 'WebAuthn error';
-                    }
-                });
-            })();
-            </script>
-            JS;
-
-        $response->getBody()->write($this->decorator->getFullPage(
-            $input->request,
-            $title,
-            $js . <<<HTML
-                <h1>{$title}</h1>
-                <p>{$help}</p>
-                {$errorHtml}
-                <p id="webauthn-status" class="error"></p>
-                <button type="button" id="webauthn-btn" class="primary-button">{$buttonLabel}</button>
-                <form method="POST" id="webauthn-form" style="display:none">
-                    <input type="hidden" name="csid" id="sign" />
-                    <input type="hidden" name="step" value="{$step}" />
-                    <input type="hidden" name="webauthn_challenge_id" id="webauthn-challenge-id" value="" />
-                </form>
-                <form method="POST">
-                    <input type="hidden" name="step" value="{$backStep}" />
-                    {$backText}
-                </form>
-                {$webAuthnScript}
-            HTML,
-            $locale,
-            'index',
-            $tenant
-        ));
-
-        return StepResult::render($response, $input->challenges);
+        return $this->loginForm->render($input, $response, $error);
     }
 
-    /**
-     * Validates the WebAuthn challenge and pre-authenticates the resolved user on success.
-     *
-     * Looks up the challenge by ID from WebAuthnChallengeGateway, rejects it if unverified,
-     * missing a username, or expired, and otherwise resolves the user identity from the
-     * challenge record before calling preAuthenticate.
-     */
     #[Override]
     public function authenticate(StepInput $input): StepResult
     {
-        $csid = (string) ($input->body['csid'] ?? '');
-        $challengeId = (string) ($input->body['webauthn_challenge_id'] ?? '');
-
         $tenant = $input->context->tenant;
-        $tenantObj = $this->tenants->findOneByName($tenant);
-        $tenantId = $tenantObj?->uid() ?? $tenant;
-
-        $challenge = $this->challengeGateway->findById($challengeId, $tenantId);
-
-        if (!$challenge || !$challenge->verified || $challenge->verifiedUsername === null) {
+        try {
+            if (!$this->relyingParty->isEnabled($tenant)) {
+                throw new InvalidArgumentException('Passkeys are not enabled in the tenant');
+            }
+            $credential = json_decode((string) ($input->body['credential'] ?? ''), true, 64, JSON_THROW_ON_ERROR);
+            if (!is_array($credential)) {
+                throw new InvalidArgumentException('credential is not an object');
+            }
+            $rp = $this->relyingParty->resolve($tenant);
+            $result = $this->finishAuthentication->finish(
+                (string) ($input->body['challengeId'] ?? ''),
+                $tenant,
+                $credential,
+                $rp['origin'],
+                $rp['id'],
+            );
+        } catch (WebAuthnException | NotFoundException | InvalidArgumentException | JsonException $ex) {
+            $this->logWarning('Passkey sign-in rejected', ['tenant' => $tenant, 'error' => $ex->getMessage()]);
             throw new LoginException(
-                auth: AuthenticationResult::wrongCredentials($tenant, ''),
-                message: 'WebAuthn challenge not verified',
+                auth: AuthenticationResult::passkeyFailed(),
+                message: 'Passkey sign-in rejected',
                 challenges: $input->challenges
             );
         }
 
-        if ($challenge->isExpired()) {
-            throw new LoginException(
-                auth: AuthenticationResult::wrongCredentials($tenant, ''),
-                message: 'WebAuthn challenge expired',
-                challenges: $input->challenges
-            );
-        }
-
-        $updated = $input->challenges->withUsername($challenge->verifiedUsername)->identifiedBy(IdentificationMethod::WEBAUTHN);
+        // A verified passkey is multi-factor by itself, like a password followed by an OTP.
+        $updated = $input->challenges
+            ->withUsername($result['username'])
+            ->identifiedBy(IdentificationMethod::WEBAUTHN)
+            ->withMfa(true);
         $auth = $this->authenticator->preAuthenticate(
             $input->authRequest,
             $updated,
             $tenant,
             $input->context->issuer,
-            $csid,
+            (string) ($input->body['csid'] ?? ''),
             $input->context->state,
             $input->context->nonce,
         );

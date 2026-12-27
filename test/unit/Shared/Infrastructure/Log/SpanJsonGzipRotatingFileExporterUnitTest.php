@@ -17,69 +17,120 @@ use Civi\Lughauth\Shared\Infrastructure\Log\SpanJsonGzipRotatingFileExporter;
 final class SpanJsonGzipRotatingFileExporterUnitTest extends TestCase
 {
     /**
-     * Ensures span batches are exported and rotated files are gzipped.
+     * Ensures the spans of a request are kept in memory and written with one append.
      */
-    public function testExportWritesAndRotatesFiles(): void
+    public function testExportKeepsSpansUntilFlushAndWritesThemOnce(): void
     {
-        /* Arrange: prepare span exporter state and existing log files. */
+        /* Arrange: an exporter without retention. */
         $dir = $this->createTempDir();
-        $dateFormat = 'Y-m-d';
-        $today = (new DateTimeImmutable('now'))->format($dateFormat);
-        $yesterday = (new DateTimeImmutable('-1 day'))->format($dateFormat);
-        $older = (new DateTimeImmutable('-2 days'))->format($dateFormat);
+        $exporter = new SpanJsonGzipRotatingFileExporter($dir . '/spans.jsonl', 0);
+        $file = $dir . '/spans-' . date('Y-m-d') . '.jsonl';
 
-        $todayFile = $dir . '/spans-' . $today . '.jsonl';
-        $yesterdayFile = $dir . '/spans-' . $yesterday . '.jsonl';
-        $olderFile = $dir . '/spans-' . $older . '.jsonl';
+        /* Act: export three spans one by one, as the span processor does. */
+        $this->assertTrue($exporter->export([$this->createSpanData('t', 's1')])->await());
+        $this->assertTrue($exporter->export([$this->createSpanData('t', 's2')])->await());
+        $this->assertTrue($exporter->export([$this->createSpanData('t', 's3')])->await());
+        $before = is_file($file);
+        $flushed = $exporter->flush();
 
-        file_put_contents($todayFile, "existing\n");
-        file_put_contents($yesterdayFile, "old\n");
-        file_put_contents($olderFile, "older\n");
-
-        $exporter = new SpanJsonGzipRotatingFileExporter(
-            $dir . '/spans.jsonl',
-            2,
-            $dateFormat,
-            '{filename}-{date}.jsonl',
-            true
-        );
-
-        $span = $this->createSpanData('trace-1', 'span-1');
-
-        /* Act: export a batch of spans to the rotating JSONL files. */
-        $result = $exporter->export([$span]);
-
-        /* Assert: verify the export succeeded and rotation was applied. */
-        $this->assertTrue($result->await());
-        $this->assertFileExists($todayFile);
-        $this->assertFileDoesNotExist($yesterdayFile);
-        $this->assertFileExists($yesterdayFile . '.gz');
-        $this->assertFileDoesNotExist($olderFile);
+        /* Assert: nothing on disk before the flush, the three lines after it. */
+        $this->assertFalse($before);
+        $this->assertTrue($flushed);
+        $lines = file($file, FILE_IGNORE_NEW_LINES);
+        $this->assertCount(3, $lines);
+        $this->assertSame('s3', json_decode($lines[2], true)['spanId']);
     }
 
     /**
-     * Ensures export returns false when file handles cannot be opened.
+     * Ensures a flush without spans touches nothing and a second flush does not repeat lines.
      */
-    public function testExportReturnsFalseWhenCannotOpenFile(): void
+    public function testFlushIsIdempotent(): void
     {
-        /* Arrange: configure a read-only directory for the exporter. */
+        /* Arrange: an exporter with one exported span. */
+        $dir = $this->createTempDir();
+        $exporter = new SpanJsonGzipRotatingFileExporter($dir . '/spans.jsonl', 0);
+        $file = $dir . '/spans-' . date('Y-m-d') . '.jsonl';
+        $exporter->export([$this->createSpanData('t', 's1')]);
+
+        /* Act: flush twice, through the lifecycle hooks. */
+        $first = $exporter->forceFlush();
+        $second = $exporter->shutdown();
+
+        /* Assert: one line written. */
+        $this->assertTrue($first);
+        $this->assertTrue($second);
+        $this->assertCount(1, file($file, FILE_IGNORE_NEW_LINES));
+    }
+
+    /**
+     * Ensures the active file becomes a segment when it reached the size, and the rest of the
+     * group is gzipped and expired by days at that moment.
+     */
+    public function testFlushMovesAFullFileAsideAndCleansTheGroup(): void
+    {
+        /* Arrange: a full file of today, one of yesterday and one beyond the retention. */
+        $dir = $this->createTempDir();
+        $today = date('Y-m-d');
+        $yesterday = (new DateTimeImmutable('-1 day'))->format('Y-m-d');
+        $older = (new DateTimeImmutable('-5 days'))->format('Y-m-d');
+        $active = $dir . '/spans-' . $today . '.jsonl';
+        file_put_contents($active, str_repeat('x', 200) . "\n");
+        file_put_contents($dir . '/spans-' . $yesterday . '.jsonl', "old\n");
+        file_put_contents($dir . '/spans-' . $older . '.jsonl', "older\n");
+        $exporter = new SpanJsonGzipRotatingFileExporter($dir . '/spans.jsonl', 2, segmentBytes: 100);
+
+        /* Act: export and flush one span. */
+        $exporter->export([$this->createSpanData('t', 's1')]);
+        $exporter->flush();
+
+        /* Assert: a new small active file, the full one gzipped as a segment of today, yesterday
+         * gzipped and the oldest day deleted. */
+        $this->assertCount(1, file($active, FILE_IGNORE_NEW_LINES));
+        $segments = glob($dir . '/spans-' . $today . '.*-*.jsonl.gz');
+        $this->assertCount(1, $segments);
+        $this->assertFileExists($dir . '/spans-' . $yesterday . '.jsonl.gz');
+        $this->assertFileDoesNotExist($dir . '/spans-' . $yesterday . '.jsonl');
+        $this->assertSame([], glob($dir . '/spans-' . $older . '*'));
+    }
+
+    /**
+     * Ensures a file below the size is appended to and the group is not listed.
+     */
+    public function testFlushAppendsToAFileBelowTheSize(): void
+    {
+        /* Arrange: an existing small file of today and an inactive one that must stay as it is. */
+        $dir = $this->createTempDir();
+        $active = $dir . '/spans-' . date('Y-m-d') . '.jsonl';
+        $yesterday = $dir . '/spans-' . (new DateTimeImmutable('-1 day'))->format('Y-m-d') . '.jsonl';
+        file_put_contents($active, "existing\n");
+        file_put_contents($yesterday, "old\n");
+        $exporter = new SpanJsonGzipRotatingFileExporter($dir . '/spans.jsonl', 2, segmentBytes: 1024);
+
+        /* Act: export and flush one span. */
+        $exporter->export([$this->createSpanData('t', 's1')]);
+        $exporter->flush();
+
+        /* Assert: appended; the cleanup only runs when a file is started. */
+        $this->assertCount(2, file($active, FILE_IGNORE_NEW_LINES));
+        $this->assertFileExists($yesterday);
+    }
+
+    /**
+     * Ensures flush reports failure when the file cannot be written.
+     */
+    public function testFlushReturnsFalseWhenCannotWrite(): void
+    {
+        /* Arrange: a read-only directory. */
         $dir = $this->createTempDir();
         chmod($dir, 0555);
-        $exporter = new SpanJsonGzipRotatingFileExporter($dir . '/spans.jsonl');
-        $span = $this->createSpanData('trace-2', 'span-2');
+        $exporter = new SpanJsonGzipRotatingFileExporter($dir . '/spans.jsonl', 0);
+        $exporter->export([$this->createSpanData('t', 's1')]);
 
-        /* Act: attempt to export a span into the read-only directory. */
-        set_error_handler(static function (): bool {
-            return true;
-        });
-        try {
-            $result = $exporter->export([$span]);
-        } finally {
-            restore_error_handler();
-        }
+        /* Act: flush into the read-only directory. */
+        $result = $exporter->flush();
 
-        /* Assert: verify the exporter signals failure. */
-        $this->assertFalse($result->await());
+        /* Assert: the exporter signals failure. */
+        $this->assertFalse($result);
         chmod($dir, 0777);
     }
 
@@ -99,89 +150,6 @@ final class SpanJsonGzipRotatingFileExporterUnitTest extends TestCase
 
         /* Assert: verify the exporter reports failure for the batch. */
         $this->assertFalse($result->await());
-    }
-
-    /**
-     * Ensures rotation is skipped when unlimited files are configured.
-     */
-    public function testExportSkipsRotationWhenUnlimited(): void
-    {
-        /* Arrange: create an exporter with unlimited retention. */
-        $dir = $this->createTempDir();
-        $exporter = new SpanJsonGzipRotatingFileExporter($dir . '/spans.jsonl', 0);
-        $span = $this->createSpanData('trace-3', 'span-3');
-
-        /* Act: export a batch without rotation cleanup. */
-        $result = $exporter->export([$span]);
-
-        /* Assert: verify the export succeeds and writes the current file. */
-        $this->assertTrue($result->await());
-        $this->assertFileExists($dir . '/spans-' . date('Y-m-d') . '.jsonl');
-    }
-
-    /**
-     * Ensures exporter lifecycle hooks return the expected flags.
-     */
-    public function testShutdownAndForceFlushReturnTrue(): void
-    {
-        /* Arrange: build a span exporter for lifecycle checks. */
-        $dir = $this->createTempDir();
-        $exporter = new SpanJsonGzipRotatingFileExporter($dir . '/spans.jsonl');
-
-        /* Act: call the shutdown and force flush lifecycle methods. */
-        $shutdown = $exporter->shutdown();
-        $flush = $exporter->forceFlush();
-
-        /* Assert: verify lifecycle operations signal success. */
-        $this->assertTrue($shutdown);
-        $this->assertTrue($flush);
-    }
-
-    /**
-     * Ensures gzip handling fails safely for invalid paths.
-     */
-    public function testGzipFileHandlesInvalidPaths(): void
-    {
-        /* Arrange: build an exporter and sample files for gzip operations. */
-        $dir = $this->createTempDir();
-        $exporter = new SpanJsonGzipRotatingFileExporter($dir . '/spans.jsonl');
-        $method = new ReflectionMethod($exporter, 'gzipFile');
-
-        $source = $dir . '/sample.jsonl';
-        $invalidTarget = $dir . '/missing/sample.jsonl.gz';
-        $validTarget = $dir . '/sample.jsonl.gz';
-        file_put_contents($source, str_repeat('b', 10));
-
-        /* Act: invoke gzip with missing sources, invalid targets, and valid targets. */
-        $method->invoke($exporter, $dir . '/missing.jsonl', $validTarget, 9);
-        $method->invoke($exporter, $source, $invalidTarget, 9);
-        $method->invoke($exporter, $source, $validTarget, 9);
-
-        /* Assert: verify only the valid target is created. */
-        $this->assertFileExists($validTarget);
-        $this->assertFileDoesNotExist($invalidTarget);
-    }
-
-    /**
-     * Ensures gzip writing stops when reading fails.
-     */
-    public function testGzipFileStopsOnReadFailure(): void
-    {
-        /* Arrange: register a stream wrapper that fails on read. */
-        if (!in_array('failread', stream_get_wrappers(), true)) {
-            stream_wrapper_register('failread', ExporterFailingReadStream::class);
-        }
-
-        $dir = $this->createTempDir();
-        $exporter = new SpanJsonGzipRotatingFileExporter($dir . '/spans.jsonl');
-        $method = new ReflectionMethod($exporter, 'gzipFile');
-        $target = $dir . '/failread.jsonl.gz';
-
-        /* Act: gzip a stream that returns false on read. */
-        $method->invoke($exporter, 'failread://source', $target, 9);
-
-        /* Assert: verify the gzip file was created without errors. */
-        $this->assertFileExists($target);
     }
 
     private function createSpanData(string $traceId, string $spanId): SpanDataInterface

@@ -5,6 +5,7 @@ declare(strict_types=1);
 
 use PHPUnit\Framework\TestCase;
 use Monolog\Level;
+use Monolog\LogRecord;
 use Civi\Lughauth\Shared\Infrastructure\Log\MonologGzipRotatingFileHandler;
 
 /**
@@ -13,131 +14,107 @@ use Civi\Lughauth\Shared\Infrastructure\Log\MonologGzipRotatingFileHandler;
 final class MonologGzipRotatingFileHandlerUnitTest extends TestCase
 {
     /**
-     * Ensures rotated files are gzipped and stale files removed.
+     * Ensures the inactive files are gzipped and the days beyond the retention deleted.
      */
-    public function testZipRotatedCompressesAndDeletesOldFiles(): void
+    public function testZipRotatedCompressesAndExpiresByDays(): void
     {
-        /* Arrange: build a handler with dated log files in a temp directory. */
+        /* Arrange: two days kept; files of today, yesterday and an older day. */
         $dir = $this->createTempDir();
-        $dateFormat = 'Y-m-d';
-        $handler = new MonologGzipRotatingFileHandler(
-            $dir . '/app.log',
-            4,
-            Level::Debug,
-            true,
-            null,
-            false,
-            $dateFormat,
-            '{filename}-{date}'
-        );
-
-        $today = (new DateTimeImmutable('now'))->format($dateFormat);
-        $yesterday = (new DateTimeImmutable('-1 day'))->format($dateFormat);
-        $older = (new DateTimeImmutable('-2 days'))->format($dateFormat);
-
+        $handler = new MonologGzipRotatingFileHandler($dir . '/app.log', 2);
+        $today = date('Y-m-d');
+        $yesterday = (new DateTimeImmutable('-1 day'))->format('Y-m-d');
+        $older = (new DateTimeImmutable('-2 days'))->format('Y-m-d');
         $todayFile = $dir . '/app-' . $today . '.log';
         $yesterdayFile = $dir . '/app-' . $yesterday . '.log';
-        $olderFile = $dir . '/app-' . $older . '.log';
-        $olderGzFile = $dir . '/app-' . $older . '.log.gz';
-        $todayBackupFile = $dir . '/app-' . $today . '.log.bak';
-
         file_put_contents($todayFile, "today\n");
         file_put_contents($yesterdayFile, "yesterday\n");
-        file_put_contents($olderFile, "older\n");
-        file_put_contents($olderGzFile, 'gz');
-        file_put_contents($todayBackupFile, 'backup');
+        file_put_contents($dir . '/app-' . $older . '.log', "older\n");
+        file_put_contents($dir . '/app-' . $older . '.log.gz', 'gz');
 
-        $method = new ReflectionMethod($handler, 'zipRotated');
+        /* Act: run the cleanup. */
+        $handler->zipRotated();
 
-        /* Act: execute the rotation compression logic directly. */
-        $method->invoke($handler);
-
-        /* Assert: verify current logs remain and older logs are gzipped or deleted. */
+        /* Assert: the active file untouched, yesterday gzipped, the older day gone. */
         $this->assertFileExists($todayFile);
         $this->assertFileDoesNotExist($yesterdayFile);
         $this->assertFileExists($yesterdayFile . '.gz');
-        $this->assertFileDoesNotExist($olderFile);
-        $this->assertFileExists($olderGzFile);
-        $this->assertFileExists($todayBackupFile);
+        $this->assertSame([], glob($dir . '/app-' . $older . '*'));
     }
 
     /**
-     * Ensures gzip creation handles invalid paths safely.
+     * Ensures the segments of a day do not count as days: older days are kept.
      */
-    public function testGzipFileHandlesInvalidPaths(): void
+    public function testSegmentsDoNotPushOlderDaysOut(): void
     {
-        /* Arrange: prepare a handler and sample source file for gzip attempts. */
+        /* Arrange: two days kept; five segments of today and a file of yesterday. */
         $dir = $this->createTempDir();
-        $handler = new MonologGzipRotatingFileHandler($dir . '/app.log');
-        $method = new ReflectionMethod($handler, 'gzipFile');
-
-        $source = $dir . '/sample.log';
-        $invalidTarget = $dir . '/missing/sample.log.gz';
-        $validTarget = $dir . '/sample.log.gz';
-        file_put_contents($source, str_repeat('a', 10));
-
-        /* Act: attempt gzip operations with invalid and valid paths. */
-        $method->invoke($handler, $dir . '/missing.log', $validTarget, 9);
-        $method->invoke($handler, $source, $invalidTarget, 9);
-        $method->invoke($handler, $source, $validTarget, 9);
-
-        /* Assert: verify gzip output is created only for the valid path. */
-        $this->assertFileExists($validTarget);
-        $this->assertFileDoesNotExist($invalidTarget);
-    }
-
-    /**
-     * Ensures gzip writing stops when reading fails.
-     */
-    public function testGzipFileStopsOnReadFailure(): void
-    {
-        /* Arrange: register a stream wrapper that fails on read. */
-        if (!in_array('failread', stream_get_wrappers(), true)) {
-            stream_wrapper_register('failread', MonologFailingReadStream::class);
+        $handler = new MonologGzipRotatingFileHandler($dir . '/app.log', 2);
+        $today = date('Y-m-d');
+        $yesterday = (new DateTimeImmutable('-1 day'))->format('Y-m-d');
+        for ($i = 0; $i < 5; $i++) {
+            file_put_contents($dir . '/app-' . $today . '.10000' . $i . '-1.log.gz', 'gz');
         }
+        file_put_contents($dir . '/app-' . $yesterday . '.log.gz', 'gz');
 
+        /* Act: run the cleanup. */
+        $handler->zipRotated();
+
+        /* Assert: yesterday is still there. */
+        $this->assertFileExists($dir . '/app-' . $yesterday . '.log.gz');
+    }
+
+    /**
+     * Ensures a full file of today becomes a segment before the first record of the request.
+     */
+    public function testFullFileBecomesASegmentBeforeWriting(): void
+    {
+        /* Arrange: a file of today over the segment size. */
         $dir = $this->createTempDir();
-        $handler = new MonologGzipRotatingFileHandler($dir . '/app.log');
-        $method = new ReflectionMethod($handler, 'gzipFile');
-        $target = $dir . '/failread.log.gz';
+        $active = $dir . '/app-' . date('Y-m-d') . '.jsonl';
+        file_put_contents($active, str_repeat('x', 300) . "\n");
+        $handler = new MonologGzipRotatingFileHandler($dir . '/app.jsonl', 2, Level::Debug, segmentBytes: 100);
 
-        /* Act: gzip a stream that returns false on read. */
-        $method->invoke($handler, 'failread://source', $target, 9);
+        /* Act: log two records. */
+        $handler->handle($this->record('first'));
+        $handler->handle($this->record('second'));
+        $handler->close();
+        $handler->zipRotated();
 
-        /* Assert: verify the gzip file was created without errors. */
-        $this->assertFileExists($target);
+        /* Assert: the active file only has the new records; the old content is a gzipped segment. */
+        $lines = file($active, FILE_IGNORE_NEW_LINES);
+        $this->assertCount(2, $lines);
+        $this->assertCount(1, glob($dir . '/app-' . date('Y-m-d') . '.*-*.jsonl.gz'));
+    }
+
+    /**
+     * Ensures records below the level are not written.
+     */
+    public function testRecordsBelowTheLevelAreSkipped(): void
+    {
+        /* Arrange: a handler at warning. */
+        $dir = $this->createTempDir();
+        $handler = new MonologGzipRotatingFileHandler($dir . '/app.jsonl', 2, Level::Warning);
+
+        /* Act: log a debug and a warning record. */
+        $handler->handle($this->record('debug', Level::Debug));
+        $handler->handle($this->record('warning', Level::Warning));
+        $handler->close();
+
+        /* Assert: only the warning is in the file. */
+        $lines = file($dir . '/app-' . date('Y-m-d') . '.jsonl', FILE_IGNORE_NEW_LINES);
+        $this->assertCount(1, $lines);
+        $this->assertStringContainsString('warning', $lines[0]);
+    }
+
+    private function record(string $message, Level $level = Level::Info): LogRecord
+    {
+        return new LogRecord(new DateTimeImmutable(), 'app', $level, $message);
     }
 
     private function createTempDir(): string
     {
-        $dir = sys_get_temp_dir() . '/log_handler_' . uniqid();
+        $dir = sys_get_temp_dir() . '/monolog_rotating_' . uniqid();
         mkdir($dir, 0777, true);
         return $dir;
-    }
-}
-
-/**
- * Stream wrapper that returns false on read.
- */
-final class MonologFailingReadStream
-{
-    public function stream_open(string $path, string $mode, int $options, ?string &$openedPath): bool
-    {
-        return true;
-    }
-
-    public function stream_read(int $count): string|false
-    {
-        return false;
-    }
-
-    public function stream_eof(): bool
-    {
-        return false;
-    }
-
-    public function stream_stat(): array
-    {
-        return [];
     }
 }

@@ -7,7 +7,7 @@ namespace Civi\Lughauth\Features\Access\DcrInitialAccessToken\Infrastructure\Dri
 
 use OpenApi\Attributes as OA;
 
-#[OA\Schema(title: "Dcr initial access token", description: "dcr-initial-access-token")]
+#[OA\Schema(title: "Dcr initial access token", description: "Initial access token that authorizes dynamic client registration in a tenant whose policy is token_required (RFC 7591).")]
 class DcrInitialAccessTokenApiListDTO
 {
     #[OA\Property(

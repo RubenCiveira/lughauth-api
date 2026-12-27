@@ -7,14 +7,15 @@ namespace Civi\Lughauth\Features\OAuth\MagicLink\Application\Usecase\RequestMagi
 
 use DateTimeImmutable;
 use Civi\Lughauth\Shared\Value\Random;
-use Civi\Lughauth\Features\Access\Tenant\Domain\TenantRef;
-use Civi\Lughauth\Features\Access\User\Domain\Gateway\UserQueryRepositoryGateway;
-use Civi\Lughauth\Features\Access\Tenant\Domain\Gateway\TenantQueryRepositoryGateway;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
+use Civi\Lughauth\Features\Identity\User\Domain\Gateway\UserQueryRepositoryGateway;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\Gateway\TenantQueryRepositoryGateway;
 use Civi\Lughauth\Features\OAuth\Client\Domain\Gateway\ClientStoreGateway;
 use Civi\Lughauth\Features\OAuth\MagicLink\Domain\MagicLink;
 use Civi\Lughauth\Features\OAuth\MagicLink\Domain\Gateway\MagicLinkGateway;
 use Civi\Lughauth\Features\OAuth\MagicLink\Domain\Gateway\MagicLinkMailGateway;
 use Civi\Lughauth\Features\OAuth\MagicLink\Domain\Gateway\MagicLinkEnabledGateway;
+use Civi\Lughauth\Features\OAuth\Common\Application\MailsPerAccount;
 
 /**
  * Application use case responsible for initiating a passwordless magic-link login flow.
@@ -24,7 +25,10 @@ use Civi\Lughauth\Features\OAuth\MagicLink\Domain\Gateway\MagicLinkEnabledGatewa
  * only the SHA-256 hash is ever persisted, ensuring the token cannot be recovered from the
  * database. If any precondition fails the method returns silently to avoid leaking information
  * about whether the email address exists in the system.
- * The generated verification URL embeds the raw token and is valid for 15 minutes from creation.
+ * The link is the login page of the authorization request that asked for it, whole (PKCE
+ * included), on the step that confirms it (MagicLinkVerifyForm): the caller gives it without its
+ * token. The token is valid for 15 minutes and once, for that client and redirect URI (OIDC-29).
+ * It goes to the address of the account, never to the one typed in the form.
  */
 class RequestMagicLinkUsecase
 {
@@ -35,7 +39,7 @@ class RequestMagicLinkUsecase
         private readonly MagicLinkGateway $gateway,
         private readonly MagicLinkMailGateway $mailer,
         private readonly MagicLinkEnabledGateway $enabled,
-        private readonly string $baseUrl,
+        private readonly MailsPerAccount $mails,
     ) {
     }
 
@@ -53,12 +57,15 @@ class RequestMagicLinkUsecase
      * All validations (tenant enabled, user exists and is active, valid OAuth client) are
      * performed silently: if any check fails, the method returns without error to prevent
      * enumeration of valid email addresses or tenant names.
+     *
+     * @param string $linkBase the link without its token: it ends where the raw token goes
      */
     public function request(
         string $email,
         string $clientId,
         string $redirectUri,
         string $tenantName,
+        string $linkBase,
         string $scope = 'openid email',
         ?string $state = null,
         string $nonce = '',
@@ -73,7 +80,9 @@ class RequestMagicLinkUsecase
         }
 
         $user = $this->users->findOneByTenantAndName($tenant, $email);
-        if ($user === null || !$user->isEnabled()) {
+        $address = trim((string) ($user?->getEmail() ?? ''));
+        // a federated account signs in at its provider: a link would skip it
+        if ($user === null || !$user->isEnabled() || $address === '' || ($user->getFederatedProvider() ?? '') !== '') {
             return;
         }
 
@@ -85,6 +94,10 @@ class RequestMagicLinkUsecase
 
         $client = $this->clients->publicClientData($clientId, $tenantName, $redirectUri, $scope);
         if ($client === null) {
+            return;
+        }
+        // past the limit of emails per account the answer is the same, without a new link (OIDC-23)
+        if (!$this->mails->allow($userUid, 'MAGIC_LINK')) {
             return;
         }
 
@@ -107,11 +120,10 @@ class RequestMagicLinkUsecase
 
         $this->gateway->store($magicLink);
 
-        $verifyUrl = rtrim($this->baseUrl, '/') . '/oauth/openid/' . urlencode($tenantName)
-            . '/magic-link/verify?token=' . urlencode($rawToken) . '&client_id=' . urlencode($clientId);
+        $verifyUrl = $linkBase . urlencode($rawToken);
 
         $this->mailer->sendMagicLink(
-            toEmail: $email,
+            toEmail: $address,
             userName: $user->getName(),
             tenant: new TenantRef($tenantUid),
             magicUrl: $verifyUrl,

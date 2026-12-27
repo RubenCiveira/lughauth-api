@@ -35,9 +35,9 @@ class RegisterUserUsecase
      * Reads the tenant-level configuration flag; used by the HTTP driver to show or hide
      * the registration form on the login page.
      */
-    public function allowRegister(string $tenant): bool
+    public function selfRegistrationEnabled(string $tenant): bool
     {
-        return $this->gateway->allowRegister($tenant);
+        return $this->gateway->selfRegistrationEnabled($tenant);
     }
 
     /**

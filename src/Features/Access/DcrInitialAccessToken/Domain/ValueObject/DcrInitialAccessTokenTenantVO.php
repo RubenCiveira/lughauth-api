@@ -5,7 +5,7 @@ declare(strict_types=1);
 
 namespace Civi\Lughauth\Features\Access\DcrInitialAccessToken\Domain\ValueObject;
 
-use Civi\Lughauth\Features\Access\Tenant\Domain\TenantRef;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
 use Civi\Lughauth\Shared\Value\Validation\ConstraintFailList;
 use Civi\Lughauth\Shared\Value\Validation\ConstraintFail;
 

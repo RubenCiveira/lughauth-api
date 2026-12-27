@@ -7,27 +7,27 @@ namespace Civi\Lughauth\Features\Notification\Message\Infrastructure\Driver\Rest
 
 use OpenApi\Attributes as OA;
 
-#[OA\Schema(title: "Message", description: "message")]
+#[OA\Schema(title: "Message", description: "Outbox entry for an outgoing notification (currently an email): the rendered content waits here until the dispatcher sends it, retrying on failure.")]
 class MessageApiDTO
 {
     #[OA\Property(
         property: "uid",
         title: "uid",
-        description:"El uid de message",
+        description: 'Unique identifier of the message.',
         type: "string"
     )]
     public ?string $uid = null;
     #[OA\Property(
         property: "target",
         title: "target",
-        description:"name",
+        description: 'Recipient address of the notification (the destination email).',
         type: "string"
     )]
     public ?string $target = null;
     #[OA\Property(
         property: "tenant",
         title: "tenant",
-        description:"null = global, valor = override",
+        description: 'Tenant that sends the message; selects its SMTP configuration. Empty for system-wide messages, which use the global configuration.',
         type: "object",
         properties: [
           new OA\Property(property: "\$ref", type: "string")
@@ -37,49 +37,49 @@ class MessageApiDTO
     #[OA\Property(
         property: "urgent",
         title: "urgent",
-        description:"El urgent de message",
+        description: 'Sends the message right away instead of waiting for the next dispatch cycle.',
         type: "string"
     )]
     public ?bool $urgent = null;
     #[OA\Property(
         property: "content",
         title: "content",
-        description:"El content de message",
+        description: 'Rendered content to send, as JSON with subject, html and text; when it is not valid JSON it is sent as raw HTML.',
         type: "string"
     )]
     public ?string $content = null;
     #[OA\Property(
         property: "retries",
         title: "retries",
-        description:"El retries de message",
+        description: 'Failed delivery attempts so far; the message is abandoned once it reaches the max-retries of the SMTP configuration.',
         type: "string"
     )]
     public ?int $retries = null;
     #[OA\Property(
         property: "createdAt",
         title: "created at",
-        description:"El created at de message",
+        description: 'When the message was queued.',
         type: "string"
     )]
     public ?string $createdAt = null;
     #[OA\Property(
         property: "sendAt",
         title: "send at",
-        description:"El send at de message",
+        description: 'Earliest time to send the message; empty sends it in the next dispatch cycle.',
         type: "string"
     )]
     public ?string $sendAt = null;
     #[OA\Property(
         property: "lockAt",
         title: "lock at",
-        description:"El lock at de message",
+        description: 'When a dispatcher took the message to send it; a lock older than two minutes is considered abandoned and the message becomes eligible again.',
         type: "string"
     )]
     public ?string $lockAt = null;
     #[OA\Property(
         property: "version",
         title: "version",
-        description:"Campo con el número de version de message para controlar bloqueos optimistas",
+        description: 'Campo con el número de version de message para controlar bloqueos optimistas',
         type: "string"
     )]
     public ?int $version = null;

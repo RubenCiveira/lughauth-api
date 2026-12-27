@@ -29,6 +29,9 @@ class PasskeysPanel
         string $cancelUrl,
         ?string $error,
         array $t = [],
+        ?string $registerBaseUrl = null,
+        string $script = '',
+        ?array $reauth = null,
     ): string {
         $title = '<h1>' . ($t['title'] ?? 'Passkeys') . '</h1>';
         $help = '<p>' . ($t['help'] ?? '') . '</p>';
@@ -38,22 +41,25 @@ class PasskeysPanel
 
         $cards = '';
         foreach ($credentials as $cred) {
-            $name = htmlspecialchars($cred->deviceName !== null && $cred->deviceName !== ''
-                ? $cred->deviceName
+            // The name given by the user wins over the device name.
+            $shown = $cred->name ?: $cred->deviceName;
+            $name = htmlspecialchars($shown !== null && $shown !== ''
+                ? $shown
                 : ($t['unnamed'] ?? 'Unnamed device'));
             $created = htmlspecialchars($cred->createdAt->format('Y-m-d'));
             $lastUsed = htmlspecialchars($cred->lastUsedAt !== null
                 ? $cred->lastUsedAt->format('Y-m-d')
                 : ($t['never'] ?? 'Never'));
-            $uid = htmlspecialchars($cred->uid);
+            $uid = rawurlencode($cred->uid);
             $deleteUrl = htmlspecialchars($deleteBaseUrl . '/' . $uid . '/delete');
             $renameUrl = htmlspecialchars($renameBaseUrl . '/' . $uid . '/rename');
             $deleteLabel = htmlspecialchars($t['delete'] ?? 'Delete');
-            $deleteConfirm = htmlspecialchars($t['deleteConfirm'] ?? 'Delete this passkey?');
+            // profile.js asks for it before the form is sent: no inline handler under the CSP (OIDC-03).
+            $deleteConfirm = htmlspecialchars($t['deleteConfirm'] ?? 'Delete this passkey?', ENT_QUOTES);
             $renameLabel = htmlspecialchars($t['rename'] ?? 'Rename');
             $createdLabel = htmlspecialchars($t['createdAt'] ?? 'Added');
             $lastUsedLabel = htmlspecialchars($t['lastUsed'] ?? 'Last used');
-            $currentName = htmlspecialchars($cred->deviceName ?? '');
+            $currentName = htmlspecialchars($shown ?? '');
             $namePlaceholder = htmlspecialchars($t['name'] ?? 'Device name');
 
             $cards .= <<<HTML
@@ -70,7 +76,7 @@ class PasskeysPanel
                         <div class="passkey-actions">
                             <form method="POST" action="{$deleteUrl}" style="display:inline">
                                 <input class="link-button" type="submit" value="{$deleteLabel}"
-                                    onclick="return confirm('{$deleteConfirm}')" />
+                                    data-confirm="{$deleteConfirm}" />
                             </form>
                         </div>
                     </div>
@@ -90,8 +96,34 @@ class PasskeysPanel
         $cancelUrl = htmlspecialchars($cancelUrl);
 
         return $title . $help . $errorHtml . $cards
+            . ($registerBaseUrl !== null ? $this->registerBlock($registerBaseUrl, $t, $reauth) . $script : '')
             . '<div class="profile-actions"><a class="secondary-button" href="' . $cancelUrl . '">'
             . $backLabel . '</a></div>';
+    }
+
+    /**
+     * Adds a passkey: webauthn.js shows the block when the browser supports WebAuthn and, on
+     * click, runs begin, navigator.credentials.create() and finish, then reloads the page.
+     */
+    private function registerBlock(string $registerBaseUrl, array $t, ?array $reauth = null): string
+    {
+        $esc = static fn (?string $value): string => htmlspecialchars((string) $value, ENT_QUOTES);
+        $defaultName = $esc($t['defaultName'] ?? 'Passkey');
+        return '<div class="passkey-register" data-webauthn-register style="display:none"'
+            . ' data-begin="' . $esc($registerBaseUrl . '/begin') . '"'
+            . ' data-finish="' . $esc($registerBaseUrl . '/finish') . '"'
+            . ' data-error="' . $esc($t['addError'] ?? 'The passkey could not be added') . '"'
+            . ' data-reauth-error="' . $esc($t['reauthFailed'] ?? 'We could not confirm it is you.') . '"'
+            . ' data-default-name="' . $defaultName . '">'
+            . '<h2>' . $esc($t['addTitle'] ?? 'Add a passkey') . '</h2>'
+            . '<p>' . $esc($t['addHelp'] ?? 'Sign in with your fingerprint, face or device PIN instead of your password.') . '</p>'
+            . '<label>' . $esc($t['name'] ?? 'Device name')
+            . ' <input type="text" maxlength="100" data-webauthn-device-name placeholder="' . $defaultName . '" /></label>'
+            // webauthn.js sends these to the begin endpoint (OIDC-22)
+            . ReauthFields::render($reauth, $t)
+            . '<button type="button" class="primary-button" data-webauthn-register-button>' . $esc($t['add'] ?? 'Add a passkey') . '</button>'
+            . '<p class="error" data-webauthn-error style="display:none"></p>'
+            . '</div>';
     }
 
     private function passkeyIcon(): string

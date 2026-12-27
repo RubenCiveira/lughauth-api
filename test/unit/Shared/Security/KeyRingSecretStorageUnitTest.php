@@ -6,6 +6,7 @@ declare(strict_types=1);
 use Civi\Lughauth\Shared\AppConfig;
 use Civi\Lughauth\Shared\Security\KeyRingSecretStorage;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
+use Civi\Lughauth\Shared\Security\InsecureConfigurationException;
 use PHPUnit\Framework\TestCase;
 
 #[AllowMockObjectsWithoutExpectations]
@@ -109,5 +110,25 @@ final class KeyRingSecretStorageUnitTest extends TestCase
 
         $this->assertStringStartsWith('sealed:' . KeyRingSecretStorage::DEFAULT_KEY_ID . ':', $storage->seal('seed', 'ctx'));
         $this->assertTrue($storage->usesDefaultKey());
+    }
+
+    public function test_from_config_without_keys_fails_outside_dev_and_test(): void
+    {
+        $this->expectException(InsecureConfigurationException::class);
+        $this->expectExceptionMessage('SECURITY_SECRETS_KEYS');
+
+        KeyRingSecretStorage::fromConfig($this->profiled('prod'));
+    }
+
+    public function test_from_config_without_keys_is_allowed_in_dev(): void
+    {
+        $this->assertTrue(KeyRingSecretStorage::fromConfig($this->profiled('dev'))->usesDefaultKey());
+    }
+
+    private function profiled(string $profile): AppConfig
+    {
+        $config = $this->createMock(AppConfig::class);
+        $config->method('get')->willReturnCallback(fn (string $name, mixed $def = null) => 'app.profile' === $name ? $profile : $def);
+        return $config;
     }
 }

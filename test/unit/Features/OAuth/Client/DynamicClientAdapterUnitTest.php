@@ -5,25 +5,29 @@ declare(strict_types=1);
 
 namespace Tests\unit\Features\OAuth\Client;
 
-use Civi\Lughauth\Features\Access\Tenant\Domain\Gateway\TenantQueryRepositoryGateway;
-use Civi\Lughauth\Features\Access\Tenant\Domain\Tenant;
-use Civi\Lughauth\Features\Access\Tenant\Domain\TenantRef;
-use Civi\Lughauth\Features\Access\TenantConfig\Domain\Gateway\TenantConfigQueryRepositoryGateway;
-use Civi\Lughauth\Features\Access\TenantConfig\Domain\TenantConfig;
-use Civi\Lughauth\Features\Access\TenantConfig\Domain\TenantConfigDynamicRegistrationPolicyOptions;
-use Civi\Lughauth\Features\Access\TrustedClient\Domain\Gateway\TrustedClientCommandRepositoryGateway;
-use Civi\Lughauth\Features\Access\TrustedClient\Domain\Gateway\TrustedClientQueryRepositoryGateway;
-use Civi\Lughauth\Features\Access\TrustedClient\Domain\TrustedClient;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\Gateway\TenantQueryRepositoryGateway;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\Tenant;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
+use Civi\Lughauth\Features\Identity\TenantConfig\Domain\Gateway\TenantConfigQueryRepositoryGateway;
+use Civi\Lughauth\Features\Identity\TenantConfig\Domain\TenantConfig;
+use Civi\Lughauth\Features\Identity\TenantConfig\Domain\TenantConfigDynamicRegistrationPolicyOptions;
+use Civi\Lughauth\Features\Access\OauthClient\Domain\Gateway\OauthClientCommandRepositoryGateway;
+use Civi\Lughauth\Features\Access\OauthClient\Domain\Gateway\OauthClientQueryRepositoryGateway;
+use Civi\Lughauth\Features\Access\OauthClient\Domain\OauthClient;
 use Civi\Lughauth\Features\OAuth\Client\Domain\DcrRegistrationRules;
 use Civi\Lughauth\Features\OAuth\Client\Domain\DynamicClientRequest;
 use Civi\Lughauth\Features\OAuth\Client\Infrastructure\Driven\DynamicClientAdapter;
-use Civi\Lughauth\Features\OAuth\Client\Infrastructure\Driven\TrustedClientFinder;
+use Civi\Lughauth\Features\OAuth\Client\Infrastructure\Driven\OauthClientFinder;
 use Civi\Lughauth\Shared\Security\SecretDigester;
+use Civi\Lughauth\Features\Access\UserScopeConsent\Domain\Gateway\UserScopeConsentCommandRepositoryGateway;
+use Civi\Lughauth\Features\Access\UserScopeConsent\Domain\Gateway\UserScopeConsentFilter;
+use Civi\Lughauth\Features\Access\UserScopeConsent\Domain\Gateway\UserScopeConsentSlide;
+use Civi\Lughauth\Features\Access\UserScopeConsent\Domain\UserScopeConsent;
 use PHPUnit\Framework\TestCase;
 
 final class DynamicClientAdapterUnitTest extends TestCase
 {
-    private ?TrustedClient $stored = null;
+    private ?OauthClient $stored = null;
 
     public function testRulesComeFromTheTenantConfig(): void
     {
@@ -64,12 +68,54 @@ final class DynamicClientAdapterUnitTest extends TestCase
         self::assertFalse($adapter->delete('tenant-b', 'dyn-client', 'reg-token'));
     }
 
-    private function adapter(?TenantConfig $config): DynamicClientAdapter
+    public function testPostLogoutRedirectsAreStoredApartFromLoginRedirects(): void
     {
-        $writer = $this->createStub(TrustedClientCommandRepositoryGateway::class);
-        $writer->method('create')->willReturnCallback(fn (TrustedClient $client): TrustedClient => $this->stored = $client);
-        $writer->method('findOneByUid')->willReturnCallback(fn (): ?TrustedClient => $this->stored);
-        $writer->method('findOneForUpdateByUid')->willReturnCallback(fn (): ?TrustedClient => $this->stored);
+        $adapter = $this->adapter(null);
+        $request = new DynamicClientRequest(['https://app.example.com/cb'], postLogoutRedirectUris: ['https://app.example.com/bye']);
+
+        $adapter->create('tenant-a', 'dyn-client', 'secret', 'reg-token', $request);
+        $found = $adapter->findByClientIdAndToken('tenant-a', 'dyn-client', 'reg-token');
+
+        self::assertSame(['https://app.example.com/cb'], $found?->redirectUris);
+        self::assertSame(['https://app.example.com/bye'], $found?->postLogoutRedirectUris);
+    }
+
+    public function testDeletingAClientDeletesTheConsentsGivenToItFirst(): void
+    {
+        $calls = [];
+        $consent = $this->createStub(UserScopeConsent::class);
+        $consent->method('delete')->willReturn($consent);
+        $page = $this->createStub(UserScopeConsentSlide::class);
+        $page->method('values')->willReturn([$consent]);
+        $empty = $this->createStub(UserScopeConsentSlide::class);
+        $empty->method('values')->willReturn([]);
+        $consents = $this->createMock(UserScopeConsentCommandRepositoryGateway::class);
+        $consents->expects(self::exactly(2))->method('listForUpdate')
+            ->with(self::callback(static fn (UserScopeConsentFilter $filter): bool => $filter->oauthClient()?->uid() === 'dyn-client'))
+            ->willReturnOnConsecutiveCalls($page, $empty);
+        $consents->expects(self::once())->method('delete')->willReturnCallback(function () use (&$calls): bool {
+            $calls[] = 'consent';
+            return true;
+        });
+        $adapter = $this->adapter(null, $consents, function () use (&$calls): bool {
+            $calls[] = 'client';
+            return true;
+        });
+        $adapter->create('tenant-a', 'dyn-client', 'secret', 'reg-token', new DynamicClientRequest(['https://app.example.com/cb']));
+
+        self::assertTrue($adapter->delete('tenant-a', 'dyn-client', 'reg-token'));
+        self::assertSame(['consent', 'client'], $calls);
+    }
+
+    private function adapter(?TenantConfig $config, ?UserScopeConsentCommandRepositoryGateway $consents = null, ?\Closure $deleteClient = null): DynamicClientAdapter
+    {
+        $writer = $this->createStub(OauthClientCommandRepositoryGateway::class);
+        $writer->method('create')->willReturnCallback(fn (OauthClient $client): OauthClient => $this->stored = $client);
+        $writer->method('findOneByUid')->willReturnCallback(fn (): ?OauthClient => $this->stored);
+        $writer->method('findOneForUpdateByUid')->willReturnCallback(fn (): ?OauthClient => $this->stored);
+        if ($deleteClient !== null) {
+            $writer->method('delete')->willReturnCallback($deleteClient);
+        }
 
         $tenants = $this->createStub(TenantQueryRepositoryGateway::class);
         $tenants->method('findOneByName')->willReturnCallback(function (string $name): ?Tenant {
@@ -88,9 +134,10 @@ final class DynamicClientAdapterUnitTest extends TestCase
 
         return new DynamicClientAdapter(
             $writer,
-            new TrustedClientFinder($this->createStub(TrustedClientQueryRepositoryGateway::class), $tenants),
+            new OauthClientFinder($this->createStub(OauthClientQueryRepositoryGateway::class), $tenants),
             $configs,
             new SecretDigester(['p1' => 'pepper-one'], 'p1'),
+            consents: $consents,
         );
     }
 }

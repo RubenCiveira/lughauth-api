@@ -22,7 +22,7 @@ use Civi\Lughauth\Features\Access\UserMfaRecoveryCode\Domain\Event\UserMfaRecove
 use Civi\Lughauth\Features\Access\UserMfaRecoveryCode\Domain\Event\UserMfaRecoveryCodeUpdateEvent;
 use Civi\Lughauth\Features\Access\UserMfaRecoveryCode\Domain\Event\UserMfaRecoveryCodeDeleteEvent;
 use Civi\Lughauth\Features\Access\UserMfaRecoveryCode\Domain\Event\UserMfaRecoveryCodeConsumeEvent;
-use Civi\Lughauth\Features\Access\User\Domain\UserRef;
+use Civi\Lughauth\Features\Identity\User\Domain\UserRef;
 
 class UserMfaRecoveryCode extends UserMfaRecoveryCodeRef
 {

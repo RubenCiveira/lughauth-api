@@ -5,7 +5,7 @@ declare(strict_types=1);
 
 namespace Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\ValueObject;
 
-use Civi\Lughauth\Features\Access\User\Domain\UserRef;
+use Civi\Lughauth\Features\Identity\User\Domain\UserRef;
 use Civi\Lughauth\Shared\Value\Validation\ConstraintFailList;
 use Civi\Lughauth\Shared\Value\Validation\ConstraintFail;
 

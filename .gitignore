@@ -30,4 +30,4 @@ build/
 var/
 
 .agents/
-.claude/
+.claude/.env.antes-bench

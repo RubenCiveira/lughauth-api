@@ -7,6 +7,7 @@ use PHPUnit\Framework\TestCase;
 use Civi\Lughauth\Shared\Connector\FileStorage\BinaryContent;
 use Civi\Lughauth\Shared\Connector\FileStorage\FileStoreKey;
 use Civi\Lughauth\Shared\Connector\FileStorage\FileStorageInterface;
+use Civi\Lughauth\Shared\Connector\FileStorage\UploadTicket;
 
 /**
  * Unit tests for FileStorageInterface.
@@ -25,6 +26,16 @@ final class FileStorageInterfaceUnitTest extends TestCase
             public function tempStore(BinaryContent $source): FileStoreKey
             {
                 return new FileStoreKey('tmp');
+            }
+
+            public function prepareTempUpload(string $name, string $mime, ?int $size): UploadTicket
+            {
+                return new UploadTicket(new FileStoreKey('tmp'));
+            }
+
+            public function receiveTempUpload(FileStoreKey $key, $stream): bool
+            {
+                return true;
             }
 
             public function retrieveTempFile(FileStoreKey $key): ?BinaryContent

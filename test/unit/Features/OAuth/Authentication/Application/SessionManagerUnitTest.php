@@ -66,11 +66,11 @@ final class SessionManagerUnitTest extends TestCase
             public function addSessionClient(string $state, string $issuer, string $clientId): void
             {
             }
-            public function findActiveSessionIdBySid(string $sid, string $issuer): ?string
+            public function reissueSessionBySid(string $sid, string $issuer): ?string
             {
                 return null;
             }
-            public function findActiveSessionIdByCsid(string $csid, string $issuer): ?string
+            public function findActiveSessionByCsid(string $csid, string $issuer): ?SessionInfo
             {
                 return null;
             }

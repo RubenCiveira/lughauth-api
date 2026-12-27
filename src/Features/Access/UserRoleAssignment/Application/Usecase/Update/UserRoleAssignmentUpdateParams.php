@@ -7,8 +7,8 @@ namespace Civi\Lughauth\Features\Access\UserRoleAssignment\Application\Usecase\U
 
 use Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\ValueObject\Holder\UserRoleAssignmentUidAttributeHolder;
 use Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\ValueObject\Holder\UserRoleAssignmentUserAttributeHolder;
-use Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\ValueObject\Holder\UserRoleAssignmentRelyingPartyAttributeHolder;
-use Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\ValueObject\Holder\UserRoleAssignmentTrustedClientAttributeHolder;
+use Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\ValueObject\Holder\UserRoleAssignmentResourceServerAttributeHolder;
+use Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\ValueObject\Holder\UserRoleAssignmentOauthClientAttributeHolder;
 use Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\ValueObject\Holder\UserRoleAssignmentRolesAttributeHolder;
 use Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\ValueObject\Holder\UserRoleAssignmentVersionAttributeHolder;
 use Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\UserRoleAssignmentAttributes;
@@ -17,16 +17,16 @@ class UserRoleAssignmentUpdateParams
 {
     use UserRoleAssignmentUidAttributeHolder;
     use UserRoleAssignmentUserAttributeHolder;
-    use UserRoleAssignmentRelyingPartyAttributeHolder;
-    use UserRoleAssignmentTrustedClientAttributeHolder;
+    use UserRoleAssignmentResourceServerAttributeHolder;
+    use UserRoleAssignmentOauthClientAttributeHolder;
     use UserRoleAssignmentRolesAttributeHolder;
     use UserRoleAssignmentVersionAttributeHolder;
 
     private const array UNSETS = [
       'uid' => 'unsetUid',
       'user' => 'unsetUser',
-      'relyingParty' => 'unsetRelyingParty',
-      'trustedClient' => 'unsetTrustedClient',
+      'resourceServer' => 'unsetResourceServer',
+      'oauthClient' => 'unsetOauthClient',
       'roles' => 'unsetRoles',
       'version' => 'unsetVersion',
     ];
@@ -36,8 +36,8 @@ class UserRoleAssignmentUpdateParams
         if ($att) {
             $this->readUidFrom($att);
             $this->readUserFrom($att);
-            $this->readRelyingPartyFrom($att);
-            $this->readTrustedClientFrom($att);
+            $this->readResourceServerFrom($att);
+            $this->readOauthClientFrom($att);
             $this->readRolesFrom($att);
             $this->readVersionFrom($att);
         }
@@ -47,8 +47,8 @@ class UserRoleAssignmentUpdateParams
         $att = new UserRoleAssignmentAttributes();
         $this->writeUidTo($att);
         $this->writeUserTo($att);
-        $this->writeRelyingPartyTo($att);
-        $this->writeTrustedClientTo($att);
+        $this->writeResourceServerTo($att);
+        $this->writeOauthClientTo($att);
         $this->writeRolesTo($att);
         $this->writeVersionTo($att);
         return $att;
@@ -63,8 +63,8 @@ class UserRoleAssignmentUpdateParams
     {
         $this->withDefaultUid();
         $this->withDefaultUser();
-        $this->withDefaultRelyingParty();
-        $this->withDefaultTrustedClient();
+        $this->withDefaultResourceServer();
+        $this->withDefaultOauthClient();
         $this->withDefaultRoles();
         $this->withDefaultVersion();
         return $this;

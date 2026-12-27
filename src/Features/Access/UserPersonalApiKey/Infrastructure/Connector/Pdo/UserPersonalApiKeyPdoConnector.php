@@ -20,7 +20,7 @@ use Civi\Lughauth\Features\Access\UserPersonalApiKey\Domain\UserPersonalApiKey;
 use Civi\Lughauth\Features\Access\UserPersonalApiKey\Domain\UserPersonalApiKeyRef;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
 use Civi\Lughauth\Shared\Observability\TracerAwareTrait;
-use Civi\Lughauth\Features\Access\User\Domain\UserRef;
+use Civi\Lughauth\Features\Identity\User\Domain\UserRef;
 use Civi\Lughauth\Features\Access\UserPersonalApiKey\Domain\ValueObject\UserPersonalApiKeyKeyHashVO;
 
 class UserPersonalApiKeyPdoConnector
@@ -285,7 +285,7 @@ class UserPersonalApiKeyPdoConnector
             if ($creation &&  $this->db->exists('SELECT  "uid" from "access_user_personal_api_key" where "uid" = :uid', $values)) {
                 throw ConstraintException::ofError('not-unique', array_keys($values), array_values($values));
             }
-            $values = ['keyHash' => $entity->getKeyHash(), 'uid' => $entity->uid()];
+            $values = ['keyHash' => $entity->getStoredKeyHash(), 'uid' => $entity->uid()];
             if ($this->db->exists('SELECT  "key_hash" from "access_user_personal_api_key" where "key_hash" = :keyHash and "uid" != :uid', $values)) {
                 throw ConstraintException::ofError('not-unique', ['keyHash'], [$entity->getKeyHash()]);
             }
@@ -342,7 +342,7 @@ class UserPersonalApiKeyPdoConnector
                 }
                 $filterUserTenantAccessible = $filter->userTenantAccessible();
                 if (null !== $filterUserTenantAccessible) {
-                    $join .= ' LEFT JOIN "access_user" as "userTenantAccessibleUser" ON "userTenantAccessibleUser"."uid" = "access_user_personal_api_key"."user" LEFT JOIN "access_tenant" as "userTenantAccessibleTenant" ON "userTenantAccessibleTenant"."uid" = "userTenantAccessibleUser"."tenant"';
+                    $join .= ' LEFT JOIN "identity_user" as "userTenantAccessibleUser" ON "userTenantAccessibleUser"."uid" = "access_user_personal_api_key"."user" LEFT JOIN "identity_tenant" as "userTenantAccessibleTenant" ON "userTenantAccessibleTenant"."uid" = "userTenantAccessibleUser"."tenant"';
                     $query .= ' and "userTenantAccessibleTenant"."uid" = :userTenantAccessible';
                     $params[] = new SqlParam(name: 'userTenantAccessible', value: $filterUserTenantAccessible, type: SqlParam::STR);
                 }

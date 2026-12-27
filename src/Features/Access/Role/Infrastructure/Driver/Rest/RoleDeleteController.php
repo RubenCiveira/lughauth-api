@@ -18,7 +18,7 @@ use Civi\Lughauth\Shared\Infrastructure\LongTask\TaskKey;
 use Civi\Lughauth\Features\Access\Role\Application\Usecase\Delete\RoleDeleteUsecase;
 use Civi\Lughauth\Features\Access\Role\Domain\Gateway\RoleFilter;
 use Civi\Lughauth\Features\Access\Role\Infrastructure\Driver\Batch\RoleTaskDelete;
-use Civi\Lughauth\Features\Access\RelyingParty\Domain\RelyingPartyRef;
+use Civi\Lughauth\Features\Access\ResourceServer\Domain\ResourceServerRef;
 
 class RoleDeleteController
 {
@@ -77,8 +77,8 @@ class RoleDeleteController
                 uids: isset($params['uid']) ? [$params['uid']] : (isset($params['uids']) ? explode(',', $params['uids']) : null),
                 search: $params['search'] ?? null,
                 name: $params['name'] ?? null,
-                relyingParty: isset($params['relying-party']) ? new RelyingPartyRef($params['relying-party']) : null,
-                relyingParties: isset($params['relying-parties']) ? explode(",", $params['relying-parties']) : null,
+                resourceServer: isset($params['resource-server']) ? new ResourceServerRef($params['resource-server']) : null,
+                resourceServers: isset($params['resource-servers']) ? explode(",", $params['resource-servers']) : null,
             );
             $res = $this->runner->run(RoleTaskDelete::class, ['filter' => $filter]);
             $encoded = json_encode($res);

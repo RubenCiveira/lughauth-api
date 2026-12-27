@@ -13,14 +13,14 @@ class UserPersonalApiKeyApiDTO
     #[OA\Property(
         property: "uid",
         title: "uid",
-        description:"El uid de user personal api key",
+        description: 'Unique identifier of the key.',
         type: "string"
     )]
     public ?string $uid = null;
     #[OA\Property(
         property: "user",
         title: "user",
-        description:"El user de user personal api key",
+        description: 'User who owns the key; requests made with it act on behalf of this user.',
         type: "object",
         properties: [
           new OA\Property(property: "\$ref", type: "string")
@@ -30,56 +30,56 @@ class UserPersonalApiKeyApiDTO
     #[OA\Property(
         property: "name",
         title: "name",
-        description:"A label to identify the key (e.g. 'CI pipeline', 'local dev').",
+        description: 'A label to identify the key (e.g. \'CI pipeline\', \'local dev\').',
         type: "string"
     )]
     public ?string $name = null;
     #[OA\Property(
         property: "keyHash",
         title: "key hash",
-        description:"Digest (HMAC with pepper) of the raw key. Never stored in plain text.",
+        description: 'Digest (HMAC with pepper) of the raw key. Never stored in plain text.',
         type: "string"
     )]
     public ?string $keyHash = null;
     #[OA\Property(
         property: "scopes",
         title: "scopes",
-        description:"Space-separated OAuth scopes granted to this key.",
+        description: 'Space-separated OAuth scopes granted to this key.',
         type: "string"
     )]
     public ?string $scopes = null;
     #[OA\Property(
         property: "lastUsedAt",
         title: "last used at",
-        description:"Timestamp of the most recent successful authentication.",
+        description: 'Timestamp of the most recent successful authentication.',
         type: "string"
     )]
     public ?string $lastUsedAt = null;
     #[OA\Property(
         property: "expiresAt",
         title: "expires at",
-        description:"Optional expiry. Null means the key does not expire.",
+        description: 'Optional expiry. Null means the key does not expire.',
         type: "string"
     )]
     public ?string $expiresAt = null;
     #[OA\Property(
         property: "createdAt",
         title: "created at",
-        description:"El created at de user personal api key",
+        description: 'When the key was created.',
         type: "string"
     )]
     public ?string $createdAt = null;
     #[OA\Property(
         property: "enabled",
         title: "enabled",
-        description:"El enabled de user personal api key",
+        description: 'A disabled key is rejected, without deleting it.',
         type: "string"
     )]
     public ?bool $enabled = null;
     #[OA\Property(
         property: "version",
         title: "version",
-        description:"Campo con el número de version de user personal api key para controlar bloqueos optimistas",
+        description: 'Campo con el número de version de user personal api key para controlar bloqueos optimistas',
         type: "string"
     )]
     public ?int $version = null;

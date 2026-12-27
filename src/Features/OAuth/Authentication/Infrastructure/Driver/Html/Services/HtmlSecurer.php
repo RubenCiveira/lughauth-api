@@ -7,23 +7,23 @@ namespace Civi\Lughauth\Features\OAuth\Authentication\Infrastructure\Driver\Html
 
 use Civi\Lughauth\Shared\AppConfig;
 use Civi\Lughauth\Shared\Context;
-use Civi\Lughauth\Shared\Security\AesCypherService;
 use Civi\Lughauth\Features\OAuth\Session\Domain\Gateway\TemporalKeysGateway;
+use Civi\Lughauth\Features\OAuth\Session\Domain\SessionChallenge;
 
 /**
- * Infrastructure service that injects client-side security scripts and handles symmetric encryption.
+ * Infrastructure service that injects the client-side scripts of the login pages.
  *
- * HtmlSecurer is responsible for two distinct concerns. First, it produces Snipped objects
- * that, when assembled by configureScripts(), generate the JavaScript block injected into
- * each login form page. These snippets cover: CSRF token signing (addSign/addSignAndSend),
- * field-level AES encryption of sensitive inputs before form submission (cypher), auto-focus
- * (focusOn), and auto-submit (autoSubmit). The signing uses rotating keys supplied by
- * TemporalKeysGateway so tokens are short-lived.
+ * It produces Snipped objects that, when assembled by configureScripts(), generate the
+ * JavaScript block injected into each login form page: the CSRF proof of the browser
+ * (addSign/addSignAndSend), auto-focus (focusOn) and auto-submit (autoSubmit). The signing
+ * uses rotating keys supplied by TemporalKeysGateway so tokens are short-lived, and
+ * verifyToken/verifyFreshToken check them when the form comes back.
  *
- * Second, it provides server-side helpers for encrypting and decrypting values (encrypt /
- * decrypt) that correspond to the in-browser encryption, and a verifyToken helper for
- * validating incoming CSRF tokens. Together these close the round-trip: the browser encrypts
- * with the current key, the server decrypts and verifies with the same gateway.
+ * Passwords and codes are not ciphered in the browser: the key would have to be published in
+ * the page, so it protected nothing that TLS does not (OIDC-05). They travel as plain fields.
+ *
+ * Every script tag it writes carries the nonce of the request ({@see CspNonce}), the only
+ * scripts the policy of PageSecurityHeaders lets run (OIDC-03).
  *
  * The assetsPath is resolved from application config and is prepended to JavaScript dependency
  * filenames so the correct CDN or local path is used without hardcoding it in form code.
@@ -35,8 +35,8 @@ class HtmlSecurer
     public function __construct(
         AppConfig $config,
         Context $context,
-        private readonly AesCypherService $cipher,
-        private readonly TemporalKeysGateway $keys
+        private readonly TemporalKeysGateway $keys,
+        private readonly CspNonce $nonce
     ) {
         $this->assetsPath = $config->get('oidc.assets.path', $context->getBaseUrl() . '/oauth/assets/');
     }
@@ -50,6 +50,15 @@ class HtmlSecurer
     public function verifyToken(string $token): ?string
     {
         return $this->keys->verifyToken($token);
+    }
+
+    /**
+     * Verifies the proof of the browser over a fresh challenge of a session page: the one that
+     * reuses a session.
+     */
+    public function verifyFreshToken(string $token): ?string
+    {
+        return $this->keys->verifyFreshToken($token);
     }
 
     /**
@@ -75,27 +84,6 @@ class HtmlSecurer
     }
 
     /**
-     * Encrypts a plain-text value using the current rotating session key and returns the ciphertext.
-     *
-     * The encrypted value is suitable for embedding in a hidden form field so the browser can
-     * round-trip encrypted data without ever seeing the underlying key.
-     */
-    public function encrypt(string $value): string|null
-    {
-        return $this->keys->encrypt($value);
-    }
-
-    /**
-     * Decrypts and verifies a value that was previously encrypted by the server or the browser.
-     *
-     * Returns null when the ciphertext is invalid, tampered with, or produced by an expired key.
-     */
-    public function decrypt(string $value): string|null
-    {
-        return $this->keys->verifyCypher($value);
-    }
-
-    /**
      * Produces a Snipped that sets focus on the specified input element after page load.
      *
      * Improves usability by moving keyboard focus directly to the most relevant field
@@ -118,39 +106,6 @@ class HtmlSecurer
     }
 
     /**
-     * Produces a Snipped that AES-encrypts the specified fields in the browser before form submission.
-     *
-     * Each entry in the fields array maps a visible input (from) to a hidden input (to). On
-     * submit the plaintext value is encrypted with the current rotating key and written to the
-     * hidden field; the visible field is cleared to prevent plaintext transmission.
-     */
-    public function cypher(array $fields, string $form): Snipped
-    {
-        $secret = $this->keys->currentKey();
-        $group = "";
-        foreach ($fields as $field) {
-            $uid = "q" . uniqid();
-            $group .= ""
-                . "let plainPassword" . $uid . " = document.getElementById('" . $field['from']
-                . "').value;" . "  let encryptedPassword" . $uid . " = await encrypt(plainPassword"
-                . $uid . ", '" . $secret . "');"
-                . "  document.getElementById('"
-                . $field['from'] . "').value = '';"
-                . "document.getElementById('"
-                . $field['to'] . "').value = encryptedPassword" . $uid . ";";
-        }
-        return new Snipped(code: "(function(){ let _submitting = false;"
-            . "document.getElementById('" . $form
-            . "').addEventListener('submit', async function(event) {"
-            . "event.preventDefault();"
-            . "if (_submitting) return; _submitting = true;"
-            . "event.target.querySelectorAll('[type=submit]').forEach(function(b){b.disabled=true;});"
-            . $group
-            . 'event.target.submit();'
-            . " });})();", dependecies: ["oauth.min.js"]);
-    }
-
-    /**
      * Assembles multiple Snipped objects into a single HTML script block ready for injection.
      *
      * Deduplicates both dependency script tags and inline code fragments, then wraps the
@@ -167,7 +122,7 @@ class HtmlSecurer
             } else {
                 if ($snipped->dependecies) {
                     foreach ($snipped->dependecies as $dep) {
-                        $row = "<script src=\"" . $this->assetsPath . $dep . "\"></script>";
+                        $row = $this->script($dep);
                         if (false === strpos($imp, $row)) {
                             $imp .= $row;
                         }
@@ -178,25 +133,36 @@ class HtmlSecurer
                 }
             }
         }
-        return "" . $imp. "<script>"
+        return "" . $imp . "<script" . $this->nonce->attribute() . ">"
             . "document.addEventListener('DOMContentLoaded', function(event) {" . $code . "});"
             . "</script>";
+    }
+
+    /**
+     * Script tag for a file of the OAuth assets (oidc.assets.path, by default /oauth/assets/).
+     */
+    public function script(string $file): string
+    {
+        return '<script src="' . htmlspecialchars($this->assetsPath . $file, ENT_QUOTES) . '"'
+            . $this->nonce->attribute() . '></script>';
     }
 
     private function addSignCode(string $name, bool $send, string $form): Snipped
     {
         $secret = $this->keys->currentKey();
+        // the browser signs the challenge with its key: an old proof cannot reuse a session
+        $challenge = SessionChallenge::issue(time());
         $submit = $send ? "document.getElementById(\"" . $form . "\").submit();" : "";
         return new Snipped(
             code: "(async function(){"
                 . "const _signEl=document.getElementById(\"" . $name . "\");"
                 . "const _signForm=_signEl?_signEl.closest('form'):null;"
                 . "if(_signForm){_signForm.querySelectorAll('[type=submit]').forEach(function(b){b.disabled=true;});}"
-                . "_signEl.value=await signToken('".$secret."');"
+                . "_signEl.value=await signToken('".$secret."','".$challenge."');"
                 . "if(_signForm){_signForm.querySelectorAll('[type=submit]').forEach(function(b){b.disabled=false;});}"
                 . $submit
                 . "})();",
-            dependecies: ["jsrsasign-jwths-min.js", "oauth.min.js"]
+            dependecies: ["oauth.min.js"]
         );
     }
 }

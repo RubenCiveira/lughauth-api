@@ -6,6 +6,7 @@ declare(strict_types=1);
 namespace Civi\Lughauth\Features\OAuth\TokenSecurity\Infrastructure\Driven;
 
 use PDO;
+use Civi\Lughauth\Features\OAuth\Common\Infrastructure\Driven\SqlDialect;
 use Override;
 use Civi\Lughauth\Features\OAuth\TokenSecurity\Domain\Gateway\TokenRevocationGateway;
 
@@ -17,7 +18,7 @@ use Civi\Lughauth\Features\OAuth\TokenSecurity\Domain\Gateway\TokenRevocationGat
  * verification requests. Each row is tenant-scoped to maintain multi-tenant data
  * isolation and is tagged with the original expiration timestamp so that the
  * cleanup operation can safely remove rows without checking external JWT state.
- * The INSERT uses INSERT IGNORE semantics, making duplicate revocation calls
+ * The INSERT ignores an existing row (INSERT IGNORE on MySQL, ON CONFLICT DO NOTHING on PostgreSQL), making duplicate revocation calls
  * idempotent and safe to call multiple times for the same JTI. Refresh token consumption
  * relies on the same primary key: only the request whose INSERT adds the row wins, so two
  * concurrent redemptions of one refresh token cannot both succeed. Revoked refresh token
@@ -31,15 +32,16 @@ class TokenRevocationSqlAdapter implements TokenRevocationGateway
 
     /**
      * Inserts the given JTI into the revocation table, scoped to the tenant.
-     * Duplicate entries for the same JTI are silently ignored via INSERT IGNORE.
+     * Duplicate entries for the same JTI are silently ignored (see SqlDialect::insertIgnore).
      */
     #[Override]
     public function revokeJti(string $jti, string $tenantId, string $tokenType, \DateTimeImmutable $expiresAt): void
     {
-        $stmt = $this->pdo->prepare(
-            'INSERT IGNORE INTO _oauth_revoked_jti (jti, tenant_id, token_type, expires_at)
+        $stmt = $this->pdo->prepare(SqlDialect::insertIgnore(
+            $this->pdo,
+            'INSERT INTO _oauth_revoked_jti (jti, tenant_id, token_type, expires_at)
              VALUES (:jti, :tenant_id, :token_type, :expires_at)'
-        );
+        ));
         $stmt->bindValue('jti', $jti, PDO::PARAM_STR);
         $stmt->bindValue('tenant_id', $tenantId, PDO::PARAM_STR);
         $stmt->bindValue('token_type', $tokenType, PDO::PARAM_STR);
@@ -70,10 +72,11 @@ class TokenRevocationSqlAdapter implements TokenRevocationGateway
     #[Override]
     public function consumeJti(string $jti, string $tenantId, string $tokenType, \DateTimeImmutable $expiresAt): bool
     {
-        $stmt = $this->pdo->prepare(
-            'INSERT IGNORE INTO _oauth_revoked_jti (jti, tenant_id, token_type, expires_at)
+        $stmt = $this->pdo->prepare(SqlDialect::insertIgnore(
+            $this->pdo,
+            'INSERT INTO _oauth_revoked_jti (jti, tenant_id, token_type, expires_at)
              VALUES (:jti, :tenant_id, :token_type, :expires_at)'
-        );
+        ));
         $stmt->bindValue('jti', $jti, PDO::PARAM_STR);
         $stmt->bindValue('tenant_id', $tenantId, PDO::PARAM_STR);
         $stmt->bindValue('token_type', $tokenType, PDO::PARAM_STR);
@@ -88,10 +91,11 @@ class TokenRevocationSqlAdapter implements TokenRevocationGateway
     #[Override]
     public function revokeFamily(string $familyId, string $tenantId, \DateTimeImmutable $expiresAt): void
     {
-        $stmt = $this->pdo->prepare(
-            'INSERT IGNORE INTO _oauth_revoked_refresh_family (family_id, tenant_id, expires_at)
+        $stmt = $this->pdo->prepare(SqlDialect::insertIgnore(
+            $this->pdo,
+            'INSERT INTO _oauth_revoked_refresh_family (family_id, tenant_id, expires_at)
              VALUES (:family_id, :tenant_id, :expires_at)'
-        );
+        ));
         $stmt->bindValue('family_id', $familyId, PDO::PARAM_STR);
         $stmt->bindValue('tenant_id', $tenantId, PDO::PARAM_STR);
         $stmt->bindValue('expires_at', $expiresAt->format('Y-m-d H:i:s'), PDO::PARAM_STR);

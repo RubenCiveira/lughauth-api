@@ -6,13 +6,15 @@ declare(strict_types=1);
 namespace Tests\integration\Features\OAuth;
 
 use PDO;
+use Tests\integration\Features\OAuth\Support\OAuthDatabase;
 use Civi\Lughauth\Features\OAuth\Authentication\Domain\AuthenticationRequest;
 use Civi\Lughauth\Features\OAuth\Authentication\Domain\AuthenticationResult;
 use Civi\Lughauth\Features\OAuth\Authentication\Domain\Exception\OAuthTokenException;
 use Civi\Lughauth\Features\OAuth\Client\Domain\ClientData;
+use Civi\Lughauth\Features\OAuth\Session\Domain\Exception\AuthorizationCodeReplayed;
+use Civi\Lughauth\Features\OAuth\Session\Domain\IssuedTokens;
 use Civi\Lughauth\Features\OAuth\Session\Domain\TemporalAuthCode;
 use Civi\Lughauth\Features\OAuth\Session\Infrastructure\Driven\TemporalKeysSqlAdapter;
-use Civi\Lughauth\Shared\AppConfig;
 use Civi\Lughauth\Shared\Security\AesCypherService;
 use PHPUnit\Framework\TestCase;
 
@@ -59,8 +61,9 @@ final class TemporalAuthCodeSqlAdapterTest extends TestCase
             });
             self::assertNotNull($redeemed);
             self::assertSame('https://app.example.com/callback', $redeemed->request->redirect);
-            self::assertNull($store->consumeTemporalAuthCode($code, static function (TemporalAuthCode $value): void {
-            }));
+            $replay = $this->replayOf($store, $code);
+            self::assertSame('sql-test-client', $replay->authorizationCode->client->id);
+            self::assertNull($replay->issued);
         } finally {
             $pdo->prepare('DELETE FROM _oauth_temporal_codes WHERE code = :code')->execute(['code' => $code]);
         }
@@ -87,8 +90,7 @@ final class TemporalAuthCodeSqlAdapterTest extends TestCase
                 self::assertSame('sql-test-client', $value->client->id);
             });
             self::assertNotNull($valid);
-            self::assertNull($otherStore->consumeTemporalAuthCode($code, static function (TemporalAuthCode $value): void {
-            }));
+            $this->replayOf($otherStore, $code);
         } finally {
             $firstPdo->prepare('DELETE FROM _oauth_temporal_codes WHERE code = :code')->execute(['code' => $code]);
         }
@@ -121,17 +123,23 @@ final class TemporalAuthCodeSqlAdapterTest extends TestCase
                 fclose($parentSocket);
                 try {
                     $otherPdo = $this->connect();
-                    $otherPdo->exec('SET SESSION innodb_lock_wait_timeout = 5');
+                    $otherPdo->exec($otherPdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'pgsql'
+                        ? "SET lock_timeout = '5s'"
+                        : 'SET SESSION innodb_lock_wait_timeout = 5');
                     fwrite($childSocket, "ready\n");
                     $otherStore = new TemporalKeysSqlAdapter($otherPdo, new AesCypherService());
                     $result = $otherStore->consumeTemporalAuthCode($code, static function (TemporalAuthCode $value): void {
                     });
                     fwrite($childSocket, $result === null ? "missing\n" : "redeemed\n");
+                } catch (AuthorizationCodeReplayed) {
+                    // The loser of a race sees the code consumed by the winner: a replay.
+                    fwrite($childSocket, "replayed\n");
                 } catch (\Throwable $ex) {
                     fwrite($childSocket, "error:{$ex->getMessage()}\n");
                 }
                 fclose($childSocket);
-                exit(0);
+                // Without destructors: the inherited connection of the parent must stay open.
+                posix_kill(posix_getpid(), SIGKILL);
             }
 
             fclose($childSocket);
@@ -140,7 +148,7 @@ final class TemporalAuthCodeSqlAdapterTest extends TestCase
             usleep(200000);
             $pdo->commit();
 
-            self::assertSame("missing\n", fgets($parentSocket));
+            self::assertSame("replayed\n", fgets($parentSocket));
             pcntl_waitpid($pid, $status);
             $pid = -1;
         } finally {
@@ -160,21 +168,63 @@ final class TemporalAuthCodeSqlAdapterTest extends TestCase
         }
     }
 
-    private function connect(): PDO
+    public function testAReplayCarriesTheTokensRecordedForTheCodeAndKeepsItWhileTheyLive(): void
     {
-        $config = new AppConfig();
-        $dsn = $config->get('database.url');
-        if (!is_string($dsn) || !str_starts_with($dsn, 'mysql:')) {
-            $this->markTestSkipped('MySQL integration database not configured');
-        }
+        $pdo = $this->connect();
+        $store = new TemporalKeysSqlAdapter($pdo, new AesCypherService());
+        $code = $store->registerTemporalAuthCode($this->authorization());
+        $familyExpiry = time() + 86400;
 
         try {
-            return new PDO($dsn, $config->get('database.username'), $config->get('database.password'), [
-                PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-            ]);
-        } catch (\PDOException) {
-            $this->markTestSkipped('MySQL integration database not available');
+            self::assertNotNull($store->consumeTemporalAuthCode($code, static function (TemporalAuthCode $value): void {
+            }));
+            $store->recordIssuedTokens($code, new IssuedTokens('access-jti', time() + 300, 'family-id', $familyExpiry));
+
+            // Purging expired codes keeps it: the refresh family still lives.
+            $store->purgeExpiredCodes();
+            $issued = $this->replayOf($store, $code)->issued;
+
+            self::assertNotNull($issued);
+            self::assertSame('access-jti', $issued->accessJti);
+            self::assertSame('family-id', $issued->familyId);
+            self::assertSame($familyExpiry, $issued->familyExpiresAt);
+        } finally {
+            $pdo->prepare('DELETE FROM _oauth_temporal_codes WHERE code = :code')->execute(['code' => $code]);
         }
+    }
+
+    public function testAConsumedCodeThatFailsTheChecksIsNotAReplay(): void
+    {
+        $pdo = $this->connect();
+        $store = new TemporalKeysSqlAdapter($pdo, new AesCypherService());
+        $code = $store->registerTemporalAuthCode($this->authorization());
+
+        try {
+            self::assertNotNull($store->consumeTemporalAuthCode($code, static function (TemporalAuthCode $value): void {
+            }));
+            $this->expectException(OAuthTokenException::class);
+            $store->consumeTemporalAuthCode($code, static function (TemporalAuthCode $value): void {
+                throw OAuthTokenException::invalidGrant('Wrong verifier');
+            });
+        } finally {
+            $pdo->prepare('DELETE FROM _oauth_temporal_codes WHERE code = :code')->execute(['code' => $code]);
+        }
+    }
+
+    private function replayOf(TemporalKeysSqlAdapter $store, string $code): AuthorizationCodeReplayed
+    {
+        try {
+            $store->consumeTemporalAuthCode($code, static function (TemporalAuthCode $value): void {
+            });
+        } catch (AuthorizationCodeReplayed $replay) {
+            return $replay;
+        }
+        self::fail('A redeemed code that comes back is a replay');
+    }
+
+    private function connect(): PDO
+    {
+        return OAuthDatabase::connect('_oauth_temporal_codes');
     }
 
     private function authorization(): TemporalAuthCode

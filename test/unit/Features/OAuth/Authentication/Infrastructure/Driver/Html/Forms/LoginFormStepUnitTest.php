@@ -25,6 +25,7 @@ use Civi\Lughauth\Features\OAuth\User\Domain\PublicLoginAuthResponse;
 use Civi\Lughauth\Features\OAuth\User\Application\Usecase\ChangePasswordUsecase;
 use Civi\Lughauth\Features\OAuth\User\Application\Usecase\RegisterUserUsecase;
 use Civi\Lughauth\Features\OAuth\MagicLink\Application\Usecase\RequestMagicLink\RequestMagicLinkUsecase;
+use Civi\Lughauth\Features\OAuth\WebAuthn\Infrastructure\Driver\WebAuthnRelyingParty;
 use Civi\Lughauth\Shared\Infrastructure\Translation\MessageProvider;
 
 /**
@@ -70,7 +71,7 @@ final class LoginFormStepUnitTest extends FormsTestCase
             challenges: new ChallengesState(),
             body: [
                 'username' => 'user@example.com',
-                'password' => 'enc-pass',
+                'password' => 'plain-pass',
                 'csid' => 'csid-123'
             ],
             request: $request
@@ -79,10 +80,6 @@ final class LoginFormStepUnitTest extends FormsTestCase
         $authResponse = $this->createMock(PublicLoginAuthResponse::class);
 
         $securer = $this->createMock(HtmlSecurer::class);
-        $securer->expects($this->once())
-            ->method('decrypt')
-            ->with('enc-pass')
-            ->willReturn('plain-pass');
 
         $authenticator = $this->createMock(AuthenticateUser::class);
         $authenticator->expects($this->once())
@@ -109,6 +106,7 @@ final class LoginFormStepUnitTest extends FormsTestCase
             $this->createMock(ChangePasswordUsecase::class),
             $this->createMock(RegisterUserUsecase::class),
             $this->createMock(RequestMagicLinkUsecase::class),
+            $this->createStub(WebAuthnRelyingParty::class),
         );
 
         $result = $form->authenticate($input);
@@ -129,7 +127,21 @@ final class LoginFormStepUnitTest extends FormsTestCase
     {
         $page = $this->renderLogin(['login_hint' => 'a"<b>@example.com']);
 
-        $this->assertStringContainsString('name="username" value="a&quot;&lt;b&gt;@example.com"', $page);
+        $this->assertStringContainsString('name="username" autocomplete="username webauthn" value="a&quot;&lt;b&gt;@example.com"', $page);
+    }
+
+    /**
+     * The passkey form starts hidden (webauthn.js shows it) and posts the webauthn-login step to
+     * the authorize page; its challenge comes from the begin endpoint of the issuer.
+     */
+    public function testThePasskeyFormPostsTheWebauthnStep(): void
+    {
+        $page = $this->renderLogin([]);
+
+        $this->assertStringContainsString('data-webauthn-login style="display:none"', $page);
+        $this->assertStringContainsString('name="step" value="webauthn-login"', $page);
+        $this->assertMatchesRegularExpression('#data-begin="[^"]*/oauth/openid/[^"/]+/webauthn/authenticate/begin"#', $page);
+        $this->assertStringContainsString('webauthn.js', $page);
     }
 
     /**
@@ -141,7 +153,19 @@ final class LoginFormStepUnitTest extends FormsTestCase
         $this->assertStringNotContainsString('value="magic-link"', $this->renderLogin(['acr_values' => 'urn:lugh:acr:mfa']));
     }
 
-    private function renderLogin(array $query): string
+    /**
+     * Without webauthn-enabled in the tenant config the page offers no passkey at all.
+     */
+    public function testNoPasskeyIsOfferedWhenTheTenantDoesNotEnableThem(): void
+    {
+        $page = $this->renderLogin([], false);
+
+        $this->assertStringNotContainsString('data-webauthn-login', $page);
+        $this->assertStringNotContainsString('webauthn.js', $page);
+        $this->assertStringContainsString('name="username" autocomplete="username" value=""', $page);
+    }
+
+    private function renderLogin(array $query, bool $passkeys = true): string
     {
         $page = '';
         $decorator = $this->createMock(DecorateHtml::class);
@@ -151,15 +175,20 @@ final class LoginFormStepUnitTest extends FormsTestCase
         });
         $magicLink = $this->createMock(RequestMagicLinkUsecase::class);
         $magicLink->method('isEnabled')->willReturn(true);
+        $passkeyPolicy = $this->createStub(WebAuthnRelyingParty::class);
+        $passkeyPolicy->method('isEnabled')->willReturn($passkeys);
+        $securer = $this->createMock(HtmlSecurer::class);
+        $securer->method('script')->willReturnCallback(static fn (string $file): string => '<script src="/oauth/assets/' . $file . '"></script>');
         $form = new LoginForm(
             $this->createMock(MessageProvider::class),
             $this->createMock(AuthenticateUser::class),
             $decorator,
-            $this->createMock(HtmlSecurer::class),
+            $securer,
             $this->createMock(DelegateLogin::class),
             $this->createMock(ChangePasswordUsecase::class),
             $this->createMock(RegisterUserUsecase::class),
             $magicLink,
+            $passkeyPolicy,
         );
 
         $form->render($this->buildInput([], new ChallengesState(), $query), new Slim\Psr7\Response(), null);

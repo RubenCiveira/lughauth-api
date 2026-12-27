@@ -5,6 +5,7 @@ declare(strict_types=1);
 
 namespace Civi\Lughauth\Shared\Infrastructure\Audit;
 
+use Closure;
 use PDO;
 
 /**
@@ -21,11 +22,12 @@ class AuditQueryService
     /**
      * Creates the query service with a database connection.
      *
-     * @param PDO $pdo Database connection for querying audit tables.
+     * @param PDO|Closure $pdo Database connection for querying audit tables, or a closure that opens it
+     *                         on the first query (the service is built on requests that never query).
      */
     public function __construct(
-        /** @var PDO Database connection for audit queries. */
-        private readonly PDO $pdo
+        /** @var PDO|Closure Database connection (or its factory) for audit queries. */
+        private PDO|Closure $pdo
     ) {
     }
 
@@ -63,13 +65,13 @@ class AuditQueryService
 
         $sql .= " ORDER BY occurred_at DESC";
 
-        $stmt = $this->pdo->prepare($sql);
+        $stmt = $this->pdo()->prepare($sql);
         $stmt->execute($params);
         $actions = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
         // Añadir los cambios asociados a cada acción
         foreach ($actions as &$action) {
-            $stmt = $this->pdo->prepare("SELECT * FROM _audit_change WHERE action_id = :action_id ORDER BY change_order");
+            $stmt = $this->pdo()->prepare("SELECT * FROM _audit_change WHERE action_id = :action_id ORDER BY change_order");
             $stmt->execute(['action_id' => $action['id']]);
             $action['changes'] = $stmt->fetchAll(PDO::FETCH_ASSOC);
         }
@@ -99,12 +101,23 @@ class AuditQueryService
             ORDER BY aa.occurred_at DESC, ac.change_order ASC
         ";
 
-        $stmt = $this->pdo->prepare($sql);
+        $stmt = $this->pdo()->prepare($sql);
         $stmt->execute([
             'target_type' => $targetType,
             'target_id' => $targetId,
         ]);
 
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    /**
+     * Returns the connection, opening it the first time it is needed.
+     */
+    private function pdo(): PDO
+    {
+        if ($this->pdo instanceof Closure) {
+            $this->pdo = ($this->pdo)();
+        }
+        return $this->pdo;
     }
 }

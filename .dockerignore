@@ -1,0 +1,9 @@
+.git
+.env
+.env.*
+vendor
+var
+test
+build
+docs
+*.md

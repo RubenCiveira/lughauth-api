@@ -107,8 +107,15 @@ class TokenStoreSqlAdapter implements TokenStoreGateway
     #[Override]
     public function tenantsToProvision(): array
     {
-        $stmt = $this->pdo->query('SELECT name FROM access_tenant WHERE enabled = 1 AND mark_for_delete = 0');
-        return $stmt === false ? [] : array_values(array_map('strval', $stmt->fetchAll(PDO::FETCH_COLUMN)));
+        // Flags bound as booleans: TINYINT on MySQL, BOOLEAN on PostgreSQL.
+        $stmt = $this->pdo->prepare('SELECT name FROM identity_tenant WHERE enabled = :enabled AND mark_for_delete = :deleted');
+        if ($stmt === false) {
+            return [];
+        }
+        $stmt->bindValue('enabled', true, PDO::PARAM_BOOL);
+        $stmt->bindValue('deleted', false, PDO::PARAM_BOOL);
+        $stmt->execute();
+        return array_values(array_map('strval', $stmt->fetchAll(PDO::FETCH_COLUMN)));
     }
 
     private function map(array $row): KeyPair

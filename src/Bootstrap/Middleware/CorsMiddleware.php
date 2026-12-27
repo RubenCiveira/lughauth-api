@@ -11,14 +11,49 @@ use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Server\RequestHandlerInterface;
 use Civi\Lughauth\Shared\AppConfig;
+use Civi\Lughauth\Shared\RuntimeProfile;
+use Civi\Lughauth\Shared\Security\InsecureConfigurationException;
 
 /**
  * Adds CORS headers to responses based on configuration.
+ *
+ * app.http.cors.origin lists the allowed origins, comma-separated: only those get their Origin
+ * back, with credentials if app.http.cors.allow.credentials allows them. Without a list (or with
+ * "*") any origin may call: with credentials only in the dev and test profiles, which echo the
+ * origin; elsewhere that configuration does not start (check), because echoing any origin with
+ * credentials lets every site read the responses with the user's cookies (OIDC-20). Without
+ * credentials the answer is "*".
+ *
+ * The OpenID provider follows a fixed table, the same in every stack (policyFor):
+ * - PUBLIC: discovery (".well-known/openid-configuration", also at the root) and, under an
+ *   "oauth" segment, a last segment "token", "revoke", "revocation", "userinfo" or "jwks". Any origin ("*"),
+ *   never with credentials, with fixed methods and headers: they go with the code and PKCE, the
+ *   bearer or nothing, never with cookies.
+ * - NONE: the rest of the paths with an "oauth" segment (login, logout, profile, sessions,
+ *   passkeys, session-check, introspect, par, register, device): no CORS header at all, so the
+ *   browser stops any call from another origin. The login and the logout are navigations, and
+ *   introspect, par and register are called between servers.
+ * - APP: everything else, with the list above.
+ *
+ * With cookies, a compromised listed origin could read the provider's pages with the user's SSO
+ * session and their CSRF token.
  *
  * @api
  */
 class CorsMiddleware
 {
+    /** Any origin, without credentials, with fixed methods and headers. */
+    public const string PUBLIC = 'public';
+
+    /** No CORS header at all. */
+    public const string NONE = 'none';
+
+    /** The configured list of the application. */
+    public const string APP = 'app';
+
+    /** Last segments of the provider that answer to any origin. */
+    private const array PUBLIC_ENDPOINTS = ['token', 'revoke', 'revocation', 'userinfo', 'jwks'];
+
     /**
      * Registers the middleware and the OPTIONS handler on the Slim app.
      *
@@ -26,6 +61,10 @@ class CorsMiddleware
      */
     public static function register(App $app): void
     {
+        $container = $app->getContainer();
+        if ($container !== null && $container->has(AppConfig::class)) {
+            self::check($container->get(AppConfig::class));
+        }
         $app->add(CorsMiddleware::class);
         $app->options('/{routes:.+}', function (ServerRequestInterface $_request, ResponseInterface $response, array $_args): ResponseInterface {
             return $response;
@@ -39,6 +78,33 @@ class CorsMiddleware
         /** @var AppConfig Configuration provider. */
         private readonly AppConfig $config
     ) {
+        self::check($config);
+    }
+
+    /**
+     * Refuses to start outside dev and test with credentials and without a list of origins (or
+     * with "*"): the same rule in every stack. Only the application's list counts: the provider
+     * (PUBLIC and NONE) never uses it.
+     *
+     * @throws InsecureConfigurationException naming the key that is missing.
+     */
+    public static function check(AppConfig $config): void
+    {
+        if (!$config->is('app.http.cors.enabled') || !self::credentials($config)) {
+            return;
+        }
+        $origins = self::originsOf($config);
+        if (($origins === [] || in_array('*', $origins, true)) && !RuntimeProfile::allowsGenericSecrets($config)) {
+            throw new InsecureConfigurationException('app.http.cors.origin must list the allowed origins'
+                . ' when app.http.cors.allow.credentials is on, in the ' . RuntimeProfile::of($config)
+                . ' profile: any origin with credentials is only allowed in dev and test'
+                . ' (or set app.http.cors.allow.credentials: false)');
+        }
+    }
+
+    private static function credentials(AppConfig $config): bool
+    {
+        return in_array(strtolower(trim((string) $config->get('app.http.cors.allow.credentials', 'true'))), ['true', '1'], true);
     }
 
     /**
@@ -62,18 +128,76 @@ class CorsMiddleware
      */
     private function addHeaders(ResponseInterface $response, ServerRequestInterface $request): ResponseInterface
     {
-        $enabled = $this->config->is('app.http.cors.enabled');
-        if ($enabled) {
-            $origin = $this->config->get('app.http.cors.origin', $request->hasHeader('Origin') ? $request->getHeader('Origin') : '*');
-            return $response
-                ->withHeader('Access-Control-Allow-Origin', $origin)
-                ->withHeader('Access-Control-Allow-Methods', $this->config->get('app.http.cors.allow.methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS'))
-                ->withHeader('Access-Control-Allow-Headers', $this->config->get('app.http.cors.allow.headers', 'Content-Type, Authorization, Accept-Language, traceparent, x-api-key'))
-                ->withHeader('Access-Control-Allow-Credentials', $this->config->get('app.http.cors.allow.credentials', 'true'))
-                ->withHeader('Access-Control-Expose-Headers', $this->config->get('app.http.cors.expose.headers', 'Content-Disposition, WWW-Authenticate'))
-                ->withHeader('Access-Control-Max-Age', $this->config->get('app.http.cors.max-age.headers', '86400'));
-        } else {
+        if (!$this->config->is('app.http.cors.enabled')) {
             return $response;
         }
+        $policy = self::policyFor($request->getUri()->getPath());
+        if ($policy === self::NONE) {
+            return $response;
+        }
+        if ($policy === self::PUBLIC) {
+            return $response
+                ->withHeader('Access-Control-Allow-Origin', '*')
+                ->withHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
+                ->withHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, DPoP')
+                ->withHeader('Access-Control-Expose-Headers', 'WWW-Authenticate, DPoP-Nonce')
+                ->withHeader('Access-Control-Max-Age', (string) $this->config->get('app.http.cors.max-age.headers', '86400'));
+        }
+        $requestOrigin = trim($request->getHeaderLine('Origin'));
+        $credentials = self::credentials($this->config);
+        $allowed = self::originsOf($this->config);
+        if ($allowed !== [] && !in_array('*', $allowed, true)) {
+            // A list: only its origins, echoed back.
+            $response = $response->withAddedHeader('Vary', 'Origin');
+            if ($requestOrigin === '' || !in_array($requestOrigin, $allowed, true)) {
+                return $response;
+            }
+            $origin = $requestOrigin;
+        } elseif ($credentials && $requestOrigin !== '' && RuntimeProfile::allowsGenericSecrets($this->config)) {
+            // dev and test: any origin, with credentials.
+            $response = $response->withAddedHeader('Vary', 'Origin');
+            $origin = $requestOrigin;
+        } else {
+            // Any origin, never with credentials.
+            $origin = '*';
+            $credentials = false;
+        }
+        $response = $response
+            ->withHeader('Access-Control-Allow-Origin', $origin)
+            ->withHeader('Access-Control-Allow-Methods', (string) $this->config->get('app.http.cors.allow.methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS'))
+            ->withHeader('Access-Control-Allow-Headers', (string) $this->config->get('app.http.cors.allow.headers', 'Content-Type, Authorization, Accept-Language, traceparent, x-api-key'))
+            ->withHeader('Access-Control-Expose-Headers', (string) $this->config->get('app.http.cors.expose.headers', 'Content-Disposition, WWW-Authenticate'))
+            ->withHeader('Access-Control-Max-Age', (string) $this->config->get('app.http.cors.max-age.headers', '86400'));
+        return $credentials ? $response->withHeader('Access-Control-Allow-Credentials', 'true') : $response;
+    }
+
+    /**
+     * The CORS policy of a path: PUBLIC, NONE or APP (see the class). The "oauth" segment counts
+     * after any base path.
+     */
+    public static function policyFor(string $path): string
+    {
+        $path = rtrim($path, '/');
+        if (str_ends_with('/' . ltrim($path, '/'), '/.well-known/openid-configuration')) {
+            return self::PUBLIC;
+        }
+        if (preg_match('#(^|/)oauth(/|$)#', $path) !== 1) {
+            return self::APP;
+        }
+        $segments = explode('/', $path);
+        return in_array(end($segments), self::PUBLIC_ENDPOINTS, true) ? self::PUBLIC : self::NONE;
+    }
+
+    /**
+     * The configured origins, without a trailing slash; empty when none is configured.
+     *
+     * @return string[]
+     */
+    private static function originsOf(AppConfig $config): array
+    {
+        $value = $config->get('app.http.cors.origin', '');
+        $list = is_array($value) ? $value : explode(',', is_string($value) ? $value : '');
+        $origins = array_map(static fn (mixed $origin): string => rtrim(trim((string) $origin), '/'), $list);
+        return array_values(array_filter($origins, static fn (string $origin): bool => $origin !== ''));
     }
 }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 
 namespace Civi\Lughauth\Shared\Infrastructure\Audit;
 
+use Closure;
 use PDO;
 use Override;
 use DateTimeInterface;
@@ -47,30 +48,36 @@ class AuditMiddleware implements MiddlewareInterface
 
     private const string PURGE_LOCK = 'audit_middleware_purge';
 
+    /** Seconds between two checks of the retention purge. */
+    public const int PURGE_CHECK_SECONDS = 3600;
+
     /** @var bool Whether the retention purge is already queued for this process. */
     private bool $purgeQueued = false;
 
     /**
      * Creates the audit middleware with required dependencies.
      *
-     * @param PDO          $pdo        Database connection for audit table operations.
+     * @param PDO|Closure  $pdo        Database connection for audit table operations, or a closure that
+     *                                 opens it: it is only opened when something is written or purged.
      * @param AuditContext $context    Request-scoped context for collecting changes.
      * @param Context      $appContext Application context providing identity and connection info.
      * @param AppConfig    $config     Configuration for retention policy settings.
      * @param LockFactory  $locker     Cross-process lock for the retention purge.
+     * @param string|null  $exportDir  Folder of the exported archives and the purge marker (var/audit).
      */
     public function __construct(
-        /** @var PDO Database connection for persisting audit records. */
-        private readonly PDO $pdo,
+        /** @var PDO|Closure Database connection (or its factory) for persisting audit records. */
+        private PDO|Closure $pdo,
         /** @var AuditContext Request-scoped change accumulator. */
         private readonly AuditContext $context,
         /** @var Context Application context with identity and connection data. */
         private readonly Context $appContext,
         AppConfig $config,
-        private readonly LockFactory $locker
+        private readonly LockFactory $locker,
+        ?string $exportDir = null
     ) {
         $this->retentionWeeks = intval($config->get('app.audit.retention-weeks', 0));
-        $this->exportDir = __DIR__ . '/../../../../var/audit';
+        $this->exportDir = $exportDir ?? __DIR__ . '/../../../../var/audit';
     }
 
     /**
@@ -97,7 +104,9 @@ class AuditMiddleware implements MiddlewareInterface
             $this->purgeQueued = true;
             register_shutdown_function(function (): void {
                 try {
-                    $this->purgeExpired();
+                    if ($this->purgeIsDue()) {
+                        $this->purgeExpired();
+                    }
                 } catch (\Throwable $ex) {
                     error_log('Audit retention purge failed: ' . $ex->getMessage());
                 }
@@ -112,7 +121,7 @@ class AuditMiddleware implements MiddlewareInterface
 
 
         $now = (new \DateTimeImmutable())->format('Y-m-d H:i:s');
-        $stmt = $this->pdo->prepare(
+        $stmt = $this->pdo()->prepare(
             'INSERT INTO _audit_action (
                 id, occurred_at, actor_id, actor_type, actor_ip,
                 tenant_id, session_id, client_id, user_agent,
@@ -146,7 +155,7 @@ class AuditMiddleware implements MiddlewareInterface
 
         if (!empty($changes)) {
 
-            $stmt = $this->pdo->prepare("
+            $stmt = $this->pdo()->prepare("
                 INSERT INTO _audit_change (id, action_id, target_type, target_id, change_type, change_order, payload, metadata)
                 VALUES (:id, :action_id, :target_type, :target_id, :change_type, :change_order, :payload, :metadata)
             ");
@@ -169,6 +178,36 @@ class AuditMiddleware implements MiddlewareInterface
     }
 
     /**
+     * Returns the connection, opening it the first time it is needed.
+     */
+    private function pdo(): PDO
+    {
+        if ($this->pdo instanceof Closure) {
+            $this->pdo = ($this->pdo)();
+        }
+        return $this->pdo;
+    }
+
+    /**
+     * Tells whether the retention purge has to be checked now: at most once every
+     * PURGE_CHECK_SECONDS for all the workers, so a request does not query the audit table
+     * (nor open a connection) only to find there is nothing to purge.
+     */
+    private function purgeIsDue(): bool
+    {
+        $marker = $this->exportDir . '/purge.checked';
+        $checked = @filemtime($marker);
+        if ($checked !== false && (time() - $checked) < self::PURGE_CHECK_SECONDS) {
+            return false;
+        }
+        if (!is_dir($this->exportDir)) {
+            @mkdir($this->exportDir, 0777, true);
+        }
+        @touch($marker);
+        return true;
+    }
+
+    /**
      * Exports and deletes the audit records that have exceeded the retention period.
      *
      * Runs at the end of each request (see process()); building the middleware never touches the database.
@@ -185,7 +224,7 @@ class AuditMiddleware implements MiddlewareInterface
 
         $cutoffStr = $cutoff->format('Y-m-d H:i:s');
         // Comprobamos si hay algo que borrar
-        $stmt = $this->pdo->prepare("SELECT COUNT(*) FROM _audit_action WHERE occurred_at < :cutoff");
+        $stmt = $this->pdo()->prepare("SELECT COUNT(*) FROM _audit_action WHERE occurred_at < :cutoff");
         $stmt->execute(['cutoff' => $cutoffStr]);
 
         if ((int) $stmt->fetchColumn() === 0) {
@@ -222,7 +261,7 @@ class AuditMiddleware implements MiddlewareInterface
     private function exportAndDeleteLocked(DateTimeInterface $cutoff): void
     {
         $cutoffStr = $cutoff->format('Y-m-d H:i:s');
-        $stmt = $this->pdo->prepare("
+        $stmt = $this->pdo()->prepare("
             SELECT aa.*, ac.*
             FROM _audit_action aa
             LEFT JOIN _audit_change ac ON ac.action_id = aa.id
@@ -250,18 +289,18 @@ class AuditMiddleware implements MiddlewareInterface
         }
 
         // Borrar registros
-        $this->pdo->beginTransaction();
+        $this->pdo()->beginTransaction();
 
-        $this->pdo->exec("
+        $this->pdo()->exec("
             DELETE FROM _audit_change
             WHERE action_id IN (
                 SELECT id FROM _audit_action WHERE occurred_at < '{$cutoffStr}'
             )
         ");
-        $this->pdo->exec("
+        $this->pdo()->exec("
             DELETE FROM _audit_action WHERE occurred_at < '{$cutoffStr}'
         ");
 
-        $this->pdo->commit();
+        $this->pdo()->commit();
     }
 }

@@ -10,13 +10,15 @@ use Civi\Lughauth\Shared\Security\SecretDigester;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
 use Civi\Lughauth\Features\OAuth\Client\Domain\ClientData;
 use Civi\Lughauth\Features\OAuth\Client\Domain\Gateway\ClientStoreGateway;
-use Civi\Lughauth\Features\Access\TrustedClient\Domain\TrustedClient;
+use Civi\Lughauth\Features\Access\OauthClient\Domain\OauthClient;
+use Civi\Lughauth\Features\Access\OauthClient\Domain\OauthClientSubjectTypeOptions;
+use Civi\Lughauth\Features\OAuth\Authentication\Application\SubjectResolver;
 
 /**
- * Infrastructure adapter that implements ClientStoreGateway by reading TrustedClient entities
+ * Infrastructure adapter that implements ClientStoreGateway by reading OauthClient entities
  * from the Access bounded context.
  *
- * This class translates between the Access domain's TrustedClient aggregate and the OAuth
+ * This class translates between the Access domain's OauthClient aggregate and the OAuth
  * domain's ClientData value object, acting as an anti-corruption layer that keeps the OAuth
  * application layer agnostic of persistence details. It handles all validation steps — client
  * existence, enabled status, public-access flag, secret verification, and redirect-URI matching
@@ -26,7 +28,7 @@ use Civi\Lughauth\Features\Access\TrustedClient\Domain\TrustedClient;
  * Redirect-URI matching supports exact matches and a wildcard suffix ("*") restricted
  * to localhost origins for local development.
  *
- * Clients are resolved from the request tenant with TrustedClientFinder: the tenant's own client
+ * Clients are resolved from the request tenant with OauthClientFinder: the tenant's own client
  * or a global one, never a client of another tenant (task 022).
  */
 class ClientStoreAdapter implements ClientStoreGateway
@@ -40,7 +42,7 @@ class ClientStoreAdapter implements ClientStoreGateway
 
     public function __construct(
         private readonly SecretDigester $digester,
-        private readonly TrustedClientFinder $clients,
+        private readonly OauthClientFinder $clients,
     ) {
     }
 
@@ -91,8 +93,9 @@ class ClientStoreAdapter implements ClientStoreGateway
     }
 
     /**
-     * Looks up the client and verifies it is both enabled and marked as publicly accessible.
-     * Returns null if the client is not found, disabled, or does not allow public access.
+     * Looks up the client and verifies it is enabled; null if it is not found or disabled.
+     * Whether it may authenticate without secret is decided by its token_endpoint_auth_method
+     * ("none"), see ClientData::isPublic().
      */
     #[Override]
     public function preValidatedClient(string $tenant, string $clientId): ?ClientData
@@ -102,10 +105,6 @@ class ClientStoreAdapter implements ClientStoreGateway
             if (!$existent->isEnabled()) {
                 $this->notEnabled($clientId);
                 // Not enabled
-                return null;
-            } elseif (!$existent->isPublicAllow()) {
-                // Not public allowed
-                $this->notPublic($clientId);
                 return null;
             } else {
                 return $this->mapClientData($existent);
@@ -130,13 +129,9 @@ class ClientStoreAdapter implements ClientStoreGateway
                 $this->notEnabled($id);
                 // Not enabled
                 return null;
-            } elseif (!$existent->isPublicAllow()) {
-                // Not public allowed
-                $this->notPublic($id);
-                return null;
             } else {
                 $allowed = false;
-                $redirects = $existent->getAllowedRedirects() ?? [];
+                $redirects = $existent->getAllowedLoginRedirects() ?? [];
                 foreach ($redirects as $redirect) {
                     if ($redirect === null) {
                         continue;
@@ -172,7 +167,7 @@ class ClientStoreAdapter implements ClientStoreGateway
         if ($client === null || !$client->isEnabled()) {
             return null;
         }
-        $redirects = $client->getAllowedRedirects() ?? [];
+        $redirects = $client->getAllowedLoginRedirects() ?? [];
         foreach ($redirects as $redirect) {
             $url = $redirect?->getUrl() ?? '';
             if ($url !== '') {
@@ -183,7 +178,7 @@ class ClientStoreAdapter implements ClientStoreGateway
     }
 
     /**
-     * Exact match only, among the client's registered redirect URIs: no localhost wildcard.
+     * Exact match only, among the client's registered post-logout redirect URIs: no localhost wildcard.
      */
     #[Override]
     public function allowsPostLogoutRedirect(string $tenant, string $clientId, string $redirectUri): bool
@@ -192,7 +187,7 @@ class ClientStoreAdapter implements ClientStoreGateway
         if ($client === null || !$client->isEnabled() || $redirectUri === '') {
             return false;
         }
-        foreach ($client->getAllowedRedirects() ?? [] as $redirect) {
+        foreach ($client->getAllowedLogoutRedirects() ?? [] as $redirect) {
             if ($redirect?->getUrl() === $redirectUri) {
                 return true;
             }
@@ -202,76 +197,120 @@ class ClientStoreAdapter implements ClientStoreGateway
     }
 
     /**
-     * Matches a registered "http://localhost[:port][/path]*" pattern against a redirect URI.
+     * Login redirects followed by post-logout redirects of an enabled client.
+     */
+    #[Override]
+    public function registeredRedirectUris(string $tenant, string $clientId): array
+    {
+        $client = $this->clients->findForTenantName($tenant, $clientId);
+        if ($client === null || !$client->isEnabled()) {
+            return [];
+        }
+        $uris = [];
+        foreach ([...($client->getAllowedLoginRedirects() ?? []), ...($client->getAllowedLogoutRedirects() ?? [])] as $redirect) {
+            $url = $redirect?->getUrl() ?? '';
+            if ($url !== '') {
+                $uris[] = $url;
+            }
+        }
+        return array_values(array_unique($uris));
+    }
+
+    /**
+     * Matches a registered loopback pattern "http://{localhost|127.0.0.1|[::1]}[:port][/path]*"
+     * against a redirect URI (RFC 8252 §7.3).
+     *
      * The redirect is parsed so that userinfo tricks ("http://localhost:4200@evil.com") or
-     * look-alike hosts cannot satisfy a plain string prefix. An empty port in the pattern
-     * ("http://localhost:*") accepts any port; the wildcard otherwise only extends the path.
+     * look-alike hosts cannot satisfy a plain string prefix, and it must use the same loopback
+     * host as the pattern. An empty port in the pattern ("http://localhost:*") accepts any port.
+     * The wildcard only extends the path, by whole segments ("/app*" accepts "/app" and "/app/cb",
+     * never "/app-other"), and a dot segment ("." or "..", also written "%2e") is never accepted,
+     * so the path cannot climb out of the registered one. The query is not compared.
      */
     private function matchesLocalhostWildcard(string $pattern, string $redirectUrl): bool
     {
         if (!str_ends_with($pattern, '*')
-            || !preg_match('#^http://localhost(?::(\d*))?(/[^*]*)?$#', substr($pattern, 0, -1), $expected, PREG_UNMATCHED_AS_NULL)
+            || !preg_match('#^http://(localhost|127\.0\.0\.1|\[::1\])(?::(\d*))?(/[^*?\#]*)?$#i', substr($pattern, 0, -1), $expected, PREG_UNMATCHED_AS_NULL)
         ) {
             return false;
         }
         $actual = parse_url($redirectUrl);
         if (!is_array($actual)
             || ($actual['scheme'] ?? null) !== 'http'
-            || strtolower($actual['host'] ?? '') !== 'localhost'
+            || strtolower($actual['host'] ?? '') !== strtolower($expected[1])
             || isset($actual['user'])
             || isset($actual['pass'])
             || isset($actual['fragment'])
         ) {
             return false;
         }
-        $expectedPort = $expected[1] ?? null;
+        $expectedPort = $expected[2] ?? null;
         $actualPort = $actual['port'] ?? null;
         if ($expectedPort === null ? $actualPort !== null : ($expectedPort !== '' && (int) $expectedPort !== $actualPort)) {
             return false;
         }
-        $actualPath = ($actual['path'] ?? '') . (isset($actual['query']) ? '?' . $actual['query'] : '');
-        return str_starts_with($actualPath, $expected[2] ?? '');
+        $actualPath = $actual['path'] ?? '';
+        foreach (explode('/', $actualPath) as $segment) {
+            $decoded = str_ireplace('%2e', '.', $segment);
+            if ($decoded === '.' || $decoded === '..') {
+                return false;
+            }
+        }
+        $prefix = $expected[3] ?? '';
+        if ($prefix === '' || str_ends_with($prefix, '/')) {
+            return str_starts_with($actualPath, $prefix);
+        }
+        return $actualPath === $prefix || str_starts_with($actualPath, $prefix . '/');
     }
 
-    private function mapClientData(TrustedClient $trustedClient): ClientData
+    private function mapClientData(OauthClient $oauthClient): ClientData
     {
         $allowedAudiences = [];
-        foreach ($trustedClient->getAllowedAudiences() ?? [] as $allowed) {
+        foreach ($oauthClient->getAllowedAudiences() ?? [] as $allowed) {
             $audience = $allowed?->getAudience() ?? '';
             if ($audience !== '') {
                 $allowedAudiences[] = $audience;
             }
         }
         // The Access enum uses kebab-case values; the protocol names are RFC 7591 snake_case.
-        $authMethod = str_replace('-', '_', $trustedClient->getTokenEndpointAuthMethod()->value);
+        $authMethod = str_replace('-', '_', $oauthClient->getTokenEndpointAuthMethod()->value);
+        $pairwise = $oauthClient->getSubjectType() === OauthClientSubjectTypeOptions::PAIRWISE;
+        $redirects = [];
+        foreach ($oauthClient->getAllowedLoginRedirects() ?? [] as $redirect) {
+            $redirects[] = $redirect?->getUrl() ?? '';
+        }
         return new ClientData(
-            id: $trustedClient->getCode() ?? '',
+            id: $oauthClient->getCode() ?? '',
             // Without registered grants the safe default applies: never the password grant (task 024).
-            grants: JsonStringList::decode($trustedClient->getGrantTypesJson()) ?? self::DEFAULT_GRANTS,
+            grants: JsonStringList::decode($oauthClient->getGrantTypesJson()) ?? self::DEFAULT_GRANTS,
             secretLogin: true,
-            allowedScopesM2m: $trustedClient->getAllowedScopesM2m() ?? [],
-            m2mTokenTtlSeconds: $trustedClient->getM2mTokenTtlSeconds() ?? 3600,
-            requestObjectSigningAlg: $trustedClient->getRequestObjectSigningAlg(),
-            jwksUri: $trustedClient->getJwksUri(),
-            jwksJson: $trustedClient->getJwksJson(),
+            allowedScopesM2m: $oauthClient->getClientCredentialsScopes() ?? [],
+            m2mTokenTtlSeconds: $oauthClient->getClientCredentialsTokenTtlSeconds() ?? 3600,
+            requestObjectSigningAlg: $oauthClient->getRequestObjectSigningAlg(),
+            jwksUri: $oauthClient->getJwksUri(),
+            jwksJson: $oauthClient->getJwksJson(),
             tokenEndpointAuthMethod: $authMethod,
             allowedAudiences: $allowedAudiences,
-            tenant: $trustedClient->getTenant()?->uid(),
-            responseTypes: JsonStringList::decode($trustedClient->getResponseTypesJson()) ?? self::DEFAULT_RESPONSE_TYPES,
+            tenant: $oauthClient->getTenant()?->uid(),
+            responseTypes: JsonStringList::decode($oauthClient->getResponseTypesJson()) ?? self::DEFAULT_RESPONSE_TYPES,
             // A public client has no secret to protect its codes: PKCE is always mandatory for it.
-            requirePkce: $trustedClient->isRequirePkce() || $authMethod === 'none',
-            requirePar: $trustedClient->isRequirePushedAuthorizationRequests(),
-            tokenEndpointAuthSigningAlg: $trustedClient->getTokenEndpointAuthSigningAlg(),
-            allowAllScopes: $trustedClient->isAllowAllScopes() ?? false,
-            isResourceServer: $trustedClient->isIsResourceServer(),
-            backChannelLogoutSessionRequired: $trustedClient->isBackChannelLogoutSessionRequired() ?? false,
-            frontChannelLogoutSessionRequired: $trustedClient->isFrontChannelLogoutSessionRequired() ?? false,
+            requirePkce: $oauthClient->isRequirePkce() || $authMethod === 'none',
+            requirePar: $oauthClient->isRequirePushedAuthorizationRequests(),
+            tokenEndpointAuthSigningAlg: $oauthClient->getTokenEndpointAuthSigningAlg(),
+            allowAllScopes: $oauthClient->isAllowAllScopes() ?? false,
+            isResourceServer: $oauthClient->isIntrospectionAllowed(),
+            backChannelLogoutSessionRequired: $oauthClient->isBackchannelLogoutSessionRequired() ?? false,
+            frontChannelLogoutSessionRequired: $oauthClient->isFrontchannelLogoutSessionRequired() ?? false,
+            authorizationSignedResponseAlg: $oauthClient->getAuthorizationSignedResponseAlg(),
+            pairwiseSubject: $pairwise,
+            subjectSector: $pairwise ? SubjectResolver::sector($oauthClient->getSectorIdentifierUri(), $redirects) : null,
+            dpopBoundAccessTokens: $oauthClient->isDpopBoundAccessTokens() === true,
+            idTokenEncryptedResponseAlg: $oauthClient->getIdTokenEncryptedResponseAlg(),
+            idTokenEncryptedResponseEnc: $oauthClient->getIdTokenEncryptedResponseEnc(),
+            userinfoSignedResponseAlg: $oauthClient->getUserinfoSignedResponseAlg(),
+            userinfoEncryptedResponseAlg: $oauthClient->getUserinfoEncryptedResponseAlg(),
+            userinfoEncryptedResponseEnc: $oauthClient->getUserinfoEncryptedResponseEnc(),
         );
-    }
-
-    private function notPublic(string $clientId): void
-    {
-        $this->logError('Try to get a public token from a not public Trusted Client', ['client-id' => $clientId]);
     }
 
     private function notEnabled(string $clientId): void

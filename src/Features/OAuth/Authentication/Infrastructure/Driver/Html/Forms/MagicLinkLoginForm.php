@@ -8,6 +8,7 @@ namespace Civi\Lughauth\Features\OAuth\Authentication\Infrastructure\Driver\Html
 use Override;
 use Psr\Http\Message\ResponseInterface;
 use Civi\Lughauth\Features\OAuth\Authentication\Domain\AuthenticationResult;
+use Civi\Lughauth\Features\OAuth\Authentication\Domain\OidcUrlBuilder;
 use Civi\Lughauth\Features\OAuth\Authentication\Domain\Exception\LoginException;
 use Civi\Lughauth\Features\OAuth\Authentication\Domain\StepInput;
 use Civi\Lughauth\Features\OAuth\Authentication\Domain\StepName;
@@ -45,6 +46,7 @@ class MagicLinkLoginForm implements StepForm
         private readonly RequestMagicLinkUsecase $requestMagicLink,
         private readonly DecorateHtml $decorator,
         private readonly HtmlSecurer $securer,
+        private readonly OidcUrlBuilder $urlBuilder,
     ) {
     }
 
@@ -104,12 +106,26 @@ class MagicLinkLoginForm implements StepForm
     {
         self::assertAvailable($input);
         $email = (string) ($input->body['email'] ?? '');
+        // The link carries this request whole, PKCE included: the code it ends in is for the
+        // application that started the login, and the request is checked again (OIDC-29).
+        $flowParams = array_filter([
+            'code_challenge' => $input->context->codeChallenge ?? '',
+            'code_challenge_method' => $input->context->codeChallengeMethod ?? '',
+        ]) + $input->context->continuationParams();
+        $linkBase = $this->urlBuilder->magicLinkUrl(
+            $input->authRequest,
+            $input->context->tenant,
+            $input->context->state,
+            $input->context->nonce,
+            $flowParams
+        );
 
         $this->requestMagicLink->request(
             email: $email,
             clientId: $input->authRequest->client->id,
             redirectUri: $input->authRequest->redirect,
             tenantName: $input->context->tenant,
+            linkBase: $linkBase,
             scope: $input->authRequest->scope,
             state: $input->context->state !== '' ? $input->context->state : null,
             nonce: $input->context->nonce,
@@ -124,7 +140,11 @@ class MagicLinkLoginForm implements StepForm
      * second factor (task 067). The link carries its own authorization request, so refusing here
      * leaves no way to complete this one with it.
      */
-    private static function assertAvailable(StepInput $input): void
+    /**
+     * The magic link only answers with a code in the query, and gives no second factor: it is not
+     * offered, nor spent, when acr_values asks for one. MagicLinkVerifyForm applies it too.
+     */
+    public static function assertAvailable(StepInput $input): void
     {
         if (!$input->context->isCodeInQuery() || ($input->authRequest->requiredAcr?->satisfies(Acr::MULTI_FACTOR) ?? false)) {
             throw new UnauthorizedException('magic_link_unavailable');

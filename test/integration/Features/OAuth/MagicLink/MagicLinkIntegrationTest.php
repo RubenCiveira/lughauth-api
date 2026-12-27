@@ -8,34 +8,32 @@ namespace Tests\integration\Features\OAuth\MagicLink;
 use DateTimeImmutable;
 use Nimbly\Capsule\Response;
 use PHPUnit\Framework\MockObject\Stub;
-use Civi\Lughauth\Features\Access\Tenant\Domain\Tenant;
-use Civi\Lughauth\Features\Access\Tenant\Domain\Gateway\TenantQueryRepositoryGateway;
-use Civi\Lughauth\Features\Access\User\Domain\User;
-use Civi\Lughauth\Features\Access\User\Domain\Gateway\UserQueryRepositoryGateway;
+use Symfony\Component\Cache\Adapter\ArrayAdapter;
+use Symfony\Component\Cache\Psr16Cache;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\Tenant;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\Gateway\TenantQueryRepositoryGateway;
+use Civi\Lughauth\Features\Identity\User\Domain\User;
+use Civi\Lughauth\Features\Identity\User\Domain\Gateway\UserQueryRepositoryGateway;
+use Civi\Lughauth\Features\OAuth\Common\Application\MailsPerAccount;
 use Civi\Lughauth\Features\OAuth\MagicLink\Application\Usecase\RequestMagicLink\RequestMagicLinkUsecase;
 use Civi\Lughauth\Features\OAuth\MagicLink\Application\Usecase\VerifyMagicLink\VerifyMagicLinkUsecase;
 use Civi\Lughauth\Features\OAuth\MagicLink\Domain\MagicLink;
-use Civi\Lughauth\Features\OAuth\MagicLink\Infrastructure\Driven\MagicLinkCodeAdapter;
-use Civi\Lughauth\Features\OAuth\MagicLink\Infrastructure\Driver\Html\MagicLinkVerifyHtml;
 use Civi\Lughauth\Features\OAuth\MagicLink\Infrastructure\Driver\Rest\MagicLinkRequestController;
-use Civi\Lughauth\Features\OAuth\Theme\Application\DecorateHtml;
 use Tests\integration\Features\OAuth\OidcIntegrationTestCase;
 use Tests\integration\Features\OAuth\Stub\InMemoryMagicLinkEnabledGateway;
 use Tests\integration\Features\OAuth\Stub\InMemoryMagicLinkGateway;
 use Tests\integration\Features\OAuth\Stub\InMemoryMagicLinkMailGateway;
-use Tests\integration\Features\OAuth\Stub\InMemoryMagicLinkSessionGateway;
 
 class MagicLinkIntegrationTest extends OidcIntegrationTestCase
 {
     private const string USER_EMAIL = 'magicuser@example.com';
     private const string REDIRECT_URI = 'https://app.example.com/callback';
-    private const string BASE_URL = 'https://auth.example.com';
 
     private InMemoryMagicLinkGateway $magicLinkGateway;
     private InMemoryMagicLinkMailGateway $mailGateway;
     private InMemoryMagicLinkEnabledGateway $enabledGateway;
     private MagicLinkRequestController $requestController;
-    private MagicLinkVerifyHtml $verifyController;
+    private VerifyMagicLinkUsecase $verifyUsecase;
 
     /** @var Stub&TenantQueryRepositoryGateway */
     private TenantQueryRepositoryGateway $tenantGateway;
@@ -56,6 +54,8 @@ class MagicLinkIntegrationTest extends OidcIntegrationTestCase
         $user->method('uid')->willReturn(self::USER_ID);
         $user->method('isEnabled')->willReturn(true);
         $user->method('getName')->willReturn('Magic User');
+        $user->method('getEmail')->willReturn(self::USER_EMAIL);
+        $user->method('getFederatedProvider')->willReturn(null);
 
         $tenant = $this->createStub(Tenant::class);
         $tenant->method('uid')->willReturn('tenant-uid-1');
@@ -75,34 +75,16 @@ class MagicLinkIntegrationTest extends OidcIntegrationTestCase
             gateway: $this->magicLinkGateway,
             mailer: $this->mailGateway,
             enabled: $this->enabledGateway,
-            baseUrl: self::BASE_URL,
+            mails: new MailsPerAccount(new Psr16Cache(new ArrayAdapter())),
         );
 
-        $codeGateway = new MagicLinkCodeAdapter(
-            loginGateway: $this->loginGateway,
-            clientStore: $this->clientStore,
-            temporalKeys: $this->temporalKeys,
-        );
-
-        $verifyUsecase = new VerifyMagicLinkUsecase(
+        $this->verifyUsecase = new VerifyMagicLinkUsecase(
             gateway: $this->magicLinkGateway,
-            codeGateway: $codeGateway,
             enabled: $this->enabledGateway,
-            sessionGateway: new InMemoryMagicLinkSessionGateway(),
-            tenants: $this->tenantGateway,
             users: $this->userGateway,
         );
 
-        $decorator = $this->createStub(DecorateHtml::class);
-        $decorator->method('getFullPage')->willReturn('<html>error</html>');
-
-        $cookies = $this->createStub(\Civi\Lughauth\Features\OAuth\Authentication\Infrastructure\Driver\Html\Services\OidcCookieManager::class);
-        $cookies->method('authenticatedSessionCookie')->willReturn(
-            new \Civi\Lughauth\Shared\Infrastructure\Http\Cookie(name: 'AUTH_SESSION_ID_TENANT1', value: 'session-id', expiration: new \DateInterval('P15D'))
-        );
-
-        $this->requestController = new MagicLinkRequestController($requestUsecase);
-        $this->verifyController = new MagicLinkVerifyHtml($verifyUsecase, $decorator, $cookies, $this->context);
+        $this->requestController = new MagicLinkRequestController($requestUsecase, $this->context);
     }
 
     // --- REQUEST endpoint ---
@@ -132,8 +114,9 @@ class MagicLinkIntegrationTest extends OidcIntegrationTestCase
 
         $this->assertSame(1, $this->mailGateway->count());
         $this->assertSame(self::USER_EMAIL, $this->mailGateway->sent[0]['email']);
-        $this->assertStringContainsString('/magic-link/verify', $this->mailGateway->lastUrl());
-        $this->assertStringContainsString('token=', $this->mailGateway->lastUrl());
+        $this->assertStringContainsString('/authorize?', $this->mailGateway->lastUrl());
+        $this->assertStringContainsString('step=magic-link-verify', $this->mailGateway->lastUrl());
+        $this->assertStringContainsString('magic_token=', $this->mailGateway->lastUrl());
 
         $storedLink = $this->magicLinkGateway->last();
         $this->assertNotNull($storedLink);
@@ -153,9 +136,9 @@ class MagicLinkIntegrationTest extends OidcIntegrationTestCase
             gateway: $this->magicLinkGateway,
             mailer: $this->mailGateway,
             enabled: $this->enabledGateway,
-            baseUrl: self::BASE_URL,
+            mails: new MailsPerAccount(new Psr16Cache(new ArrayAdapter())),
         );
-        $controller = new MagicLinkRequestController($requestUsecase);
+        $controller = new MagicLinkRequestController($requestUsecase, $this->context);
 
         $request = $this->makeRequest('POST', '/oauth/openid/tenant1/magic-link/request', [
             'email' => 'nobody@example.com',
@@ -183,40 +166,22 @@ class MagicLinkIntegrationTest extends OidcIntegrationTestCase
         $this->assertSame(0, $this->mailGateway->count());
     }
 
-    // --- VERIFY endpoint ---
+    // --- Spending the link (OIDC-29) ---
 
-    public function testVerifyValidTokenRedirectsWithCode(): void
+    public function testAValidLinkOpensItsAccountOnce(): void
     {
         $rawToken = $this->storeMagicLink();
 
-        $request = $this->makeRequest('GET', '/oauth/openid/tenant1/magic-link/verify');
-        $request = $request->withQueryParams(['token' => $rawToken, 'client_id' => self::CLIENT_ID]);
-
-        $response = $this->verifyController->verify($request, new Response(200), ['tenant' => self::TENANT]);
-
-        $this->assertSame(302, $response->getStatusCode());
-        $location = $response->getHeaderLine('Location');
-        $this->assertStringStartsWith(self::REDIRECT_URI, $location);
-        $this->assertStringContainsString('code=', $location);
+        $this->assertSame(
+            ['Magic User', null],
+            [$this->verify($rawToken), $this->verify($rawToken)]
+        );
     }
 
-    public function testVerifyValidTokenWithStateIncludesStateInRedirect(): void
-    {
-        $rawToken = $this->storeMagicLink(state: 'my-state-xyz');
-
-        $request = $this->makeRequest('GET', '/oauth/openid/tenant1/magic-link/verify');
-        $request = $request->withQueryParams(['token' => $rawToken, 'client_id' => self::CLIENT_ID]);
-
-        $response = $this->verifyController->verify($request, new Response(200), ['tenant' => self::TENANT]);
-
-        $this->assertSame(302, $response->getStatusCode());
-        $this->assertStringContainsString('state=my-state-xyz', $response->getHeaderLine('Location'));
-    }
-
-    public function testVerifyExpiredTokenReturns400(): void
+    public function testAnExpiredLinkOpensNothing(): void
     {
         $rawToken = bin2hex(random_bytes(32));
-        $link = MagicLink::create(
+        $this->magicLinkGateway->store(MagicLink::create(
             uid: 'test-uid',
             tenantId: self::TENANT,
             userUid: self::USER_ID,
@@ -226,92 +191,54 @@ class MagicLinkIntegrationTest extends OidcIntegrationTestCase
             scope: 'openid email',
             state: null,
             expiresAt: new DateTimeImmutable('-1 hour'),
-        );
-        $this->magicLinkGateway->store($link);
+        ));
 
-        $request = $this->makeRequest('GET', '/oauth/openid/tenant1/magic-link/verify');
-        $request = $request->withQueryParams(['token' => $rawToken, 'client_id' => self::CLIENT_ID]);
-
-        $response = $this->verifyController->verify($request, new Response(200), ['tenant' => self::TENANT]);
-
-        $this->assertSame(400, $response->getStatusCode());
+        $this->assertNull($this->verify($rawToken));
     }
 
-    public function testVerifyAlreadyUsedTokenReturns400(): void
+    public function testALinkOfAnotherClientOrRedirectOpensNothing(): void
     {
         $rawToken = $this->storeMagicLink();
 
-        $request = $this->makeRequest('GET', '/oauth/openid/tenant1/magic-link/verify');
-        $request = $request->withQueryParams(['token' => $rawToken, 'client_id' => self::CLIENT_ID]);
-
-        // First use — valid
-        $first = $this->verifyController->verify($request, new Response(200), ['tenant' => self::TENANT]);
-        $this->assertSame(302, $first->getStatusCode());
-
-        // Second use — must fail
-        $second = $this->verifyController->verify($request, new Response(200), ['tenant' => self::TENANT]);
-        $this->assertSame(400, $second->getStatusCode());
+        $this->assertNull($this->verify($rawToken, clientId: 'wrong-client'));
+        $this->assertNull($this->verify($rawToken, redirectUri: 'https://evil.example.com/callback'));
+        // the refused attempts did not spend it
+        $this->assertSame('Magic User', $this->verify($rawToken));
     }
 
-    public function testVerifyWrongClientIdReturns400(): void
+    public function testAnUnknownLinkOpensNothing(): void
     {
-        $rawToken = $this->storeMagicLink();
-
-        $request = $this->makeRequest('GET', '/oauth/openid/tenant1/magic-link/verify');
-        $request = $request->withQueryParams(['token' => $rawToken, 'client_id' => 'wrong-client']);
-
-        $response = $this->verifyController->verify($request, new Response(200), ['tenant' => self::TENANT]);
-
-        $this->assertSame(400, $response->getStatusCode());
-    }
-
-    public function testVerifyUnknownTokenReturns400(): void
-    {
-        $request = $this->makeRequest('GET', '/oauth/openid/tenant1/magic-link/verify');
-        $request = $request->withQueryParams(['token' => bin2hex(random_bytes(32)), 'client_id' => self::CLIENT_ID]);
-
-        $response = $this->verifyController->verify($request, new Response(200), ['tenant' => self::TENANT]);
-
-        $this->assertSame(400, $response->getStatusCode());
-    }
-
-    public function testVerifyMissingParamsReturns400(): void
-    {
-        $request = $this->makeRequest('GET', '/oauth/openid/tenant1/magic-link/verify');
-
-        $response = $this->verifyController->verify($request, new Response(200), ['tenant' => self::TENANT]);
-
-        $this->assertSame(400, $response->getStatusCode());
+        $this->assertNull($this->verify(bin2hex(random_bytes(32))));
     }
 
     // --- Full flow ---
 
-    public function testFullFlow(): void
+    public function testTheLinkCarriesTheRequestToTheLoginPage(): void
     {
-        // 1. Request magic link
         $postRequest = $this->makeRequest('POST', '/oauth/openid/tenant1/magic-link/request', [
             'email' => self::USER_EMAIL,
             'client_id' => self::CLIENT_ID,
             'redirect_uri' => self::REDIRECT_URI,
+            'response_type' => 'code',
+            'scope' => 'openid email',
+            'state' => 'my-state',
+            'code_challenge' => 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM',
+            'code_challenge_method' => 'S256',
+            'client_secret' => 'never-in-the-link',
         ]);
-        $postResponse = $this->requestController->request($postRequest, new Response(200), ['tenant' => self::TENANT]);
-        $this->assertSame(202, $postResponse->getStatusCode());
+        $this->assertSame(202, $this->requestController->request($postRequest, new Response(200), ['tenant' => self::TENANT])->getStatusCode());
 
-        // 2. Extract raw token from the magic URL sent by email
-        $magicUrl = $this->mailGateway->lastUrl();
-        $this->assertNotNull($magicUrl);
-        parse_str((string) parse_url($magicUrl, PHP_URL_QUERY), $queryParams);
-        $rawToken = $queryParams['token'];
-        $this->assertNotEmpty($rawToken);
+        $magicUrl = (string) $this->mailGateway->lastUrl();
+        $this->assertStringStartsWith(rtrim($this->context->getBaseUrl(), '/') . '/oauth/openid/' . self::TENANT . '/authorize?', $magicUrl);
+        parse_str((string) parse_url($magicUrl, PHP_URL_QUERY), $query);
+        $this->assertSame('magic-link-verify', $query['step']);
+        $this->assertSame('E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM', $query['code_challenge']);
+        $this->assertSame('my-state', $query['state']);
+        $this->assertArrayNotHasKey('client_secret', $query);
+        $this->assertArrayNotHasKey('email', $query);
+        $this->assertNotEmpty($query['magic_token']);
 
-        // 3. Verify the token
-        $getRequest = $this->makeRequest('GET', '/oauth/openid/tenant1/magic-link/verify');
-        $getRequest = $getRequest->withQueryParams(['token' => $rawToken, 'client_id' => self::CLIENT_ID]);
-        $getResponse = $this->verifyController->verify($getRequest, new Response(200), ['tenant' => self::TENANT]);
-
-        $this->assertSame(302, $getResponse->getStatusCode());
-        $location = $getResponse->getHeaderLine('Location');
-        $this->assertStringStartsWith(self::REDIRECT_URI . '?code=', $location);
+        $this->assertSame('Magic User', $this->verify($query['magic_token']));
     }
 
     // --- Enabled flag ---
@@ -333,17 +260,12 @@ class MagicLinkIntegrationTest extends OidcIntegrationTestCase
         $this->assertNull($this->magicLinkGateway->last());
     }
 
-    public function testVerifyReturns400WhenDisabled(): void
+    public function testALinkOpensNothingOnceTheTenantDisablesTheFeature(): void
     {
         $rawToken = $this->storeMagicLink();
         $this->enabledGateway->disable(self::TENANT);
 
-        $request = $this->makeRequest('GET', '/oauth/openid/tenant1/magic-link/verify');
-        $request = $request->withQueryParams(['token' => $rawToken, 'client_id' => self::CLIENT_ID]);
-
-        $response = $this->verifyController->verify($request, new Response(200), ['tenant' => self::TENANT]);
-
-        $this->assertSame(400, $response->getStatusCode());
+        $this->assertNull($this->verify($rawToken));
     }
 
     public function testIsEnabledReflectsFlag(): void
@@ -355,7 +277,7 @@ class MagicLinkIntegrationTest extends OidcIntegrationTestCase
             gateway: $this->magicLinkGateway,
             mailer: $this->mailGateway,
             enabled: $this->enabledGateway,
-            baseUrl: self::BASE_URL,
+            mails: new MailsPerAccount(new Psr16Cache(new ArrayAdapter())),
         );
 
         $this->assertTrue($requestUsecase->isEnabled(self::TENANT));
@@ -365,6 +287,11 @@ class MagicLinkIntegrationTest extends OidcIntegrationTestCase
     }
 
     // --- Helpers ---
+
+    private function verify(string $rawToken, string $clientId = self::CLIENT_ID, string $redirectUri = self::REDIRECT_URI): ?string
+    {
+        return $this->verifyUsecase->verify($rawToken, $clientId, $redirectUri, self::TENANT);
+    }
 
     private function storeMagicLink(?string $state = null): string
     {

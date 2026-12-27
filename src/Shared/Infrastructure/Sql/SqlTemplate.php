@@ -256,6 +256,10 @@ class SqlTemplate
         if ($value instanceof \DateTime || $value instanceof \DateTimeInterface) {
             return $value->format('Y-m-d H:i:s');
         }
+        if ($value instanceof \BackedEnum) {
+            // Options of the model (purpose, status...) are stored by their value.
+            return $value->value;
+        }
         return $value;
     }
     private function podType(int $type): int
@@ -286,6 +290,13 @@ class SqlTemplate
         if ('mysql' === $driver) {
             return $this->isDuplicatedInMysql($ex);
         }
+        if ('pgsql' === $driver) {
+            return $this->sqlState($ex) === '23505';
+        }
+        if ('sqlite' === $driver) {
+            return $this->sqlState($ex) === '23000'
+                && (str_contains($ex->getMessage(), 'UNIQUE constraint failed') || str_contains($ex->getMessage(), 'PRIMARY KEY'));
+        }
         return false;
     }
     private function isDuplicatedInMysql(PDOException $ex): bool
@@ -297,7 +308,17 @@ class SqlTemplate
         if ('mysql' === $driver) {
             return $this->isReferencedInMysql($ex);
         }
+        if ('pgsql' === $driver) {
+            return $this->sqlState($ex) === '23503';
+        }
+        if ('sqlite' === $driver) {
+            return $this->sqlState($ex) === '23000' && str_contains($ex->getMessage(), 'FOREIGN KEY constraint failed');
+        }
         return false;
+    }
+    private function sqlState(PDOException $ex): string
+    {
+        return is_array($ex->errorInfo) && isset($ex->errorInfo[0]) ? (string) $ex->errorInfo[0] : (string) $ex->getCode();
     }
     private function isReferencedInMysql(PDOException $ex): bool
     {

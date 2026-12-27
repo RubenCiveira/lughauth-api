@@ -14,7 +14,7 @@ use Civi\Lughauth\Features\OAuth\Client\Domain\DynamicClientRequest;
  * 7591 Dynamic Client Registration and RFC 7592 Dynamic Client Registration Management use cases.
  *
  * Implementations map between the DynamicClient* domain value objects and the underlying
- * TrustedClient entity in the Access bounded context, acting as an anti-corruption layer that
+ * OauthClient entity in the Access bounded context, acting as an anti-corruption layer that
  * keeps the OAuth domain free of persistence details.
  *
  * The registration rules method is also housed here so that the RegisterClientUsecase can

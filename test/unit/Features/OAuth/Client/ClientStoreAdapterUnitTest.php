@@ -5,18 +5,20 @@ declare(strict_types=1);
 
 namespace Tests\unit\Features\OAuth\Client;
 
-use Civi\Lughauth\Features\Access\Tenant\Domain\Gateway\TenantQueryRepositoryGateway;
-use Civi\Lughauth\Features\Access\Tenant\Domain\Tenant;
-use Civi\Lughauth\Features\Access\Tenant\Domain\TenantRef;
-use Civi\Lughauth\Features\Access\TrustedClient\Domain\Gateway\TrustedClientQueryRepositoryGateway;
-use Civi\Lughauth\Features\Access\TrustedClient\Domain\TrustedClient;
-use Civi\Lughauth\Features\Access\TrustedClient\Domain\TrustedClientAttributes;
-use Civi\Lughauth\Features\Access\TrustedClient\Domain\TrustedClientTokenEndpointAuthMethodOptions;
-use Civi\Lughauth\Features\Access\TrustedClient\Domain\ValueObject\TrustedClientAllowedRedirectsItem;
-use Civi\Lughauth\Features\Access\TrustedClient\Domain\ValueObject\TrustedClientAllowedRedirectsUrlVO;
-use Civi\Lughauth\Features\Access\TrustedClient\Domain\ValueObject\TrustedClientSecretOauthVO;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\Gateway\TenantQueryRepositoryGateway;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\Tenant;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
+use Civi\Lughauth\Features\Access\OauthClient\Domain\Gateway\OauthClientQueryRepositoryGateway;
+use Civi\Lughauth\Features\Access\OauthClient\Domain\OauthClient;
+use Civi\Lughauth\Features\Access\OauthClient\Domain\OauthClientAttributes;
+use Civi\Lughauth\Features\Access\OauthClient\Domain\OauthClientTokenEndpointAuthMethodOptions;
+use Civi\Lughauth\Features\Access\OauthClient\Domain\ValueObject\OauthClientAllowedLoginRedirectsItem;
+use Civi\Lughauth\Features\Access\OauthClient\Domain\ValueObject\OauthClientAllowedLoginRedirectsUrlVO;
+use Civi\Lughauth\Features\Access\OauthClient\Domain\ValueObject\OauthClientAllowedLogoutRedirectsItem;
+use Civi\Lughauth\Features\Access\OauthClient\Domain\ValueObject\OauthClientAllowedLogoutRedirectsUrlVO;
+use Civi\Lughauth\Features\Access\OauthClient\Domain\ValueObject\OauthClientSecretOauthVO;
 use Civi\Lughauth\Features\OAuth\Client\Infrastructure\Driven\ClientStoreAdapter;
-use Civi\Lughauth\Features\OAuth\Client\Infrastructure\Driven\TrustedClientFinder;
+use Civi\Lughauth\Features\OAuth\Client\Infrastructure\Driven\OauthClientFinder;
 use Civi\Lughauth\Shared\Security\SecretDigester;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
@@ -49,6 +51,14 @@ final class ClientStoreAdapterUnitTest extends TestCase
         self::assertFalse($store->allowsPostLogoutRedirect('tenant1', 'unknown-client', 'https://app.example.com/callback'));
     }
 
+    public function testPostLogoutRedirectIgnoresLoginRedirects(): void
+    {
+        $store = $this->store(['' => [OauthClient::create($this->attributes('angular-client', 'https://app.example.com/callback', false))->enable()]]);
+
+        self::assertNotNull($store->publicClientData('angular-client', 'tenant1', 'https://app.example.com/callback', 'openid'));
+        self::assertFalse($store->allowsPostLogoutRedirect('tenant1', 'angular-client', 'https://app.example.com/callback'));
+    }
+
     public function testPostLogoutRedirectIgnoresTheLocalhostWildcard(): void
     {
         $store = $this->storeWithRedirect('http://localhost:4200/*');
@@ -73,6 +83,23 @@ final class ClientStoreAdapterUnitTest extends TestCase
         yield 'path prefix' => ['http://localhost:4200/app/*', 'http://localhost:4200/other', false];
         yield 'no port in pattern' => ['http://localhost/*', 'http://localhost:8080/cb', false];
         yield 'non-localhost pattern' => ['https://app.example.com/*', 'https://app.example.com/cb', false];
+        // OIDC-10: the path stays inside the registered one, by whole segments.
+        yield 'segment boundary, same segment' => ['http://localhost:4200/app*', 'http://localhost:4200/app', true];
+        yield 'segment boundary, sub path' => ['http://localhost:4200/app*', 'http://localhost:4200/app/cb', true];
+        yield 'segment boundary, sibling' => ['http://localhost:4200/app*', 'http://localhost:4200/app-other/cb', false];
+        yield 'dot dot segment' => ['http://localhost:4200/app/*', 'http://localhost:4200/app/../admin', false];
+        yield 'dot dot at the end' => ['http://localhost:4200/app/*', 'http://localhost:4200/app/x/..', false];
+        yield 'dot segment' => ['http://localhost:4200/app/*', 'http://localhost:4200/app/./cb', false];
+        yield 'encoded dot dot' => ['http://localhost:4200/app/*', 'http://localhost:4200/app/%2e%2e/admin', false];
+        yield 'half encoded dot dot' => ['http://localhost:4200/app/*', 'http://localhost:4200/app/.%2E/admin', false];
+        yield 'query is not compared' => ['http://localhost:4200/app/*', 'http://localhost:4200/app/cb?next=/x', true];
+        yield 'dots inside a name' => ['http://localhost:4200/app/*', 'http://localhost:4200/app/..cb/x.y', true];
+        // RFC 8252 §7.3: IPv4 and IPv6 loopback literals, each matching only itself.
+        yield 'ipv4 loopback' => ['http://127.0.0.1:*', 'http://127.0.0.1:51234/cb', true];
+        yield 'ipv6 loopback' => ['http://[::1]:*', 'http://[::1]:51234/cb', true];
+        yield 'ipv4 pattern, localhost redirect' => ['http://127.0.0.1:*', 'http://localhost:51234/cb', false];
+        yield 'localhost pattern, ipv4 redirect' => ['http://localhost:*', 'http://127.0.0.1:51234/cb', false];
+        yield 'other ipv4 address' => ['http://127.0.0.1:*', 'http://127.0.0.2:51234/cb', false];
     }
 
     #[\PHPUnit\Framework\Attributes\DataProvider('localhostWildcardCases')]
@@ -84,18 +111,18 @@ final class ClientStoreAdapterUnitTest extends TestCase
     }
 
     /**
-     * @return iterable<string, array{TrustedClientTokenEndpointAuthMethodOptions, string}>
+     * @return iterable<string, array{OauthClientTokenEndpointAuthMethodOptions, string}>
      */
     public static function authMethodNames(): iterable
     {
-        yield 'none' => [TrustedClientTokenEndpointAuthMethodOptions::NONE, 'none'];
-        yield 'basic' => [TrustedClientTokenEndpointAuthMethodOptions::CLIENT_SECRET_BASIC, 'client_secret_basic'];
-        yield 'post' => [TrustedClientTokenEndpointAuthMethodOptions::CLIENT_SECRET_POST, 'client_secret_post'];
-        yield 'private key jwt' => [TrustedClientTokenEndpointAuthMethodOptions::PRIVATE_KEY_JWT, 'private_key_jwt'];
+        yield 'none' => [OauthClientTokenEndpointAuthMethodOptions::NONE, 'none'];
+        yield 'basic' => [OauthClientTokenEndpointAuthMethodOptions::CLIENT_SECRET_BASIC, 'client_secret_basic'];
+        yield 'post' => [OauthClientTokenEndpointAuthMethodOptions::CLIENT_SECRET_POST, 'client_secret_post'];
+        yield 'private key jwt' => [OauthClientTokenEndpointAuthMethodOptions::PRIVATE_KEY_JWT, 'private_key_jwt'];
     }
 
     #[\PHPUnit\Framework\Attributes\DataProvider('authMethodNames')]
-    public function testAuthMethodIsExposedWithItsProtocolName(TrustedClientTokenEndpointAuthMethodOptions $method, string $expected): void
+    public function testAuthMethodIsExposedWithItsProtocolName(OauthClientTokenEndpointAuthMethodOptions $method, string $expected): void
     {
         $store = $this->storeWithRedirect('https://app.example.com/callback', $method);
 
@@ -106,7 +133,7 @@ final class ClientStoreAdapterUnitTest extends TestCase
     {
         $store = $this->storeWithRedirect(
             'https://app.example.com/callback',
-            TrustedClientTokenEndpointAuthMethodOptions::CLIENT_SECRET_BASIC,
+            OauthClientTokenEndpointAuthMethodOptions::CLIENT_SECRET_BASIC,
             's3cret'
         );
 
@@ -157,7 +184,7 @@ final class ClientStoreAdapterUnitTest extends TestCase
     public function testClientWithoutGrantTypesNeverGetsThePasswordGrant(): void
     {
         $attributes = $this->attributes('legacy')->grantTypesJson(null);
-        $store = $this->store(['' => [TrustedClient::create($attributes)->enable()]]);
+        $store = $this->store(['' => [OauthClient::create($attributes)->enable()]]);
 
         $client = $store->findEnabledClient('tenant-a', 'legacy');
 
@@ -168,17 +195,17 @@ final class ClientStoreAdapterUnitTest extends TestCase
     public function testSecurityMetadataIsMapped(): void
     {
         $attributes = $this->attributes('rich')
-            ->tokenEndpointAuthMethod(TrustedClientTokenEndpointAuthMethodOptions::CLIENT_SECRET_BASIC)
+            ->tokenEndpointAuthMethod(OauthClientTokenEndpointAuthMethodOptions::CLIENT_SECRET_BASIC)
             ->grantTypesJson('["authorization_code","password"]')
             ->responseTypesJson('["code","code id_token"]')
             ->requirePkce(true)
             ->requirePushedAuthorizationRequests(true)
             ->tokenEndpointAuthSigningAlg('RS256')
             ->allowAllScopes(true)
-            ->isResourceServer(true)
-            ->backChannelLogoutSessionRequired(true)
-            ->frontChannelLogoutSessionRequired(true);
-        $store = $this->store(['' => [TrustedClient::create($attributes)->enable()]]);
+            ->introspectionAllowed(true)
+            ->backchannelLogoutSessionRequired(true)
+            ->frontchannelLogoutSessionRequired(true);
+        $store = $this->store(['' => [OauthClient::create($attributes)->enable()]]);
 
         $client = $store->findEnabledClient('tenant-a', 'rich');
 
@@ -198,8 +225,8 @@ final class ClientStoreAdapterUnitTest extends TestCase
     {
         $public = $this->attributes('spa')->requirePkce(false);
         $confidential = $this->attributes('web')->requirePkce(false)
-            ->tokenEndpointAuthMethod(TrustedClientTokenEndpointAuthMethodOptions::CLIENT_SECRET_BASIC);
-        $store = $this->store(['' => [TrustedClient::create($public)->enable(), TrustedClient::create($confidential)->enable()]]);
+            ->tokenEndpointAuthMethod(OauthClientTokenEndpointAuthMethodOptions::CLIENT_SECRET_BASIC);
+        $store = $this->store(['' => [OauthClient::create($public)->enable(), OauthClient::create($confidential)->enable()]]);
 
         self::assertTrue($store->findEnabledClient('tenant-a', 'spa')?->requirePkce);
         self::assertFalse($store->findEnabledClient('tenant-a', 'web')?->requirePkce);
@@ -207,51 +234,56 @@ final class ClientStoreAdapterUnitTest extends TestCase
 
     private function storeWithRedirect(
         string $url,
-        TrustedClientTokenEndpointAuthMethodOptions $method = TrustedClientTokenEndpointAuthMethodOptions::NONE,
+        OauthClientTokenEndpointAuthMethodOptions $method = OauthClientTokenEndpointAuthMethodOptions::NONE,
         ?string $secret = null,
     ): ClientStoreAdapter {
         $attributes = $this->attributes('angular-client', $url)->tokenEndpointAuthMethod($method);
         if (null !== $secret) {
-            $attributes->secretOauth(TrustedClientSecretOauthVO::fromPlainText($this->digester(), $secret));
+            $attributes->secretOauth(OauthClientSecretOauthVO::fromPlainText($this->digester(), $secret));
         }
-        return $this->store(['' => [TrustedClient::create($attributes)->enable()]]);
+        return $this->store(['' => [OauthClient::create($attributes)->enable()]]);
     }
 
-    private function client(string $code, ?string $tenantUid): TrustedClient
+    private function client(string $code, ?string $tenantUid): OauthClient
     {
         $attributes = $this->attributes($code);
         if ($tenantUid !== null) {
             $attributes->tenant(new TenantRef($tenantUid));
         }
-        return TrustedClient::create($attributes)->enable();
+        return OauthClient::create($attributes)->enable();
     }
 
-    private function attributes(string $code, string $url = 'https://app.example.com/callback'): TrustedClientAttributes
+    private function attributes(string $code, string $url = 'https://app.example.com/callback', bool $logout = true): OauthClientAttributes
     {
-        return (new TrustedClientAttributes())
+        $attributes = (new OauthClientAttributes())
             ->withDefaults()
             ->uid($code . '-uid')
             ->code($code)
             ->enabled(true)
-            ->publicAllow(true)
-            ->tokenEndpointAuthMethod(TrustedClientTokenEndpointAuthMethodOptions::NONE)
-            ->allowedRedirects([new TrustedClientAllowedRedirectsItem(
+            ->tokenEndpointAuthMethod(OauthClientTokenEndpointAuthMethodOptions::NONE)
+            ->allowedLoginRedirects([new OauthClientAllowedLoginRedirectsItem(
                 null,
-                TrustedClientAllowedRedirectsUrlVO::from($url),
+                OauthClientAllowedLoginRedirectsUrlVO::from($url),
                 null,
             )]);
+        // The same URL is also registered as post-logout redirect, unless the test wants only the login one.
+        return $logout ? $attributes->allowedLogoutRedirects([new OauthClientAllowedLogoutRedirectsItem(
+            null,
+            OauthClientAllowedLogoutRedirectsUrlVO::from($url),
+            null,
+        )]) : $attributes;
     }
 
     /**
      * Tenants "tenant-a" and "tenant-b" exist with uids "uid-a" and "uid-b".
      *
-     * @param array<string, TrustedClient[]> $clients clients by owner tenant uid ('' for global)
+     * @param array<string, OauthClient[]> $clients clients by owner tenant uid ('' for global)
      */
     private function store(array $clients): ClientStoreAdapter
     {
-        $repository = $this->createStub(TrustedClientQueryRepositoryGateway::class);
+        $repository = $this->createStub(OauthClientQueryRepositoryGateway::class);
         $repository->method('findOneByTenantAndCode')->willReturnCallback(
-            static function (?TenantRef $tenant, string $code) use ($clients): ?TrustedClient {
+            static function (?TenantRef $tenant, string $code) use ($clients): ?OauthClient {
                 foreach ($clients[$tenant?->uid() ?? ''] ?? [] as $client) {
                     if ($client->getCode() === $code) {
                         return $client;
@@ -271,7 +303,7 @@ final class ClientStoreAdapterUnitTest extends TestCase
             return $tenant;
         });
 
-        $store = new ClientStoreAdapter($this->digester(), new TrustedClientFinder($repository, $tenants));
+        $store = new ClientStoreAdapter($this->digester(), new OauthClientFinder($repository, $tenants));
         $store->setLogger(new NullLogger());
         return $store;
     }

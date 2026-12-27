@@ -28,6 +28,7 @@ namespace {
     use Psr\Log\LoggerInterface;
     use Civi\Lughauth\Shared\Infrastructure\StartupProcessor;
     use Civi\Lughauth\Shared\Infrastructure\StartupProcess;
+    use Civi\Lughauth\Shared\Security\InsecureConfigurationException;
 
     #[AllowMockObjectsWithoutExpectations]
 
@@ -72,6 +73,28 @@ namespace {
             $processor->run($container);
 
             $this->assertSame(['process', 'closure'], $calls);
+        }
+
+        public function testAFatalErrorIsLoggedAndStopsTheStartup(): void
+        {
+            $logger = $this->createMock(LoggerInterface::class);
+            $logger->expects($this->once())->method('error');
+            $processor = new StartupProcessor($logger);
+            $calls = [];
+            $processor->register(function (): void {
+                throw new InsecureConfigurationException('no keys');
+            }, -1);
+            $processor->register(function () use (&$calls): void {
+                $calls[] = 'later';
+            }, 0);
+
+            try {
+                $processor->run($this->createMock(ContainerInterface::class));
+                $this->fail('The fatal error must stop the startup');
+            } catch (InsecureConfigurationException $ex) {
+                $this->assertSame('no keys', $ex->getMessage());
+            }
+            $this->assertSame([], $calls);
         }
 
     }

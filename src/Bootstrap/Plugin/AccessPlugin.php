@@ -6,58 +6,42 @@ declare(strict_types=1);
 namespace Civi\Lughauth\Bootstrap\Plugin;
 
 use Civi\Lughauth\Shared\Infrastructure\AggregatedMicroPlugin;
-use Civi\Lughauth\Features\Access\UserConsentPurposes\Infrastructure\Driver\UserConsentPurposesPlugin;
+use Civi\Lughauth\Features\Access\UserScopeConsent\Infrastructure\Driver\UserScopeConsentPlugin;
 use Civi\Lughauth\Features\Access\Role\Infrastructure\Driver\RolePlugin;
+use Civi\Lughauth\Features\Access\UserVerificationCode\Infrastructure\Driver\UserVerificationCodePlugin;
 use Civi\Lughauth\Features\Access\UserGroupMembership\Infrastructure\Driver\UserGroupMembershipPlugin;
-use Civi\Lughauth\Features\Access\UserAccessTemporalCode\Infrastructure\Driver\UserAccessTemporalCodePlugin;
-use Civi\Lughauth\Features\Access\RelyingParty\Infrastructure\Driver\RelyingPartyPlugin;
-use Civi\Lughauth\Features\Access\UserAcceptedTermsOfUse\Infrastructure\Driver\UserAcceptedTermsOfUsePlugin;
+use Civi\Lughauth\Features\Access\OauthClient\Infrastructure\Driver\OauthClientPlugin;
+use Civi\Lughauth\Features\Access\UserLoginThrottle\Infrastructure\Driver\UserLoginThrottlePlugin;
+use Civi\Lughauth\Features\Access\UserMfaEnrollment\Infrastructure\Driver\UserMfaEnrollmentPlugin;
 use Civi\Lughauth\Features\Access\ApiKeyClient\Infrastructure\Driver\ApiKeyClientPlugin;
 use Civi\Lughauth\Features\Access\UserPersonalApiKey\Infrastructure\Driver\UserPersonalApiKeyPlugin;
-use Civi\Lughauth\Features\Access\Tenant\Infrastructure\Driver\TenantPlugin;
-use Civi\Lughauth\Features\Access\UserProfile\Infrastructure\Driver\UserProfilePlugin;
-use Civi\Lughauth\Features\Access\UserFederatedIdentity\Infrastructure\Driver\UserFederatedIdentityPlugin;
-use Civi\Lughauth\Features\Access\TrustedClient\Infrastructure\Driver\TrustedClientPlugin;
-use Civi\Lughauth\Features\Access\TenantConfig\Infrastructure\Driver\TenantConfigPlugin;
 use Civi\Lughauth\Features\Access\UserRoleAssignment\Infrastructure\Driver\UserRoleAssignmentPlugin;
-use Civi\Lughauth\Features\Access\ConsentPurpose\Infrastructure\Driver\ConsentPurposePlugin;
 use Civi\Lughauth\Features\Access\UserInvitation\Infrastructure\Driver\UserInvitationPlugin;
-use Civi\Lughauth\Features\Access\TenantLoginProvider\Infrastructure\Driver\TenantLoginProviderPlugin;
-use Civi\Lughauth\Features\Access\TenantTermsOfUse\Infrastructure\Driver\TenantTermsOfUsePlugin;
+use Civi\Lughauth\Features\Access\ResourceServer\Infrastructure\Driver\ResourceServerPlugin;
 use Civi\Lughauth\Features\Access\DcrInitialAccessToken\Infrastructure\Driver\DcrInitialAccessTokenPlugin;
 use Civi\Lughauth\Features\Access\UserMfaRecoveryCode\Infrastructure\Driver\UserMfaRecoveryCodePlugin;
-use Civi\Lughauth\Features\Access\UserConsentedScopes\Infrastructure\Driver\UserConsentedScopesPlugin;
 use Civi\Lughauth\Features\Access\UserWebauthnCredential\Infrastructure\Driver\UserWebauthnCredentialPlugin;
-use Civi\Lughauth\Features\Access\User\Infrastructure\Driver\UserPlugin;
 
 class AccessPlugin extends AggregatedMicroPlugin
 {
     public function __construct()
     {
         parent::__construct([
-          new UserConsentPurposesPlugin(),
+          new UserScopeConsentPlugin(),
           new RolePlugin(),
+          new UserVerificationCodePlugin(),
           new UserGroupMembershipPlugin(),
-          new UserAccessTemporalCodePlugin(),
-          new RelyingPartyPlugin(),
-          new UserAcceptedTermsOfUsePlugin(),
+          new OauthClientPlugin(),
+          new UserLoginThrottlePlugin(),
+          new UserMfaEnrollmentPlugin(),
           new ApiKeyClientPlugin(),
           new UserPersonalApiKeyPlugin(),
-          new TenantPlugin(),
-          new UserProfilePlugin(),
-          new UserFederatedIdentityPlugin(),
-          new TrustedClientPlugin(),
-          new TenantConfigPlugin(),
           new UserRoleAssignmentPlugin(),
-          new ConsentPurposePlugin(),
           new UserInvitationPlugin(),
-          new TenantLoginProviderPlugin(),
-          new TenantTermsOfUsePlugin(),
+          new ResourceServerPlugin(),
           new DcrInitialAccessTokenPlugin(),
           new UserMfaRecoveryCodePlugin(),
-          new UserConsentedScopesPlugin(),
           new UserWebauthnCredentialPlugin(),
-          new UserPlugin(),
 ]);
     }
 }

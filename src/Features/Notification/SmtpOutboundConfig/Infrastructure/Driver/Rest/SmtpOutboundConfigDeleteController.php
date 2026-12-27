@@ -18,7 +18,7 @@ use Civi\Lughauth\Shared\Infrastructure\LongTask\TaskKey;
 use Civi\Lughauth\Features\Notification\SmtpOutboundConfig\Application\Usecase\Delete\SmtpOutboundConfigDeleteUsecase;
 use Civi\Lughauth\Features\Notification\SmtpOutboundConfig\Domain\Gateway\SmtpOutboundConfigFilter;
 use Civi\Lughauth\Features\Notification\SmtpOutboundConfig\Infrastructure\Driver\Batch\SmtpOutboundConfigTaskDelete;
-use Civi\Lughauth\Features\Access\Tenant\Domain\TenantRef;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
 
 class SmtpOutboundConfigDeleteController
 {

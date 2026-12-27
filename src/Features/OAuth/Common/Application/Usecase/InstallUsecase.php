@@ -10,24 +10,24 @@ use Civi\Lughauth\Shared\Security\ReversibleSecretStorage;
 use Civi\Lughauth\Shared\Security\PasswordHasher;
 use Civi\Lughauth\Shared\Security\SecretDigester;
 use Civi\Lughauth\Shared\Infrastructure\Sql\SqlTemplate;
-use Civi\Lughauth\Features\Access\RelyingParty\Domain\Gateway\RelyingPartyCommandRepositoryGateway;
-use Civi\Lughauth\Features\Access\RelyingParty\Domain\RelyingParty;
-use Civi\Lughauth\Features\Access\RelyingParty\Domain\RelyingPartyAttributes;
+use Civi\Lughauth\Features\Access\ResourceServer\Domain\Gateway\ResourceServerCommandRepositoryGateway;
+use Civi\Lughauth\Features\Access\ResourceServer\Domain\ResourceServer;
+use Civi\Lughauth\Features\Access\ResourceServer\Domain\ResourceServerAttributes;
 use Civi\Lughauth\Features\Access\Role\Domain\Gateway\RoleCommandRepositoryGateway;
 use Civi\Lughauth\Features\Access\Role\Domain\Role;
 use Civi\Lughauth\Features\Access\Role\Domain\RoleAttributes;
 use Civi\Lughauth\Features\Access\Role\Domain\RoleRef;
-use Civi\Lughauth\Features\Access\Tenant\Domain\Gateway\TenantCommandRepositoryGateway;
-use Civi\Lughauth\Features\Access\Tenant\Domain\Tenant;
-use Civi\Lughauth\Features\Access\Tenant\Domain\TenantAttributes;
-use Civi\Lughauth\Features\Access\TrustedClient\Domain\Gateway\TrustedClientCommandRepositoryGateway;
-use Civi\Lughauth\Features\Access\TrustedClient\Domain\TrustedClient;
-use Civi\Lughauth\Features\Access\TrustedClient\Domain\TrustedClientAttributes;
-use Civi\Lughauth\Features\Access\User\Domain\Gateway\UserCommandRepositoryGateway;
-use Civi\Lughauth\Features\Access\User\Domain\User;
-use Civi\Lughauth\Features\Access\User\Domain\UserAttributes;
-use Civi\Lughauth\Features\Access\User\Domain\UserRef;
-use Civi\Lughauth\Features\Access\User\Domain\ValueObject\UserPasswordVO;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\Gateway\TenantCommandRepositoryGateway;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\Tenant;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantAttributes;
+use Civi\Lughauth\Features\Access\OauthClient\Domain\Gateway\OauthClientCommandRepositoryGateway;
+use Civi\Lughauth\Features\Access\OauthClient\Domain\OauthClient;
+use Civi\Lughauth\Features\Access\OauthClient\Domain\OauthClientAttributes;
+use Civi\Lughauth\Features\Identity\User\Domain\Gateway\UserCommandRepositoryGateway;
+use Civi\Lughauth\Features\Identity\User\Domain\User;
+use Civi\Lughauth\Features\Identity\User\Domain\UserAttributes;
+use Civi\Lughauth\Features\Identity\User\Domain\UserRef;
+use Civi\Lughauth\Features\Identity\User\Domain\ValueObject\UserPasswordVO;
 use Civi\Lughauth\Features\Access\ApiKeyClient\Domain\ApiKeyClient;
 use Civi\Lughauth\Features\Access\ApiKeyClient\Domain\ApiKeyClientAttributes;
 use Civi\Lughauth\Features\Access\ApiKeyClient\Domain\ValueObject\ApiKeyClientKeyVO;
@@ -43,15 +43,15 @@ use Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\ValueObject\UserRole
 use Civi\Lughauth\Features\Access\UserGroupMembership\Domain\Gateway\UserGroupMembershipCommandRepositoryGateway;
 use Civi\Lughauth\Features\Access\UserGroupMembership\Domain\UserGroupMembership;
 use Civi\Lughauth\Features\Access\UserGroupMembership\Domain\UserGroupMembershipAttributes;
-use Civi\Lughauth\Features\Access\TrustedClient\Domain\ValueObject\TrustedClientAllowedRedirectsItem;
-use Civi\Lughauth\Features\Access\TrustedClient\Domain\ValueObject\TrustedClientAllowedRedirectsUidVO;
-use Civi\Lughauth\Features\Access\TrustedClient\Domain\ValueObject\TrustedClientAllowedRedirectsUrlVO;
-use Civi\Lughauth\Features\Access\TrustedClient\Domain\ValueObject\TrustedClientAllowedRedirectsVersionVO;
-use Civi\Lughauth\Features\Access\TrustedClient\Domain\TrustedClientTokenEndpointAuthMethodOptions;
-use Civi\Lughauth\Features\Access\TrustedClient\Domain\ValueObject\TrustedClientAllowedAudiencesItem;
-use Civi\Lughauth\Features\Access\TrustedClient\Domain\ValueObject\TrustedClientAllowedAudiencesUidVO;
-use Civi\Lughauth\Features\Access\TrustedClient\Domain\ValueObject\TrustedClientAllowedAudiencesAudienceVO;
-use Civi\Lughauth\Features\Access\TrustedClient\Domain\ValueObject\TrustedClientAllowedAudiencesVersionVO;
+use Civi\Lughauth\Features\Access\OauthClient\Domain\ValueObject\OauthClientAllowedLoginRedirectsItem;
+use Civi\Lughauth\Features\Access\OauthClient\Domain\ValueObject\OauthClientAllowedLoginRedirectsUidVO;
+use Civi\Lughauth\Features\Access\OauthClient\Domain\ValueObject\OauthClientAllowedLoginRedirectsUrlVO;
+use Civi\Lughauth\Features\Access\OauthClient\Domain\ValueObject\OauthClientAllowedLoginRedirectsVersionVO;
+use Civi\Lughauth\Features\Access\OauthClient\Domain\OauthClientTokenEndpointAuthMethodOptions;
+use Civi\Lughauth\Features\Access\OauthClient\Domain\ValueObject\OauthClientAllowedAudiencesItem;
+use Civi\Lughauth\Features\Access\OauthClient\Domain\ValueObject\OauthClientAllowedAudiencesUidVO;
+use Civi\Lughauth\Features\Access\OauthClient\Domain\ValueObject\OauthClientAllowedAudiencesAudienceVO;
+use Civi\Lughauth\Features\Access\OauthClient\Domain\ValueObject\OauthClientAllowedAudiencesVersionVO;
 use Civi\Lughauth\Features\Notification\SmtpOutboundConfig\Domain\Gateway\SmtpOutboundConfigCommandRepositoryGateway;
 use Civi\Lughauth\Features\Notification\SmtpOutboundConfig\Domain\SmtpOutboundConfig;
 use Civi\Lughauth\Features\Notification\SmtpOutboundConfig\Domain\SmtpOutboundConfigAttributes;
@@ -61,6 +61,7 @@ use Civi\Lughauth\Features\OAuth\Common\Application\Usecase\Install\InstallPassw
 use Civi\Lughauth\Features\OAuth\Common\Application\Usecase\Install\InstallUserRegisterTemplate;
 use Civi\Lughauth\Features\OAuth\Common\Application\Usecase\Install\InstallAskForDeleteTemplate;
 use Civi\Lughauth\Features\OAuth\Common\Application\Usecase\Install\InstallSendMagicLinkTemplate;
+use Civi\Lughauth\Features\OAuth\Common\Application\Usecase\Install\InstallPasskeyAddedTemplate;
 use Civi\Lughauth\Features\OAuth\Common\Application\Usecase\Install\InstallDelegateLoginTemplate;
 use Civi\Lughauth\Features\OAuth\Common\Application\Usecase\Install\InstallIndexPageTemplate;
 use Civi\Lughauth\Features\OAuth\Common\Application\Usecase\Install\InstallFullPageTemplate;
@@ -76,8 +77,8 @@ class InstallUsecase
         private readonly ReversibleSecretStorage $secrets,
         private readonly PasswordHasher $hasher,
         private readonly SecretDigester $digester,
-        private readonly RelyingPartyCommandRepositoryGateway $createReling,
-        private readonly TrustedClientCommandRepositoryGateway $createTruted,
+        private readonly ResourceServerCommandRepositoryGateway $createReling,
+        private readonly OauthClientCommandRepositoryGateway $createTruted,
         private readonly TenantCommandRepositoryGateway $createTenant,
         private readonly RoleCommandRepositoryGateway $createRole,
         private readonly UserCommandRepositoryGateway $createUser,
@@ -90,6 +91,7 @@ class InstallUsecase
         private readonly InstallUserRegisterTemplate $registerTemplate,
         private readonly InstallAskForDeleteTemplate $deleteTemplate,
         private readonly InstallSendMagicLinkTemplate $magicLinkTemplate,
+        private readonly InstallPasskeyAddedTemplate $passkeyAddedTemplate,
         private readonly InstallDelegateLoginTemplate $delegateLoginTemplate,
         private readonly InstallIndexPageTemplate $indexPageTemplate,
         private readonly InstallFullPageTemplate $fullPageTemplate,
@@ -113,37 +115,36 @@ class InstallUsecase
 
     private function init(string $password): void
     {
-        $party = new RelyingPartyAttributes();
+        $party = new ResourceServerAttributes();
         $party->uid(Random::comb());
         $party->apiKey('1111');
         $party->code('lughauth-api');
         $party->enabled(true);
-        $created = $this->createReling->create(RelyingParty::create($party));
+        $created = $this->createReling->create(ResourceServer::create($party));
         $this->createReling->update($created, $created->enable());
 
         // Angular admin SPA: a global public client (no secret) that can only use
         // code + PKCE and refresh, and only request tokens for the lughauth-api relying party.
-        $trust = new TrustedClientAttributes();
+        $trust = new OauthClientAttributes();
         $trust->uid(Random::comb());
         $trust->code('lughauth-ui');
         $trust->clientName('LughAuth Admin UI');
         $trust->allowAllScopes(true);
-        $trust->publicAllow(true);
-        $trust->tokenEndpointAuthMethod(TrustedClientTokenEndpointAuthMethodOptions::NONE);
+        $trust->tokenEndpointAuthMethod(OauthClientTokenEndpointAuthMethodOptions::NONE);
         $trust->grantTypesJson('["authorization_code","refresh_token"]');
         $trust->responseTypesJson('["code"]');
         $trust->requirePkce(true);
         $trust->requirePushedAuthorizationRequests(false);
-        $trust->allowedRedirects($this->uiRedirects());
+        $trust->allowedLoginRedirects($this->uiRedirects());
         $trust->allowedAudiences([
-            new TrustedClientAllowedAudiencesItem(
-                uid: TrustedClientAllowedAudiencesUidVO::from(Random::comb()),
-                audience: TrustedClientAllowedAudiencesAudienceVO::from('lughauth-api'),
-                version: TrustedClientAllowedAudiencesVersionVO::from(0)
+            new OauthClientAllowedAudiencesItem(
+                uid: OauthClientAllowedAudiencesUidVO::from(Random::comb()),
+                audience: OauthClientAllowedAudiencesAudienceVO::from('lughauth-api'),
+                version: OauthClientAllowedAudiencesVersionVO::from(0)
             ),
         ]);
         $trust->enabled(true);
-        $created = $this->createTruted->create(TrustedClient::create($trust));
+        $created = $this->createTruted->create(OauthClient::create($trust));
         $this->createTruted->update($created, $created->enable());
 
         $admin = new RoleAttributes();
@@ -244,6 +245,7 @@ class InstallUsecase
         $this->registerTemplate->install();
         $this->deleteTemplate->install();
         $this->magicLinkTemplate->install();
+        $this->passkeyAddedTemplate->install();
         $this->delegateLoginTemplate->install();
         $this->indexPageTemplate->install();
         $this->fullPageTemplate->install();
@@ -256,16 +258,16 @@ class InstallUsecase
      * Redirects of the admin UI: the exact URIs listed in LUGHAUTH_UI_REDIRECT_URIS
      * (comma separated) or, when none is configured, the local development pattern.
      *
-     * @return list<TrustedClientAllowedRedirectsItem>
+     * @return list<OauthClientAllowedLoginRedirectsItem>
      */
     private function uiRedirects(): array
     {
         $configured = array_filter(array_map('trim', explode(',', (string) ($_ENV['LUGHAUTH_UI_REDIRECT_URIS'] ?? ''))));
         $urls = $configured !== [] ? array_values($configured) : ['http://localhost:4200/*'];
-        return array_map(static fn (string $url): TrustedClientAllowedRedirectsItem => new TrustedClientAllowedRedirectsItem(
-            uid: TrustedClientAllowedRedirectsUidVO::from(Random::comb()),
-            url: TrustedClientAllowedRedirectsUrlVO::from($url),
-            version: TrustedClientAllowedRedirectsVersionVO::from(0)
+        return array_map(static fn (string $url): OauthClientAllowedLoginRedirectsItem => new OauthClientAllowedLoginRedirectsItem(
+            uid: OauthClientAllowedLoginRedirectsUidVO::from(Random::comb()),
+            url: OauthClientAllowedLoginRedirectsUrlVO::from($url),
+            version: OauthClientAllowedLoginRedirectsVersionVO::from(0)
         ), $urls);
     }
 }

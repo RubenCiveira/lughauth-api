@@ -42,6 +42,19 @@ final class CookieUnitTest extends TestCase
         $this->assertStringNotContainsString('Max-Age', $this->lastHeader);
     }
 
+    public function testACrossSiteCookieIsSameSiteNoneOnlyWhenSecure(): void
+    {
+        (new Cookie('session', 'value', secure: true, crossSite: true))->attach($this->createResponse());
+        $this->assertStringContainsString('SameSite=None; Secure;', $this->lastHeader);
+
+        // browsers reject SameSite=None without Secure: on plain http it stays Lax
+        (new Cookie('session', 'value', secure: false, crossSite: true))->attach($this->createResponse());
+        $this->assertStringContainsString('SameSite=Lax;', $this->lastHeader);
+
+        (new Cookie('session', 'value', secure: true))->attach($this->createResponse());
+        $this->assertStringContainsString('SameSite=Lax; Secure;', $this->lastHeader);
+    }
+
     private ?string $lastHeader = null;
 
     private function createResponse(): ResponseInterface

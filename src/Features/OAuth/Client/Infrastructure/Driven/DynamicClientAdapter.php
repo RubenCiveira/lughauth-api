@@ -6,20 +6,29 @@ declare(strict_types=1);
 namespace Civi\Lughauth\Features\OAuth\Client\Infrastructure\Driven;
 
 use Override;
+use Civi\Lughauth\Features\OAuth\Authentication\Application\SubjectResolver;
+use Civi\Lughauth\Features\Access\OauthClient\Domain\OauthClientSubjectTypeOptions;
 use Civi\Lughauth\Shared\Value\Random;
 use Civi\Lughauth\Shared\Security\SecretDigester;
-use Civi\Lughauth\Features\Access\TenantConfig\Domain\Gateway\TenantConfigQueryRepositoryGateway;
-use Civi\Lughauth\Features\Access\TrustedClient\Domain\TrustedClient;
-use Civi\Lughauth\Features\Access\TrustedClient\Domain\TrustedClientAttributes;
-use Civi\Lughauth\Features\Access\TrustedClient\Domain\TrustedClientRef;
-use Civi\Lughauth\Features\Access\TrustedClient\Domain\Gateway\TrustedClientCommandRepositoryGateway;
-use Civi\Lughauth\Features\Access\TrustedClient\Domain\ValueObject\TrustedClientAllowedRedirectsItem;
-use Civi\Lughauth\Features\Access\TrustedClient\Domain\ValueObject\TrustedClientAllowedRedirectsListRef;
-use Civi\Lughauth\Features\Access\TrustedClient\Domain\ValueObject\TrustedClientAllowedRedirectsUidVO;
-use Civi\Lughauth\Features\Access\TrustedClient\Domain\ValueObject\TrustedClientAllowedRedirectsUrlVO;
-use Civi\Lughauth\Features\Access\TrustedClient\Domain\ValueObject\TrustedClientRegistrationAccessVO;
-use Civi\Lughauth\Features\Access\TrustedClient\Domain\ValueObject\TrustedClientSecretOauthVO;
-use Civi\Lughauth\Features\Access\TrustedClient\Domain\ValueObject\TrustedClientTokenEndpointAuthMethodVO;
+use Civi\Lughauth\Shared\Infrastructure\Sql\SqlTemplate;
+use Civi\Lughauth\Features\Access\UserScopeConsent\Domain\Gateway\UserScopeConsentCommandRepositoryGateway;
+use Civi\Lughauth\Features\Access\UserScopeConsent\Domain\Gateway\UserScopeConsentFilter;
+use Civi\Lughauth\Features\Identity\TenantConfig\Domain\Gateway\TenantConfigQueryRepositoryGateway;
+use Civi\Lughauth\Features\Access\OauthClient\Domain\OauthClient;
+use Civi\Lughauth\Features\Access\OauthClient\Domain\OauthClientAttributes;
+use Civi\Lughauth\Features\Access\OauthClient\Domain\OauthClientRef;
+use Civi\Lughauth\Features\Access\OauthClient\Domain\Gateway\OauthClientCommandRepositoryGateway;
+use Civi\Lughauth\Features\Access\OauthClient\Domain\ValueObject\OauthClientAllowedLoginRedirectsItem;
+use Civi\Lughauth\Features\Access\OauthClient\Domain\ValueObject\OauthClientAllowedLoginRedirectsListRef;
+use Civi\Lughauth\Features\Access\OauthClient\Domain\ValueObject\OauthClientAllowedLoginRedirectsUidVO;
+use Civi\Lughauth\Features\Access\OauthClient\Domain\ValueObject\OauthClientAllowedLoginRedirectsUrlVO;
+use Civi\Lughauth\Features\Access\OauthClient\Domain\ValueObject\OauthClientAllowedLogoutRedirectsItem;
+use Civi\Lughauth\Features\Access\OauthClient\Domain\ValueObject\OauthClientAllowedLogoutRedirectsListRef;
+use Civi\Lughauth\Features\Access\OauthClient\Domain\ValueObject\OauthClientAllowedLogoutRedirectsUidVO;
+use Civi\Lughauth\Features\Access\OauthClient\Domain\ValueObject\OauthClientAllowedLogoutRedirectsUrlVO;
+use Civi\Lughauth\Features\Access\OauthClient\Domain\ValueObject\OauthClientRegistrationAccessTokenVO;
+use Civi\Lughauth\Features\Access\OauthClient\Domain\ValueObject\OauthClientSecretOauthVO;
+use Civi\Lughauth\Features\Access\OauthClient\Domain\ValueObject\OauthClientTokenEndpointAuthMethodVO;
 use Civi\Lughauth\Features\OAuth\Client\Domain\DcrRegistrationRules;
 use Civi\Lughauth\Features\OAuth\Client\Domain\DynamicClientData;
 use Civi\Lughauth\Features\OAuth\Client\Domain\DynamicClientRequest;
@@ -27,9 +36,9 @@ use Civi\Lughauth\Features\OAuth\Client\Domain\Gateway\DynamicClientGateway;
 
 /**
  * Infrastructure adapter that implements DynamicClientGateway by persisting dynamically
- * registered clients as TrustedClient entities in the Access bounded context.
+ * registered clients as OauthClient entities in the Access bounded context.
  *
- * This adapter maps between the DynamicClient* domain value objects and the TrustedClient
+ * This adapter maps between the DynamicClient* domain value objects and the OauthClient
  * aggregate, acting as the primary anti-corruption layer for RFC 7591/7592 operations. The
  * client secret and the registration access token are kept as SecretDigester digests (HMAC with
  * pepper), so that no plain-text credential is kept at rest; they are verified in constant time.
@@ -41,7 +50,7 @@ use Civi\Lughauth\Features\OAuth\Client\Domain\Gateway\DynamicClientGateway;
  * Every client is created as owned by the request tenant and can only be read, updated or deleted
  * from that tenant (task 022). The metadata reaching this adapter was already validated by the
  * use cases (task 024).
- * All redirect URIs are stored as individual TrustedClientAllowedRedirects value objects,
+ * All redirect URIs are stored as individual OauthClientAllowedLoginRedirects value objects,
  * each assigned a fresh COMB UUID, so the Access layer can manage them independently.
  */
 final class DynamicClientAdapter implements DynamicClientGateway
@@ -52,15 +61,20 @@ final class DynamicClientAdapter implements DynamicClientGateway
     private const array DEFAULT_DCR_AUTH_METHODS = ['client_secret_basic', 'private_key_jwt', 'none'];
 
     public function __construct(
-        private readonly TrustedClientCommandRepositoryGateway $writer,
-        private readonly TrustedClientFinder $finder,
+        private readonly OauthClientCommandRepositoryGateway $writer,
+        private readonly OauthClientFinder $finder,
         private readonly TenantConfigQueryRepositoryGateway $tenantConfigs,
         private readonly SecretDigester $digester,
+        private readonly ?SubjectResolver $subjects = null,
+        /** The consents users gave a client: they go with it (RFC 7592 §2.3). */
+        private readonly ?UserScopeConsentCommandRepositoryGateway $consents = null,
+        /** The transaction of the delete. */
+        private readonly ?SqlTemplate $sql = null,
     ) {
     }
 
     /**
-     * Creates a new TrustedClient entity owned by the tenant with the dynamically_registered flag
+     * Creates a new OauthClient entity owned by the tenant with the dynamically_registered flag
      * set, storing the digests of the registration access token and the client secret, then
      * returns the assigned client ID and issuance timestamp.
      */
@@ -78,31 +92,35 @@ final class DynamicClientAdapter implements DynamicClientGateway
         }
         $now = new \DateTimeImmutable();
 
-        $attrs = (new TrustedClientAttributes())
+        $attrs = (new OauthClientAttributes())
             ->withDefaults()
             ->uid($clientId)
             ->code($clientId)
             ->tenant($tenantRef)
-            ->secretOauth(TrustedClientSecretOauthVO::fromPlainText($this->digester, $clientSecret))
-            ->publicAllow(true)
+            ->secretOauth(OauthClientSecretOauthVO::fromPlainText($this->digester, $clientSecret))
             ->allowAllScopes(false)
-            ->allowedRedirects($this->buildRedirectsListRef($request->redirectUris))
-            ->registrationAccess(TrustedClientRegistrationAccessVO::fromPlainText($this->digester, $registrationAccessToken))
+            ->allowedLoginRedirects($this->buildRedirectsListRef($request->redirectUris))
+            ->allowedLogoutRedirects($this->buildLogoutRedirectsListRef($request->postLogoutRedirectUris))
+            ->registrationAccessToken(OauthClientRegistrationAccessTokenVO::fromPlainText($this->digester, $registrationAccessToken))
             ->clientName($request->clientName)
             ->logoUri($request->logoUri)
             ->clientUri($request->clientUri)
             ->policyUri($request->policyUri)
             ->tosUri($request->tosUri)
-            ->tokenEndpointAuthMethod(TrustedClientTokenEndpointAuthMethodVO::fromString($request->tokenEndpointAuthMethod))
+            ->tokenEndpointAuthMethod(OauthClientTokenEndpointAuthMethodVO::fromString($request->tokenEndpointAuthMethod))
             ->grantTypesJson(json_encode($request->grantTypes))
             ->responseTypesJson(json_encode($request->responseTypes))
             ->dynamicallyRegistered(true)
             ->registeredAt($now)
-            ->backChannelLogoutUri($request->backchannelLogoutUri)
-            ->frontChannelLogoutUri($request->frontchannelLogoutUri);
+            ->backchannelLogoutUri($request->backchannelLogoutUri)
+            ->frontchannelLogoutUri($request->frontchannelLogoutUri)
+            ->authorizationSignedResponseAlg($request->authorizationSignedResponseAlg)
+            ->dpopBoundAccessTokens($request->dpopBoundAccessTokens)
+            ->subjectType($request->subjectType === 'pairwise' ? OauthClientSubjectTypeOptions::PAIRWISE : OauthClientSubjectTypeOptions::PUBLIC);
+        $attrs = self::withKeys($attrs, $request);
 
         // "enabled" is calculated as false on create: a registered client is enabled explicitly.
-        $this->writer->create(TrustedClient::create($attrs)->enable());
+        $this->writer->create(OauthClient::create($attrs)->enable());
 
         return [
             'clientId' => $clientId,
@@ -135,21 +153,27 @@ final class DynamicClientAdapter implements DynamicClientGateway
             return null;
         }
 
-        $attrs = (new TrustedClientAttributes())
+        $attrs = (new OauthClientAttributes())
             ->clientName($request->clientName)
             ->logoUri($request->logoUri)
             ->clientUri($request->clientUri)
             ->policyUri($request->policyUri)
             ->tosUri($request->tosUri)
-            ->tokenEndpointAuthMethod(TrustedClientTokenEndpointAuthMethodVO::fromString($request->tokenEndpointAuthMethod))
+            ->tokenEndpointAuthMethod(OauthClientTokenEndpointAuthMethodVO::fromString($request->tokenEndpointAuthMethod))
             ->grantTypesJson(json_encode($request->grantTypes))
             ->responseTypesJson(json_encode($request->responseTypes))
-            ->allowedRedirects($this->buildRedirectsListRef($request->redirectUris))
-            ->backChannelLogoutUri($request->backchannelLogoutUri)
-            ->frontChannelLogoutUri($request->frontchannelLogoutUri);
+            ->allowedLoginRedirects($this->buildRedirectsListRef($request->redirectUris))
+            ->allowedLogoutRedirects($this->buildLogoutRedirectsListRef($request->postLogoutRedirectUris))
+            ->backchannelLogoutUri($request->backchannelLogoutUri)
+            ->frontchannelLogoutUri($request->frontchannelLogoutUri)
+            ->authorizationSignedResponseAlg($request->authorizationSignedResponseAlg)
+            ->dpopBoundAccessTokens($request->dpopBoundAccessTokens)
+            ->subjectType($request->subjectType === 'pairwise' ? OauthClientSubjectTypeOptions::PAIRWISE : OauthClientSubjectTypeOptions::PUBLIC);
+        // RFC 7592 §2.2: the update replaces every member, so an absent one is cleared.
+        $attrs = self::withKeys($attrs, $request);
 
         $updated = $client->update($attrs);
-        $this->writer->update(new TrustedClientRef($clientId), $updated);
+        $this->writer->update(new OauthClientRef($clientId), $updated);
 
         return $this->mapToDynamicClientData($updated);
     }
@@ -162,8 +186,38 @@ final class DynamicClientAdapter implements DynamicClientGateway
     public function delete(string $tenant, string $clientId, string $registrationAccessToken): bool
     {
         $client = $this->writer->findOneForUpdateByUid($clientId);
+        if (!$this->isManageable($client, $tenant, $registrationAccessToken)) {
+            return false;
+        }
+        $this->sql?->begin();
+        try {
+            // the consents point to the client: without removing them first the delete breaks
+            // FK_ACCESS_USER_SCOPE_CONSENT_OAUTH_CLIENT
+            $this->deleteConsents(new UserScopeConsentFilter(oauthClient: new OauthClientRef($clientId)));
+            $deleted = $this->writer->delete($client->delete());
+            $this->sql?->commit();
+            return $deleted;
+        } catch (\Throwable $ex) {
+            $this->sql?->rollback();
+            throw $ex;
+        }
+    }
 
-        return $this->isManageable($client, $tenant, $registrationAccessToken) && $this->writer->delete($client->delete());
+    private function deleteConsents(UserScopeConsentFilter $filter): void
+    {
+        if ($this->consents === null) {
+            return;
+        }
+        // a page at a time, as listForUpdate returns
+        for ($page = 0; $page < 100; $page++) {
+            $rows = $this->consents->listForUpdate($filter)->values();
+            if ($rows === []) {
+                return;
+            }
+            foreach ($rows as $row) {
+                $this->consents->delete($row->delete());
+            }
+        }
     }
 
     /**
@@ -184,6 +238,7 @@ final class DynamicClientAdapter implements DynamicClientGateway
             allowedGrantTypes: JsonStringList::decode($config->getDcrAllowedGrantTypes()) ?? self::DEFAULT_DCR_GRANTS,
             allowedAuthMethods: JsonStringList::decode($config->getDcrAllowedAuthMethods()) ?? self::DEFAULT_DCR_AUTH_METHODS,
             allowPasswordGrant: $config->isAllowPasswordGrant(),
+            pairwiseSubjects: $this->subjects?->pairwiseAvailable() ?? false,
         );
     }
 
@@ -191,41 +246,100 @@ final class DynamicClientAdapter implements DynamicClientGateway
      * A client can be managed through RFC 7592 when it exists, was dynamically registered, is
      * owned by the tenant and the registration access token matches its digest.
      *
-     * @psalm-assert-if-true TrustedClient $client
+     * @psalm-assert-if-true OauthClient $client
      */
-    private function isManageable(?TrustedClient $client, string $tenant, string $registrationAccessToken): bool
+    private function isManageable(?OauthClient $client, string $tenant, string $registrationAccessToken): bool
     {
         $tenantUid = $this->finder->tenantRef($tenant)?->uid();
         return $client !== null
             && $tenantUid !== null
             && $client->isDynamicallyRegistered()
             && $client->getTenant()?->uid() === $tenantUid
-            && $client->verifyRegistrationAccess($this->digester, $registrationAccessToken);
+            && $client->verifyRegistrationAccessToken($this->digester, $registrationAccessToken);
     }
 
-    private function buildRedirectsListRef(array $uris): TrustedClientAllowedRedirectsListRef
+    /**
+     * The client keys and the algorithms of its assertions and responses. A null algorithm of
+     * the assertions accepts any supported one, as a client registered by an administrator.
+     */
+    private static function withKeys(OauthClientAttributes $attrs, DynamicClientRequest $request): OauthClientAttributes
+    {
+        return $attrs
+            ->jwksJson($request->jwks !== null ? json_encode($request->jwks, JSON_UNESCAPED_SLASHES) : null)
+            ->jwksUri($request->jwksUri)
+            ->tokenEndpointAuthSigningAlg($request->tokenEndpointAuthSigningAlg)
+            ->idTokenEncryptedResponseAlg($request->idTokenEncryptedResponseAlg)
+            ->idTokenEncryptedResponseEnc($request->idTokenEncryptedResponseEnc)
+            ->userinfoSignedResponseAlg($request->userinfoSignedResponseAlg)
+            ->userinfoEncryptedResponseAlg($request->userinfoEncryptedResponseAlg)
+            ->userinfoEncryptedResponseEnc($request->userinfoEncryptedResponseEnc);
+    }
+
+    /**
+     * The registered key metadata of a client, by RFC 7591 name, as the registration answers it.
+     *
+     * @return array<string, mixed>
+     */
+    private static function keyMetadata(OauthClient $client): array
+    {
+        $jwks = $client->getJwksJson();
+        $metadata = [
+            'jwks' => is_string($jwks) && $jwks !== '' ? json_decode($jwks, true) : null,
+            'jwks_uri' => $client->getJwksUri(),
+            'token_endpoint_auth_signing_alg' => $client->getTokenEndpointAuthSigningAlg(),
+            'id_token_encrypted_response_alg' => $client->getIdTokenEncryptedResponseAlg(),
+            'id_token_encrypted_response_enc' => $client->getIdTokenEncryptedResponseEnc(),
+            'userinfo_signed_response_alg' => $client->getUserinfoSignedResponseAlg(),
+            'userinfo_encrypted_response_alg' => $client->getUserinfoEncryptedResponseAlg(),
+            'userinfo_encrypted_response_enc' => $client->getUserinfoEncryptedResponseEnc(),
+        ];
+        return array_filter($metadata, static fn (mixed $value): bool => $value !== null && $value !== '');
+    }
+
+    private function buildRedirectsListRef(array $uris): OauthClientAllowedLoginRedirectsListRef
     {
         $items = array_map(
-            fn (string $uri) => new TrustedClientAllowedRedirectsItem(
-                TrustedClientAllowedRedirectsUidVO::from(Random::uuid()),
-                TrustedClientAllowedRedirectsUrlVO::from($uri),
+            fn (string $uri) => new OauthClientAllowedLoginRedirectsItem(
+                OauthClientAllowedLoginRedirectsUidVO::from(Random::uuid()),
+                OauthClientAllowedLoginRedirectsUrlVO::from($uri),
                 null,
             ),
             $uris
         );
 
-        return TrustedClientAllowedRedirectsListRef::fromArray($items);
+        return OauthClientAllowedLoginRedirectsListRef::fromArray($items);
     }
 
-    private function mapToDynamicClientData(TrustedClient $client): DynamicClientData
+    private function buildLogoutRedirectsListRef(array $uris): OauthClientAllowedLogoutRedirectsListRef
+    {
+        $items = array_map(
+            fn (string $uri) => new OauthClientAllowedLogoutRedirectsItem(
+                OauthClientAllowedLogoutRedirectsUidVO::from(Random::uuid()),
+                OauthClientAllowedLogoutRedirectsUrlVO::from($uri),
+                null,
+            ),
+            $uris
+        );
+
+        return OauthClientAllowedLogoutRedirectsListRef::fromArray($items);
+    }
+
+    private function mapToDynamicClientData(OauthClient $client): DynamicClientData
     {
         $redirectUris = [];
-        $redirects = $client->getAllowedRedirects();
+        $redirects = $client->getAllowedLoginRedirects();
         if ($redirects !== null) {
             foreach ($redirects as $item) {
                 if ($item !== null && $item->getUrl() !== null) {
                     $redirectUris[] = $item->getUrl();
                 }
+            }
+        }
+
+        $postLogoutRedirectUris = [];
+        foreach ($client->getAllowedLogoutRedirects() ?? [] as $item) {
+            if ($item !== null && $item->getUrl() !== null) {
+                $postLogoutRedirectUris[] = $item->getUrl();
             }
         }
 
@@ -244,10 +358,15 @@ final class DynamicClientAdapter implements DynamicClientGateway
             clientUri: $client->getClientUri(),
             policyUri: $client->getPolicyUri(),
             tosUri: $client->getTosUri(),
-            backchannelLogoutUri: $client->getBackChannelLogoutUri(),
-            frontchannelLogoutUri: $client->getFrontChannelLogoutUri(),
+            backchannelLogoutUri: $client->getBackchannelLogoutUri(),
+            frontchannelLogoutUri: $client->getFrontchannelLogoutUri(),
             clientIdIssuedAt: $issuedAt,
             registrationClientUri: '',
+            postLogoutRedirectUris: $postLogoutRedirectUris,
+            authorizationSignedResponseAlg: $client->getAuthorizationSignedResponseAlg(),
+            subjectType: $client->getSubjectType()->value,
+            dpopBoundAccessTokens: $client->isDpopBoundAccessTokens() === true,
+            keyMetadata: self::keyMetadata($client),
         );
     }
 }

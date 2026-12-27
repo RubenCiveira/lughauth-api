@@ -5,7 +5,7 @@ declare(strict_types=1);
 
 namespace Civi\Lughauth\Features\OAuth\User\Domain\Gateway;
 
-use Civi\Lughauth\Features\Access\Tenant\Domain\TenantRef;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
 
 /**
  * Domain port for dispatching account-registration verification emails.

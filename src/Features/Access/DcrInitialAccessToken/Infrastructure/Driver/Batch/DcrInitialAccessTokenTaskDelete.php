@@ -41,7 +41,7 @@ class DcrInitialAccessTokenTaskDelete implements TaskDescriptorInterface
     #[Override]
     public function describe(mixed $item): string
     {
-        return $item->getDescription();
+        return (string) $item->getDescription();
     }
 
     #[Override]

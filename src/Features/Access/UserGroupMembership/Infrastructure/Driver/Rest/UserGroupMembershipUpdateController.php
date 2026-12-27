@@ -16,11 +16,11 @@ use Civi\Lughauth\Shared\Infrastructure\Sql\SqlTemplate;
 use Civi\Lughauth\Features\Access\UserGroupMembership\Application\Usecase\Update\UserGroupMembershipUpdateUsecase;
 use Civi\Lughauth\Features\Access\UserGroupMembership\Domain\ValueObject\UserGroupMembershipUidVO;
 use Civi\Lughauth\Features\Access\UserGroupMembership\Domain\ValueObject\UserGroupMembershipUserVO;
-use Civi\Lughauth\Features\Access\User\Domain\UserRef;
-use Civi\Lughauth\Features\Access\UserGroupMembership\Domain\ValueObject\UserGroupMembershipRelyingPartyVO;
-use Civi\Lughauth\Features\Access\RelyingParty\Domain\RelyingPartyRef;
-use Civi\Lughauth\Features\Access\UserGroupMembership\Domain\ValueObject\UserGroupMembershipTrustedClientVO;
-use Civi\Lughauth\Features\Access\TrustedClient\Domain\TrustedClientRef;
+use Civi\Lughauth\Features\Identity\User\Domain\UserRef;
+use Civi\Lughauth\Features\Access\UserGroupMembership\Domain\ValueObject\UserGroupMembershipResourceServerVO;
+use Civi\Lughauth\Features\Access\ResourceServer\Domain\ResourceServerRef;
+use Civi\Lughauth\Features\Access\UserGroupMembership\Domain\ValueObject\UserGroupMembershipOauthClientVO;
+use Civi\Lughauth\Features\Access\OauthClient\Domain\OauthClientRef;
 use Civi\Lughauth\Features\Access\UserGroupMembership\Domain\ValueObject\UserGroupMembershipGroupsVO;
 use Civi\Lughauth\Features\Access\UserGroupMembership\Domain\ValueObject\UserGroupMembershipVersionVO;
 use Civi\Lughauth\Shared\Value\Validation\ConstraintFailList;
@@ -99,11 +99,11 @@ class UserGroupMembershipUpdateController
                     $value->user($valueUser);
                 }
             }
-            if (in_array('relyingParty', array_keys($body))) {
-                $value->relyingParty(UserGroupMembershipRelyingPartyVO::tryFrom(isset($body['relyingParty']['$ref']) ? new RelyingPartyRef($body['relyingParty']['$ref']) : null, $errorsList));
+            if (in_array('resourceServer', array_keys($body))) {
+                $value->resourceServer(UserGroupMembershipResourceServerVO::tryFrom(isset($body['resourceServer']['$ref']) ? new ResourceServerRef($body['resourceServer']['$ref']) : null, $errorsList));
             }
-            if (in_array('trustedClient', array_keys($body))) {
-                $value->trustedClient(UserGroupMembershipTrustedClientVO::tryFrom(isset($body['trustedClient']['$ref']) ? new TrustedClientRef($body['trustedClient']['$ref']) : null, $errorsList));
+            if (in_array('oauthClient', array_keys($body))) {
+                $value->oauthClient(UserGroupMembershipOauthClientVO::tryFrom(isset($body['oauthClient']['$ref']) ? new OauthClientRef($body['oauthClient']['$ref']) : null, $errorsList));
             }
             $value->groups(UserGroupMembershipGroupsVO::tryFrom($body['groups'] ?? null, $errorsList));
             $value->version(UserGroupMembershipVersionVO::tryFrom($body['version'] ?? null, $errorsList));
@@ -124,13 +124,13 @@ class UserGroupMembershipUpdateController
         $span = $this->startSpan("Map entity to output dto for User group membership");
         try {
             $user = $value->getUser();
-            $relyingParty = $value->getRelyingParty();
-            $trustedClient = $value->getTrustedClient();
+            $resourceServer = $value->getResourceServer();
+            $oauthClient = $value->getOauthClient();
             $dto = new UserGroupMembershipApiDTO();
             $dto->uid = $value->getUid();
             $dto->user = $user ? ['$ref' => $user->uid()] : null;
-            $dto->relyingParty = $relyingParty ? ['$ref' => $relyingParty->uid()] : null;
-            $dto->trustedClient = $trustedClient ? ['$ref' => $trustedClient->uid()] : null;
+            $dto->resourceServer = $resourceServer ? ['$ref' => $resourceServer->uid()] : null;
+            $dto->oauthClient = $oauthClient ? ['$ref' => $oauthClient->uid()] : null;
             $dto->groups = $value->getGroups();
             $dto->version = $value->getVersion();
             return $dto;

@@ -6,15 +6,15 @@ declare(strict_types=1);
 namespace Civi\Lughauth\Features\Access\UserInvitation\Domain\Gateway;
 
 use Civi\Lughauth\Features\Access\UserInvitation\Domain\UserInvitationStatusOptions;
-use Civi\Lughauth\Features\Access\Tenant\Domain\TenantRef;
-use Civi\Lughauth\Features\Access\User\Domain\UserRef;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
+use Civi\Lughauth\Features\Identity\User\Domain\UserRef;
 
 class UserInvitationFilter
 {
     public function __construct(
         private ?array $uids = null,
         private ?string $search = null,
-        public readonly ?string $tokenHash = null,
+        private ?string $tokenHash = null,
         private ?UserInvitationStatusOptions $status = null,
         private ?string $email = null,
         private ?TenantRef $tenant = null,

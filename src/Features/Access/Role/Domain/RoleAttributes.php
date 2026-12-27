@@ -7,7 +7,7 @@ namespace Civi\Lughauth\Features\Access\Role\Domain;
 
 use Civi\Lughauth\Features\Access\Role\Domain\ValueObject\Holder\RoleUidAttributeHolder;
 use Civi\Lughauth\Features\Access\Role\Domain\ValueObject\Holder\RoleNameAttributeHolder;
-use Civi\Lughauth\Features\Access\Role\Domain\ValueObject\Holder\RoleRelyingPartyAttributeHolder;
+use Civi\Lughauth\Features\Access\Role\Domain\ValueObject\Holder\RoleResourceServerAttributeHolder;
 use Civi\Lughauth\Features\Access\Role\Domain\ValueObject\Holder\RoleVersionAttributeHolder;
 use Civi\Lughauth\Shared\Value\Validation\ConstraintFailList;
 
@@ -15,13 +15,13 @@ class RoleAttributes
 {
     use RoleUidAttributeHolder;
     use RoleNameAttributeHolder;
-    use RoleRelyingPartyAttributeHolder;
+    use RoleResourceServerAttributeHolder;
     use RoleVersionAttributeHolder;
 
     private const array UNSETS = [
       'uid' => 'unsetUid',
       'name' => 'unsetName',
-      'relyingParty' => 'unsetRelyingParty',
+      'resourceServer' => 'unsetResourceServer',
       'version' => 'unsetVersion',
     ];
 
@@ -30,7 +30,7 @@ class RoleAttributes
         $errors = new ConstraintFailList();
         $uid = $this->uidTryBuildInitial($errors);
         $name = $this->nameTryBuildInitial($errors);
-        $relyingParty = $this->relyingPartyTryBuildInitial($errors);
+        $resourceServer = $this->resourceServerTryBuildInitial($errors);
         $version = $this->versionTryBuildInitial($errors);
         if ($errors->hasErrors()) {
             throw $errors->asConstraintException();
@@ -40,7 +40,7 @@ class RoleAttributes
         return new Role(
             uid: $uid,
             name: $name,
-            relyingParty: $relyingParty,
+            resourceServer: $resourceServer,
             version: $version,
         );
     }
@@ -50,7 +50,7 @@ class RoleAttributes
         $errorsList = new ConstraintFailList();
         $this->withAssertedUidRules($value, $errorsList);
         $this->withAssertedNameRules($value, $errorsList);
-        $this->withAssertedRelyingPartyRules($value, $errorsList);
+        $this->withAssertedResourceServerRules($value, $errorsList);
         $this->withAssertedVersionRules($value, $errorsList);
         if ($errorsList->hasErrors()) {
             throw $errorsList->asConstraintException();
@@ -67,7 +67,7 @@ class RoleAttributes
     {
         $this->withDefaultUid();
         $this->withDefaultName();
-        $this->withDefaultRelyingParty();
+        $this->withDefaultResourceServer();
         $this->withDefaultVersion();
         return $this;
     }

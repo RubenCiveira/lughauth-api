@@ -5,14 +5,14 @@ declare(strict_types=1);
 
 namespace Civi\Lughauth\Features\Access\UserPersonalApiKey\Domain\Gateway;
 
-use Civi\Lughauth\Features\Access\User\Domain\UserRef;
+use Civi\Lughauth\Features\Identity\User\Domain\UserRef;
 
 class UserPersonalApiKeyFilter
 {
     public function __construct(
         private ?array $uids = null,
         private ?string $search = null,
-        public readonly ?string $keyHash = null,
+        private ?string $keyHash = null,
         private ?UserRef $user = null,
         private ?string $name = null,
         private ?string $onlySelfAccessibles = null,

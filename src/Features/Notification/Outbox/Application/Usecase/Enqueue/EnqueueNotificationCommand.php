@@ -5,8 +5,8 @@ declare(strict_types=1);
 
 namespace Civi\Lughauth\Features\Notification\Outbox\Application\Usecase\Enqueue;
 
-use Civi\Lughauth\Features\Access\Tenant\Domain\TenantRef;
-use Civi\Lughauth\Features\Document\Template\Domain\TemplateChannelOptions;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
+use Civi\Lughauth\Features\Template\Template\Domain\TemplateChannelOptions;
 
 /**
  * Command to enqueue a notification generated from a template.

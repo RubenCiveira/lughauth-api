@@ -6,7 +6,7 @@ declare(strict_types=1);
 namespace Civi\Lughauth\Features\OAuth\MagicLink\Domain\Gateway;
 
 use DateTimeImmutable;
-use Civi\Lughauth\Features\Access\Tenant\Domain\TenantRef;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
 
 /**
  * Port for sending the magic-link authentication email to the end user.

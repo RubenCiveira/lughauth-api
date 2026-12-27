@@ -8,9 +8,9 @@ namespace Civi\Lughauth\Features\Access\UserGroupMembership\Application\Service\
 use Psr\EventDispatcher\EventDispatcherInterface;
 use Iterator;
 use Throwable;
-use Civi\Lughauth\Features\Access\User\Application\Service\Visibility\UserVisibilityService;
-use Civi\Lughauth\Features\Access\RelyingParty\Application\Service\Visibility\RelyingPartyVisibilityService;
-use Civi\Lughauth\Features\Access\TrustedClient\Application\Service\Visibility\TrustedClientVisibilityService;
+use Civi\Lughauth\Features\Identity\User\Application\Service\Visibility\UserVisibilityService;
+use Civi\Lughauth\Features\Access\ResourceServer\Application\Service\Visibility\ResourceServerVisibilityService;
+use Civi\Lughauth\Features\Access\OauthClient\Application\Service\Visibility\OauthClientVisibilityService;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
 use Civi\Lughauth\Features\Access\UserGroupMembership\Domain\UserGroupMembershipRef;
 use Civi\Lughauth\Features\Access\UserGroupMembership\Domain\UserGroupMembershipAttributes;
@@ -33,8 +33,8 @@ class UserGroupMembershipVisibilityService
         private readonly UserGroupMembershipQueryRepositoryGateway $readGateway,
         private readonly UserGroupMembershipCommandRepositoryGateway $writeGateway,
         private readonly UserVisibilityService $userVisibilityService,
-        private readonly RelyingPartyVisibilityService $relyingPartyVisibilityService,
-        private readonly TrustedClientVisibilityService $trustedClientVisibilityService
+        private readonly ResourceServerVisibilityService $resourceServerVisibilityService,
+        private readonly OauthClientVisibilityService $oauthClientVisibilityService
     ) {
     }
 
@@ -249,13 +249,13 @@ class UserGroupMembershipVisibilityService
             if (null !== $user && !$this->userVisibilityService->checkVisibility($user)) {
                 throw new NotFoundException("Unknown User " . ($user->uid() ?? 'no-id'));
             }
-            $relyingParty = $attributes->getRelyingParty();
-            if (null !== $relyingParty && !$this->relyingPartyVisibilityService->checkVisibility($relyingParty)) {
-                throw new NotFoundException("Unknown RelyingParty " . ($relyingParty->uid() ?? 'no-id'));
+            $resourceServer = $attributes->getResourceServer();
+            if (null !== $resourceServer && !$this->resourceServerVisibilityService->checkVisibility($resourceServer)) {
+                throw new NotFoundException("Unknown ResourceServer " . ($resourceServer->uid() ?? 'no-id'));
             }
-            $trustedClient = $attributes->getTrustedClient();
-            if (null !== $trustedClient && !$this->trustedClientVisibilityService->checkVisibility($trustedClient)) {
-                throw new NotFoundException("Unknown TrustedClient " . ($trustedClient->uid() ?? 'no-id'));
+            $oauthClient = $attributes->getOauthClient();
+            if (null !== $oauthClient && !$this->oauthClientVisibilityService->checkVisibility($oauthClient)) {
+                throw new NotFoundException("Unknown OauthClient " . ($oauthClient->uid() ?? 'no-id'));
             }
             return $attributes;
         } catch (Throwable $ex) {

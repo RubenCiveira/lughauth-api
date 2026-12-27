@@ -6,7 +6,7 @@ declare(strict_types=1);
 namespace Civi\Lughauth\Features\Access\DcrInitialAccessToken\Application\Policy\Formula;
 
 use Throwable;
-use Civi\Lughauth\Features\Access\Tenant\Domain\TenantRef;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
 use Civi\Lughauth\Features\Access\DcrInitialAccessToken\Application\Service\Visibility\DcrInitialAccessTokenEnrichForUpdate;
 use Civi\Lughauth\Shared\Context;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;

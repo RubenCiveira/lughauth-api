@@ -4,6 +4,10 @@ profile:
     title: No autenticado
     help: Debe iniciar sesion para ver su perfil.
     login: Ir al inicio de sesion
+  csrf:
+    title: Formulario caducado
+    help: No se ha podido verificar el formulario. Vuelva a su perfil e intentelo de nuevo.
+    back: Volver a mi perfil
   view:
     title: Mi perfil
     givenName: Nombre
@@ -71,6 +75,12 @@ profile:
     currentCode: Código actual de su aplicación o un código de recuperación
     requiredByTenant: Su organización exige MFA; no puede deshabilitarlo.
     alreadyEnabled: MFA ya está habilitado. Para cambiar de aplicación, deshabilítelo primero.
+  reauth:
+    help: "Por seguridad, confirma que eres tú con tu contraseña actual."
+    helpWithOtp: "Por seguridad, confirma que eres tú con tu contraseña actual o con un código de tu app de autenticación."
+    password: "Contraseña actual"
+    otp: "Código de tu app de autenticación"
+    failed: "No hemos podido confirmar que eres tú. Escribe tu contraseña actual o un código válido."
   sessions:
     title: Sesiones activas
     help: Revise dispositivos y aplicaciones donde su cuenta esta iniciada.
@@ -98,6 +108,11 @@ profile:
     rename: Renombrar
     name: Nombre del dispositivo
     backToProfile: Volver al perfil
+    addTitle: Añadir una clave de acceso
+    addHelp: Inicie sesión con su huella, su cara o el PIN del dispositivo en lugar de su contraseña.
+    add: Añadir clave de acceso
+    addError: No se ha podido añadir la clave de acceso.
+    defaultName: Clave de acceso
   consents:
     title: Consentimientos
     help: Revise y revoque los permisos que ha concedido a las aplicaciones.
@@ -115,8 +130,8 @@ profile:
     back: Volver al perfil
   data-export:
     title: Descargar mis datos
-    help: Solicite una exportacion completa de sus datos personales (RGPD, articulo 15).
-    request: Solicitar exportacion
+    help: Descargue un fichero JSON con todos los datos personales que guardamos sobre usted (RGPD, articulos 15 y 20).
+    request: Descargar
     sentTitle: Exportacion solicitada
     sentHelp: Su solicitud de exportacion ha sido recibida. La recibira por correo electronico en breve.
     backToProfile: Volver al perfil
@@ -130,6 +145,8 @@ profile:
     confirmedTitle: Cuenta eliminada
     confirmedHelp: Su cuenta ha sido eliminada permanentemente.
     errorToken: El enlace de eliminacion no es valido o ha expirado.
+    confirmHelp: Se eliminaran su cuenta y sus datos personales. Esta accion no puede deshacerse.
+    confirm: Eliminar mi cuenta
   invite:
     title: Invitar usuario
     help: Introduce el email de la persona que deseas invitar.

@@ -15,7 +15,7 @@ use Civi\Lughauth\Features\Notification\SmtpOutboundConfig\Domain\SmtpOutboundCo
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
 use Civi\Lughauth\Shared\Observability\TracerAwareTrait;
 use Civi\Lughauth\Features\Notification\SmtpOutboundConfig\Application\Usecase\List\SmtpOutboundConfigListUsecase;
-use Civi\Lughauth\Features\Access\Tenant\Domain\TenantRef;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
 
 class SmtpOutboundConfigListController
 {

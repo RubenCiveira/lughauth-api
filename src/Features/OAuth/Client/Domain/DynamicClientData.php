@@ -51,6 +51,16 @@ final class DynamicClientData
         public readonly int $clientIdIssuedAt,
         /** The fully qualified management URI for RFC 7592 read/update/delete operations. */
         public readonly string $registrationClientUri,
+        /** Where the client may land after logout (post_logout_redirect_uris). */
+        public readonly array $postLogoutRedirectUris = [],
+        /** JARM signing algorithm the client registered, or null. */
+        public readonly ?string $authorizationSignedResponseAlg = null,
+        /** public or pairwise. */
+        public readonly string $subjectType = 'public',
+        /** Its access tokens are always bound to a DPoP key (dpop_bound_access_tokens). */
+        public readonly bool $dpopBoundAccessTokens = false,
+        /** Registered key and response metadata (jwks, jwks_uri, signing and encryption algorithms), by RFC 7591 name; absent ones are left out. */
+        public readonly array $keyMetadata = [],
     ) {
     }
 }

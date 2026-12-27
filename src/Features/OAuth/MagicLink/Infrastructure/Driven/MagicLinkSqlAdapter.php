@@ -79,19 +79,20 @@ class MagicLinkSqlAdapter implements MagicLinkGateway
     }
 
     /**
-     * Sets the used_at column to the current timestamp for the given magic-link UID.
-     * Subsequent calls with the same UID are effectively no-ops since the value is already set.
+     * Sets the used_at column to the current timestamp for the given magic-link UID, only while
+     * it is still unset: the update is the lock, so only the call that changed the row wins.
      */
     #[Override]
-    public function markUsed(string $uid): void
+    public function markUsed(string $uid): bool
     {
         $stmt = $this->pdo->prepare(
-            'UPDATE _oauth_magic_link SET used_at = :used_at WHERE uid = :uid'
+            'UPDATE _oauth_magic_link SET used_at = :used_at WHERE uid = :uid AND used_at IS NULL'
         );
         $stmt->execute([
             'used_at' => (new DateTimeImmutable())->format('Y-m-d H:i:s'),
             'uid'     => $uid,
         ]);
+        return $stmt->rowCount() === 1;
     }
 
     /**

@@ -112,7 +112,12 @@ namespace {
         private function templatesDir(): string
         {
             $ref = new ReflectionClass(TemplateMapper::class);
-            return realpath(dirname($ref->getFileName()) . '/../../../templates');
+            $dir = dirname($ref->getFileName()) . '/../../../templates';
+            if (!is_dir($dir)) {
+                // a project without its own templates yet
+                mkdir($dir, 0777, true);
+            }
+            return realpath($dir);
         }
 
         private function buildAppWithTwig(): \Slim\App

@@ -7,6 +7,7 @@ namespace Civi\Lughauth\Shared\Security;
 
 use InvalidArgumentException;
 use Civi\Lughauth\Shared\AppConfig;
+use Civi\Lughauth\Shared\RuntimeProfile;
 
 /**
  * SecretDigester keeps high entropy secrets (client secrets, access tokens...) as a deterministic
@@ -61,6 +62,11 @@ class SecretDigester
             }
         }
         if (!$peppers) {
+            if (!RuntimeProfile::allowsGenericSecrets($config)) {
+                throw new InsecureConfigurationException('security.digest.peppers (SECURITY_DIGEST_PEPPERS)'
+                    . ' is required in the ' . RuntimeProfile::of($config) . ' profile: the generic pepper'
+                    . ' is only allowed in dev and test (APP_PROFILE)');
+            }
             $peppers = [self::DEFAULT_PEPPER_ID => self::DEFAULT_PEPPER];
         }
         $current = (string) $config->get('security.digest.current', array_key_first($peppers));

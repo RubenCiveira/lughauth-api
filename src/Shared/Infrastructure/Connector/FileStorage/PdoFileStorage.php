@@ -11,9 +11,17 @@ use Ramsey\Uuid\Uuid;
 use Civi\Lughauth\Shared\Connector\FileStorage\FileStorageInterface;
 use Civi\Lughauth\Shared\Connector\FileStorage\BinaryContent;
 use Civi\Lughauth\Shared\Connector\FileStorage\FileStoreKey;
+use Civi\Lughauth\Shared\Connector\FileStorage\UploadTicket;
 
+/**
+ * Stores the files in the _filestorer table. The temp column keeps the state of each file: 0
+ * committed, 1 temporary with its bytes, 2 reserved by prepareTempUpload and still waiting for them
+ * (stored with empty bytes). A reserved file cannot be read nor committed. This store has no direct
+ * upload url, so its tickets ask the client to send the bytes through the api.
+ */
 class PdoFileStorage implements FileStorageInterface
 {
+    private const STATE_PENDING = 2;
     private int $tempCapacity = 1000;
     private int $minutesLifeTime = 60;
     private readonly string $driver;
@@ -44,6 +52,39 @@ class PdoFileStorage implements FileStorageInterface
     }
 
     #[Override]
+    public function prepareTempUpload(string $name, string $mime, ?int $size): UploadTicket
+    {
+        $this->clearTemp();
+        $stmt = $this->pdo->prepare('INSERT INTO _filestorer (code, temp, name, mime, upload, bytes) VALUES (:code, :temp, :name, :mime, :upload, :bytes)');
+        $uid = Uuid::uuid4()->toString();
+        $now = new \DateTime();
+        $stmt->bindValue('code', $uid, PDO::PARAM_STR);
+        $stmt->bindValue('temp', self::STATE_PENDING, PDO::PARAM_INT);
+        $stmt->bindValue('name', $name, PDO::PARAM_STR);
+        $stmt->bindValue('mime', $mime, PDO::PARAM_STR);
+        $stmt->bindValue('upload', $now->format('Y-m-d H:i:s'), PDO::PARAM_STR);
+        $stmt->bindValue('bytes', '', PDO::PARAM_LOB);
+        $stmt->execute();
+        $expires = ($now->getTimestamp() + $this->minutesLifeTime * 60) * 1000;
+        return new UploadTicket(key: new FileStoreKey($uid), expiresAt: $expires);
+    }
+
+    #[Override]
+    public function receiveTempUpload(FileStoreKey $key, $stream): bool
+    {
+        $now = new \DateTime();
+        $expires = (clone $now)->sub(new \DateInterval('PT' . $this->minutesLifeTime . 'M'));
+        $stmt = $this->pdo->prepare('UPDATE _filestorer SET temp = 1, upload = :upload, bytes = :bytes WHERE code = :code AND temp = :pending AND upload >= :expires');
+        $stmt->bindValue('upload', $now->format('Y-m-d H:i:s'), PDO::PARAM_STR);
+        $stmt->bindValue('bytes', $stream, PDO::PARAM_LOB);
+        $stmt->bindValue('code', $key->key, PDO::PARAM_STR);
+        $stmt->bindValue('pending', self::STATE_PENDING, PDO::PARAM_INT);
+        $stmt->bindValue('expires', $expires->format('Y-m-d H:i:s'), PDO::PARAM_STR);
+        $stmt->execute();
+        return 1 === $stmt->rowCount();
+    }
+
+    #[Override]
     public function retrieveTempFile(FileStoreKey $key): ?BinaryContent
     {
         return $this->retrieveFromAllFile($key->key, true);
@@ -61,12 +102,13 @@ class PdoFileStorage implements FileStorageInterface
         $this->clearTemp();
         $now = new \DateTime();
         if ($this->driver == 'pgsql') {
-            $stmt = $this->pdo->prepare('UPDATE _filestorer SET upload = :upload, temp = 0 where code = :code');
+            $stmt = $this->pdo->prepare('UPDATE _filestorer SET upload = :upload, temp = 0 where code = :code and temp <> :pending');
         } else {
-            $stmt = $this->pdo->prepare('UPDATE _filestorer SET upload = :upload, temp = 0 where code = :code');
+            $stmt = $this->pdo->prepare('UPDATE _filestorer SET upload = :upload, temp = 0 where code = :code and temp <> :pending');
         }
         $stmt->bindValue('upload', $now->format('Y-m-d H:i:s'), PDO::PARAM_STR);
         $stmt->bindValue('code', $key->key, PDO::PARAM_STR);
+        $stmt->bindValue('pending', self::STATE_PENDING, PDO::PARAM_INT);
         $stmt->execute();
         return $key;
     }
@@ -95,13 +137,13 @@ class PdoFileStorage implements FileStorageInterface
     {
         $now = new \DateTime();
         $expires = $now->sub(new \DateInterval('PT' . $this->minutesLifeTime . 'M'));
-        $stmt = $this->pdo->prepare('DELETE FROM _filestorer WHERE temp = 1 and upload < :upload');
+        $stmt = $this->pdo->prepare('DELETE FROM _filestorer WHERE temp <> 0 and upload < :upload');
         $stmt->bindValue('upload', $expires->format('Y-m-d H:i:s'), PDO::PARAM_STR);
         $stmt->execute();
         if ($this->driver === 'pgsql') {
-            $stmt = $this->pdo->prepare('SELECT code FROM _filestorer where temp = 1 order by upload desc limit 50 offset :offset');
+            $stmt = $this->pdo->prepare('SELECT code FROM _filestorer where temp <> 0 order by upload desc limit 50 offset :offset');
         } else {
-            $stmt = $this->pdo->prepare('SELECT code FROM _filestorer where temp = 1 order by upload desc limit 50 offset :offset');
+            $stmt = $this->pdo->prepare('SELECT code FROM _filestorer where temp <> 0 order by upload desc limit 50 offset :offset');
         }
         $stmt->bindValue('offset', $this->tempCapacity, PDO::PARAM_INT);
         $stmt->execute();
@@ -112,9 +154,9 @@ class PdoFileStorage implements FileStorageInterface
         if ($keys) {
             $placeholders = implode(',', array_fill(0, count($keys), '?'));
             if ($this->driver === 'pgsql') {
-                $stmt = $this->pdo->prepare('DELETE FROM _filestorer where temp = 1 and code in (' . $placeholders . ')');
+                $stmt = $this->pdo->prepare('DELETE FROM _filestorer where temp <> 0 and code in (' . $placeholders . ')');
             } else {
-                $stmt = $this->pdo->prepare('DELETE FROM _filestorer where temp = 1 and code in (' . $placeholders . ')');
+                $stmt = $this->pdo->prepare('DELETE FROM _filestorer where temp <> 0 and code in (' . $placeholders . ')');
             }
             $stmt->execute($keys);
         }

@@ -9,7 +9,7 @@ use Nimbly\Capsule\Response;
 use Psr\Http\Client\ClientInterface;
 use Psr\Http\Message\RequestFactoryInterface;
 use Psr\Http\Message\StreamFactoryInterface;
-use Civi\Lughauth\Features\Access\TrustedClient\Domain\Gateway\TrustedClientQueryRepositoryGateway;
+use Civi\Lughauth\Features\Access\OauthClient\Domain\Gateway\OauthClientQueryRepositoryGateway;
 use Civi\Lughauth\Features\OAuth\Authentication\Application\ClaimsMapper;
 use Civi\Lughauth\Features\OAuth\Authentication\Infrastructure\Driver\Rest\LogoutController;
 use Civi\Lughauth\Features\OAuth\Authentication\Domain\AuthenticationRequest;
@@ -342,6 +342,61 @@ class TokenEndpointTest extends OidcIntegrationTestCase
         $second = $this->controller->post($request, new Response(200), ['tenant' => self::TENANT]);
         $this->assertSame(400, $second->getStatusCode());
         $this->assertSame('invalid_grant', $this->decodeJson($second)['error']);
+    }
+
+    public function testAReusedCodeRevokesTheTokensIssuedWithIt(): void
+    {
+        // OIDC-08 (RFC 6749 §4.1.2): a code that comes back has leaked; what it issued is revoked.
+        $clientData = $this->clientStore->preValidatedClient(self::TENANT, self::CLIENT_ID);
+        $codeKey = $this->temporalKeys->registerTemporalAuthCode(new TemporalAuthCode(
+            data: new AuthenticationResult(valid: true, id: self::USER_ID, tenant: self::TENANT, tenantName: self::TENANT, scope: 'openid'),
+            client: $clientData,
+            nonce: 'nonce',
+            request: new AuthenticationRequest($clientData, 'openid', 'https://app.example.com/callback'),
+            sessionId: self::SESSION_ID,
+        ));
+        $request = $this->makeRequest('POST', '/oauth/openid/tenant1/token', [
+            'grant_type' => 'authorization_code',
+            'code' => $codeKey,
+            'client_id' => self::CLIENT_ID,
+            'redirect_uri' => 'https://app.example.com/callback',
+            'client_secret' => self::CLIENT_SECRET,
+        ]);
+        $first = $this->decodeJson($this->controller->post($request, new Response(200), ['tenant' => self::TENANT]));
+        $access = $this->payload($first['access_token']);
+        $refresh = $this->payload($first['refresh_token']);
+        $this->assertFalse($this->tokenRevocation->isRevoked($access['jti'], self::TENANT));
+        $this->assertSame(200, $this->refreshStatus($first['refresh_token']));
+
+        $replay = $this->controller->post($request, new Response(200), ['tenant' => self::TENANT]);
+
+        $this->assertSame(400, $replay->getStatusCode());
+        $this->assertSame('invalid_grant', $this->decodeJson($replay)['error']);
+        $this->assertArrayNotHasKey('access_token', $this->decodeJson($replay));
+        $this->assertTrue($this->tokenRevocation->isRevoked($access['jti'], self::TENANT));
+        $this->assertTrue($this->tokenRevocation->isFamilyRevoked($refresh['fid'], self::TENANT));
+    }
+
+    public function testAReusedCodeFromARequestThatFailsItsChecksRevokesNothing(): void
+    {
+        // Whoever only saw the code (without the client secret or the redirect) cannot revoke the
+        // tokens of the legitimate client.
+        $first = $this->redeemCodeWithAudience(self::CLIENT_ID);
+        $access = $this->payload($first['access_token']);
+        $codes = (new \ReflectionProperty($this->temporalKeys, 'codes'))->getValue($this->temporalKeys);
+        $codeKey = array_key_last($codes);
+
+        $foreign = $this->controller->post($this->makeRequest('POST', '/oauth/openid/tenant1/token', [
+            'grant_type' => 'authorization_code',
+            'code' => $codeKey,
+            'client_id' => self::CLIENT_ID,
+            'redirect_uri' => 'https://attacker.example.com/callback',
+            'client_secret' => self::CLIENT_SECRET,
+        ]), new Response(200), ['tenant' => self::TENANT]);
+
+        $this->assertSame(400, $foreign->getStatusCode());
+        $this->assertFalse($this->tokenRevocation->isRevoked($access['jti'], self::TENANT));
+        $this->assertSame(200, $this->refreshStatus($first['refresh_token']));
     }
 
     public function testWrongClientRedirectOrTenantDoesNotConsumeTheCode(): void
@@ -1204,7 +1259,7 @@ class TokenEndpointTest extends OidcIntegrationTestCase
 
     private function logout(string $sessionId): \Psr\Http\Message\ResponseInterface
     {
-        $this->container->set(TrustedClientQueryRepositoryGateway::class, $this->createStub(TrustedClientQueryRepositoryGateway::class));
+        $this->container->set(OauthClientQueryRepositoryGateway::class, $this->createStub(OauthClientQueryRepositoryGateway::class));
         $this->container->set(ClientInterface::class, $this->createStub(ClientInterface::class));
         $this->container->set(RequestFactoryInterface::class, $this->createStub(RequestFactoryInterface::class));
         $this->container->set(StreamFactoryInterface::class, $this->createStub(StreamFactoryInterface::class));

@@ -12,13 +12,13 @@ use Civi\Lughauth\Shared\Value\Random;
 use Civi\Lughauth\Shared\Security\PasswordHasher;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
-use Civi\Lughauth\Features\Access\TenantLoginProvider\Domain\Gateway\TenantLoginProviderFilter;
-use Civi\Lughauth\Features\Access\TenantLoginProvider\Domain\Gateway\TenantLoginProviderQueryRepositoryGateway;
-use Civi\Lughauth\Features\Access\TenantLoginProvider\Domain\TenantLoginProvider;
-use Civi\Lughauth\Features\Access\User\Domain\Gateway\UserCommandRepositoryGateway;
-use Civi\Lughauth\Features\Access\User\Domain\User;
-use Civi\Lughauth\Features\Access\User\Domain\UserAttributes;
-use Civi\Lughauth\Features\Access\User\Domain\ValueObject\UserPasswordVO;
+use Civi\Lughauth\Features\Identity\TenantLoginProvider\Domain\Gateway\TenantLoginProviderFilter;
+use Civi\Lughauth\Features\Identity\TenantLoginProvider\Domain\Gateway\TenantLoginProviderQueryRepositoryGateway;
+use Civi\Lughauth\Features\Identity\TenantLoginProvider\Domain\TenantLoginProvider;
+use Civi\Lughauth\Features\Identity\User\Domain\Gateway\UserCommandRepositoryGateway;
+use Civi\Lughauth\Features\Identity\User\Domain\User;
+use Civi\Lughauth\Features\Identity\User\Domain\UserAttributes;
+use Civi\Lughauth\Features\Identity\User\Domain\ValueObject\UserPasswordVO;
 use Civi\Lughauth\Features\OAuth\Common\Infrastructure\Driven\UserLoaderAdapter;
 use Civi\Lughauth\Features\OAuth\Authentication\Domain\AuthenticationRequest;
 use Civi\Lughauth\Features\OAuth\Authentication\Domain\AuthenticationResult;
@@ -26,14 +26,14 @@ use Civi\Lughauth\Features\OAuth\DelegateLogin\Domain\DelegatedLoginProvider;
 use Civi\Lughauth\Features\OAuth\DelegateLogin\Domain\DelegatedUserData;
 use Civi\Lughauth\Features\OAuth\DelegateLogin\Domain\Gateway\DelegateLoginGateway;
 use Civi\Lughauth\Features\OAuth\DelegateLogin\Domain\Gateway\FederatedIdentityGateway;
-use Civi\Lughauth\Features\Access\Tenant\Domain\Tenant;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\Tenant;
 use Civi\Lughauth\Features\OAuth\DelegateLogin\Infrastructure\Provider\AppleOAuthProvider;
 use Civi\Lughauth\Features\OAuth\DelegateLogin\Infrastructure\Provider\GitHubOAuthProvider;
 use Civi\Lughauth\Features\OAuth\DelegateLogin\Infrastructure\Provider\MicrosoftOAuthProvider;
 use Civi\Lughauth\Features\OAuth\DelegateLogin\Infrastructure\Provider\GoogleOAuthProvider;
 use Civi\Lughauth\Features\OAuth\DelegateLogin\Infrastructure\Provider\Saml2Provider;
-use Civi\Lughauth\Features\Access\TenantLoginProvider\Domain\TenantLoginProviderSourceOptions;
-use Civi\Lughauth\Features\Access\TenantLoginProvider\Domain\TenantLoginProviderAccountLinkPolicyOptions;
+use Civi\Lughauth\Features\Identity\TenantLoginProvider\Domain\TenantLoginProviderProviderTypeOptions;
+use Civi\Lughauth\Features\Identity\TenantLoginProvider\Domain\TenantLoginProviderAccountLinkPolicyOptions;
 
 /**
  * Infrastructure adapter that implements DelegateLoginGateway by wiring together
@@ -113,7 +113,7 @@ class DelegateLoginAdapter implements DelegateLoginGateway
             $attr = new UserAttributes();
             $attr->uid(Random::comb());
             $attr->name($user->email);
-            $attr->provider($existent->getSource()->value);
+            $attr->federatedProvider($existent->getProviderType()->value);
             $attr->tenant($theTenant);
             $attr->password(UserPasswordVO::fromPlainText($this->hasher, Random::password()));
             $account = $this->users->create(User::create($attr));
@@ -151,16 +151,16 @@ class DelegateLoginAdapter implements DelegateLoginGateway
         }
         // Accounts provisioned before links were recorded only carry the provider type: they are
         // attributed to this provider when no other enabled provider of that type could have made them.
-        return $account->getProvider() === $provider->getSource()->value
+        return $account->getFederatedProvider() === $provider->getProviderType()->value
             && !$this->identities->hasLinks($accountUid)
-            && $this->enabledProvidersOf($provider->getSource(), $tenant) === 1;
+            && $this->enabledProvidersOf($provider->getProviderType(), $tenant) === 1;
     }
 
-    private function enabledProvidersOf(TenantLoginProviderSourceOptions $source, Tenant $tenant): int
+    private function enabledProvidersOf(TenantLoginProviderProviderTypeOptions $source, Tenant $tenant): int
     {
         $count = 0;
         foreach ($this->loginProviders->list(new TenantLoginProviderFilter(tenant: $tenant)) as $provider) {
-            if ($provider !== null && !$provider->isDisabled() && $provider->getSource() === $source) {
+            if ($provider !== null && $provider->isEnabled() && $provider->getProviderType() === $source) {
                 $count++;
             }
         }
@@ -226,28 +226,28 @@ class DelegateLoginAdapter implements DelegateLoginGateway
 
     private function loadProvider(TenantLoginProvider $provider): DelegatedLoginProvider|null
     {
-        if ($provider->isDisabled()) {
+        if (!$provider->isEnabled()) {
             return null;
         }
 
         $saml = $this->readSamlConfig($provider);
 
-        return match ($provider->getSource()) {
-            TenantLoginProviderSourceOptions::GOOGLE => new GoogleOAuthProvider(
+        return match ($provider->getProviderType()) {
+            TenantLoginProviderProviderTypeOptions::GOOGLE => new GoogleOAuthProvider(
                 $this->conf,
                 $this->context,
                 $provider->uid() ?? '',
                 $provider->getPublicKey() ?? '',
                 $provider->getPrivateKey() ?? ''
             ),
-            TenantLoginProviderSourceOptions::GITHUB => new GitHubOAuthProvider(
+            TenantLoginProviderProviderTypeOptions::GITHUB => new GitHubOAuthProvider(
                 $this->conf,
                 $this->context,
                 $provider->uid() ?? '',
                 $provider->getPublicKey() ?? '',
                 $provider->getPrivateKey() ?? ''
             ),
-            TenantLoginProviderSourceOptions::MICROSOFT => new MicrosoftOAuthProvider(
+            TenantLoginProviderProviderTypeOptions::MICROSOFT => new MicrosoftOAuthProvider(
                 $this->conf,
                 $this->context,
                 $provider->uid() ?? '',
@@ -255,7 +255,7 @@ class DelegateLoginAdapter implements DelegateLoginGateway
                 $provider->getPrivateKey() ?? '',
                 (string) ($provider->getMetadata() ?? 'common')
             ),
-            TenantLoginProviderSourceOptions::APPLE => new AppleOAuthProvider(
+            TenantLoginProviderProviderTypeOptions::APPLE => new AppleOAuthProvider(
                 $this->conf,
                 $this->context,
                 $provider->uid() ?? '',
@@ -264,7 +264,7 @@ class DelegateLoginAdapter implements DelegateLoginGateway
                 (string) ($this->conf->get('apple.key.id', '')),
                 (string) ($provider->getPrivateKey() ?? '')
             ),
-            TenantLoginProviderSourceOptions::SAML => $this->samlProvider($provider, $saml),
+            TenantLoginProviderProviderTypeOptions::SAML => $this->samlProvider($provider, $saml),
             default => null,
         };
     }

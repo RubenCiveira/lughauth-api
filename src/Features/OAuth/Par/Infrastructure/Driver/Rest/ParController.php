@@ -7,6 +7,7 @@ namespace Civi\Lughauth\Features\OAuth\Par\Infrastructure\Driver\Rest;
 
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
+use Civi\Lughauth\Features\OAuth\Authentication\Domain\ValueObject\ResourceIndicators;
 use OpenApi\Attributes as OA;
 use Civi\Lughauth\Shared\Context;
 use Civi\Lughauth\Features\OAuth\Client\Application\ClientAuthenticator;
@@ -99,7 +100,8 @@ class ParController
     private function handlePost(ServerRequestInterface $request, ResponseInterface $response, array $args): ResponseInterface
     {
         $tenant = $args['tenant'];
-        $params = (array) ($request->getParsedBody() ?? []);
+        // A repeated resource indicator (RFC 8707) is kept whole; the parsed body has only the last.
+        $params = ResourceIndicators::withRepeated((array) ($request->getParsedBody() ?? []), (string) $request->getBody());
 
         $issuer = $this->context->getIssuer($tenant);
         $client = $this->clients->authenticate(

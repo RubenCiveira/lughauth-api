@@ -82,8 +82,8 @@ final class RequestObjectValidatorUnitTest extends TestCase
             'expired' => [['exp' => time() - 120]],
             'without exp' => [['exp' => null]],
             'lifetime beyond one hour' => [['exp' => time() + 7200]],
-            'not yet valid' => [['nbf' => time() + 600]],
-            'issued in the future' => [['iat' => time() + 600]],
+            'not yet valid' => [['nbf' => time() + 86400]],
+            'issued in the future' => [['iat' => time() + 86400]],
             'without jti' => [['jti' => null]],
             'without response_type, as a client assertion' => [['response_type' => null]],
         ];

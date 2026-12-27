@@ -8,7 +8,7 @@ namespace Civi\Lughauth\Features\Access\Role\Application\Service\Visibility;
 use Psr\EventDispatcher\EventDispatcherInterface;
 use Iterator;
 use Throwable;
-use Civi\Lughauth\Features\Access\RelyingParty\Application\Service\Visibility\RelyingPartyVisibilityService;
+use Civi\Lughauth\Features\Access\ResourceServer\Application\Service\Visibility\ResourceServerVisibilityService;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
 use Civi\Lughauth\Features\Access\Role\Domain\RoleRef;
 use Civi\Lughauth\Features\Access\Role\Domain\RoleAttributes;
@@ -30,7 +30,7 @@ class RoleVisibilityService
         private readonly EventDispatcherInterface $dispatcher,
         private readonly RoleQueryRepositoryGateway $readGateway,
         private readonly RoleCommandRepositoryGateway $writeGateway,
-        private readonly RelyingPartyVisibilityService $relyingPartyVisibilityService
+        private readonly ResourceServerVisibilityService $resourceServerVisibilityService
     ) {
     }
 
@@ -241,9 +241,9 @@ class RoleVisibilityService
         $this->logDebug("Check visibility of parent references for Role");
         $span = $this->startSpan("Check visibility of parent references for  Role");
         try {
-            $relyingParty = $attributes->getRelyingParty();
-            if (null !== $relyingParty && !$this->relyingPartyVisibilityService->checkVisibility($relyingParty)) {
-                throw new NotFoundException("Unknown RelyingParty " . ($relyingParty->uid() ?? 'no-id'));
+            $resourceServer = $attributes->getResourceServer();
+            if (null !== $resourceServer && !$this->resourceServerVisibilityService->checkVisibility($resourceServer)) {
+                throw new NotFoundException("Unknown ResourceServer " . ($resourceServer->uid() ?? 'no-id'));
             }
             return $attributes;
         } catch (Throwable $ex) {

@@ -24,13 +24,10 @@ final class NewPassFormStepUnitTest extends FormsTestCase
 {
     public function testAuthenticateForcesPasswordUpdateAndProceeds(): void
     {
-        $input = $this->buildInput(['old_pass' => 'enc-old', 'new_pass' => 'enc-new'], new ChallengesState(username: 'user-1'));
+        $input = $this->buildInput(['old_pass' => 'old', 'new_pass' => 'new'], new ChallengesState(username: 'user-1'));
         $authResponse = $this->createMock(PublicLoginAuthResponse::class);
 
         $securer = $this->createMock(HtmlSecurer::class);
-        $securer->expects($this->exactly(2))
-            ->method('decrypt')
-            ->willReturnOnConsecutiveCalls('old', 'new');
 
         $changePassword = $this->createMock(ChangePasswordUsecase::class);
         $changePassword->expects($this->once())

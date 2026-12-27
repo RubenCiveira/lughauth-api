@@ -16,6 +16,10 @@ use Slim\Middleware\ErrorMiddleware;
 use Slim\Exception\HttpMethodNotAllowedException;
 use Civi\Lughauth\Shared\Exception\ConstraintException;
 use Civi\Lughauth\Shared\Exception\InsufficientUserAuthenticationException;
+use Civi\Lughauth\Shared\Exception\NotEmptyChildsException;
+use Civi\Lughauth\Shared\Exception\NotFoundException;
+use Civi\Lughauth\Shared\Exception\NotUniqueException;
+use Civi\Lughauth\Shared\Exception\OptimistLockException;
 use Civi\Lughauth\Shared\Exception\UnauthorizedException;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
 
@@ -112,5 +116,48 @@ class ErrorsPlugin extends MicroPlugin
             $response->getBody()->write($json !== false ? $json : '{}');
             return $response->withStatus(404);
         });
+        // A record the user cannot see is answered like one that does not exist (ADR-0004).
+        $errorHandler->setErrorHandler(NotFoundException::class, function (ServerRequestInterface $request, NotFoundException $exception) use ($logger): ResponseInterface {
+            $logger->info('404 NotFoundException', [
+                'message' => $exception->getMessage(),
+                'path' => $request->getUri()->getPath(),
+            ]);
+            return $this->messageResponse(404, 'Not found');
+        });
+        $errorHandler->setErrorHandler(OptimistLockException::class, function (ServerRequestInterface $request, OptimistLockException $exception) use ($logger): ResponseInterface {
+            $logger->info('412 OptimistLockException', [
+                'ref' => $exception->ref,
+                'lock' => $exception->lock,
+                'path' => $request->getUri()->getPath(),
+            ]);
+            return $this->messageResponse(412, 'The record was modified since it was read');
+        });
+        // Both wrap the database error: its text stays in the log, never in the response.
+        $errorHandler->setErrorHandler(NotUniqueException::class, function (ServerRequestInterface $request, NotUniqueException $exception) use ($logger): ResponseInterface {
+            $logger->info('422 NotUniqueException', [
+                'message' => $exception->getMessage(),
+                'path' => $request->getUri()->getPath(),
+            ]);
+            return $this->messageResponse(422, 'Duplicated value', 'not-unique');
+        });
+        $errorHandler->setErrorHandler(NotEmptyChildsException::class, function (ServerRequestInterface $request, NotEmptyChildsException $exception) use ($logger): ResponseInterface {
+            $logger->info('422 NotEmptyChildsException', [
+                'message' => $exception->getMessage(),
+                'path' => $request->getUri()->getPath(),
+            ]);
+            return $this->messageResponse(422, 'The record has dependent records', 'not-empty-childs');
+        });
+    }
+
+    /**
+     * JSON response with a fixed message and, optionally, a stable error code.
+     */
+    private function messageResponse(int $status, string $message, ?string $code = null): ResponseInterface
+    {
+        $data = null === $code ? ['message' => $message] : ['code' => $code, 'message' => $message];
+        $json = json_encode($data);
+        $response = new Response();
+        $response->getBody()->write($json !== false ? $json : '{}');
+        return $response->withStatus($status)->withHeader('Content-Type', 'application/json');
     }
 }

@@ -283,10 +283,10 @@ final class ContextUnitTest extends TestCase
         $instanceData = $context->getInstanceData();
 
         /* Assert: default values are used. */
-        $this->assertSame('phylax', $instanceData['service.name']);
-        $this->assertSame('backoffice', $instanceData['service.namespace']);
-        $this->assertSame('1.0.0', $instanceData['service.version']);
-        $this->assertStringContainsString('-', $instanceData['service.instance.id']);
-        $this->assertSame('prod', $instanceData['deployment.environment']);
+        $this->assertSame('app', $instanceData['service.name']);
+        $this->assertSame('', $instanceData['service.namespace']);
+        $this->assertSame('1', $instanceData['service.version']);
+        $this->assertSame(php_uname('n') . '-' . getmypid(), $instanceData['service.instance.id']);
+        $this->assertSame('test', $instanceData['deployment.environment']);
     }
 }

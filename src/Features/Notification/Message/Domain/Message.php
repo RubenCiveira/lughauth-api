@@ -30,7 +30,7 @@ use Civi\Lughauth\Features\Notification\Message\Domain\Formula\LockAtCalculator;
 use Civi\Lughauth\Features\Notification\Message\Domain\Event\MessageCreateEvent;
 use Civi\Lughauth\Features\Notification\Message\Domain\Event\MessageUpdateEvent;
 use Civi\Lughauth\Features\Notification\Message\Domain\Event\MessageDeleteEvent;
-use Civi\Lughauth\Features\Access\Tenant\Domain\TenantRef;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
 
 class Message extends MessageRef
 {

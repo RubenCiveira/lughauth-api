@@ -5,9 +5,19 @@ declare(strict_types=1);
 
 use PHPUnit\Framework\TestCase;
 use Civi\Lughauth\Bootstrap\MicroConfig;
+use Civi\Lughauth\Shared\AppConfig;
 
 final class MicroConfigUnitTest extends TestCase
 {
+    private const FLAGS = ['RATE', 'METRICS', 'MANAGEMENT', 'TELEMETRY', 'AUDIT'];
+
+    protected function tearDown(): void
+    {
+        foreach (self::FLAGS as $flag) {
+            unset($_ENV['APP_FEATURES_' . $flag]);
+        }
+    }
+
     public function testDefaultsEnableAllFeatures(): void
     {
         $config = new MicroConfig();
@@ -17,5 +27,31 @@ final class MicroConfigUnitTest extends TestCase
         $this->assertTrue($config->withTelemetry);
         $this->assertTrue($config->withManagement);
         $this->assertTrue($config->withAudit);
+    }
+
+    public function testFeaturesAreOnWhenTheConfigDoesNotSayOtherwise(): void
+    {
+        $config = new MicroConfig(new AppConfig(__DIR__ . '/nonexistent'));
+
+        $this->assertTrue($config->withRate);
+        $this->assertTrue($config->withMetrics);
+        $this->assertTrue($config->withTelemetry);
+        $this->assertTrue($config->withManagement);
+        $this->assertTrue($config->withAudit);
+    }
+
+    public function testEachFeatureIsTurnedOffFromTheEnvironment(): void
+    {
+        $_ENV['APP_FEATURES_METRICS'] = 'false';
+        $_ENV['APP_FEATURES_TELEMETRY'] = '0';
+        $_ENV['APP_FEATURES_AUDIT'] = 'false';
+
+        $config = new MicroConfig(new AppConfig(__DIR__ . '/nonexistent'));
+
+        $this->assertFalse($config->withMetrics);
+        $this->assertFalse($config->withTelemetry);
+        $this->assertFalse($config->withAudit);
+        $this->assertTrue($config->withRate);
+        $this->assertTrue($config->withManagement);
     }
 }

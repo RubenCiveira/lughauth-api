@@ -58,8 +58,8 @@ class UserGroupMembershipPlugin extends MicroPlugin
             $handler->registerResourceAction("user-group-membership", "delete", "WRITE");
 
             $handler->registerResourceAttribute("user-group-membership", "user", "MANAGE");
-            $handler->registerResourceAttribute("user-group-membership", "relyingParty", "MANAGE");
-            $handler->registerResourceAttribute("user-group-membership", "trustedClient", "MANAGE");
+            $handler->registerResourceAttribute("user-group-membership", "resourceServer", "MANAGE");
+            $handler->registerResourceAttribute("user-group-membership", "oauthClient", "MANAGE");
             $handler->registerResourceAttribute("user-group-membership", "groups", "MANAGE");
             $handler->registerResourceAttribute("user-group-membership", "version", "MANAGE");
         }, StartupProcessor::before(SecurityPlugin::STARTUP_ORDER));

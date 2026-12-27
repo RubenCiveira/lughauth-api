@@ -18,7 +18,7 @@ use Civi\Lughauth\Shared\Infrastructure\LongTask\TaskKey;
 use Civi\Lughauth\Features\Notification\Message\Application\Usecase\Delete\MessageDeleteUsecase;
 use Civi\Lughauth\Features\Notification\Message\Domain\Gateway\MessageFilter;
 use Civi\Lughauth\Features\Notification\Message\Infrastructure\Driver\Batch\MessageTaskDelete;
-use Civi\Lughauth\Features\Access\Tenant\Domain\TenantRef;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
 
 class MessageDeleteController
 {

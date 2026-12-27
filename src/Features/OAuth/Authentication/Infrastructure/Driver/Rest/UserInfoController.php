@@ -7,10 +7,15 @@ namespace Civi\Lughauth\Features\OAuth\Authentication\Infrastructure\Driver\Rest
 
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
+use Civi\Lughauth\Shared\Context;
 use Civi\Lughauth\Shared\Exception\UnauthorizedException;
+use Civi\Lughauth\Features\OAuth\Client\Application\ClientResponses;
+use Civi\Lughauth\Features\OAuth\Client\Domain\Gateway\ClientStoreGateway;
+use Civi\Lughauth\Features\OAuth\TokenSecurity\Application\DpopProofVerifier;
 use Civi\Lughauth\Features\OAuth\Profile\Domain\OidcProfile;
 use Civi\Lughauth\Features\OAuth\Profile\Domain\Gateway\ProfileGateway;
 use Civi\Lughauth\Features\OAuth\TokenSecurity\Application\AccessTokenPolicy;
+use Civi\Lughauth\Features\OAuth\Authentication\Application\SubjectResolver;
 use OpenApi\Attributes as OA;
 
 /**
@@ -30,8 +35,17 @@ use OpenApi\Attributes as OA;
  * - The "phone" scope adds phone_number and phone_number_verified.
  * - The "address" scope adds the address stored in the profile.
  *
- * Failures follow RFC 6750 §3: 401 with `WWW-Authenticate: Bearer error="invalid_token"` for a
- * missing or invalid token, and 403 `insufficient_scope` without `openid`.
+ * DPoP (RFC 9449 §7): a token bound to a DPoP key is only accepted with the `DPoP` scheme and a
+ * `DPoP` header with a proof of that key for this method and URL carrying the token's `ath`; an
+ * invalid proof is 401 `DPoP error="invalid_dpop_proof"`. An unbound token is also accepted with
+ * the DPoP scheme, and a bound one is never accepted as Bearer.
+ *
+ * The client of the token must still be enabled. The response is JSON or, as the client
+ * registered it, a signed and/or encrypted JWT (`application/jwt`, ClientResponses).
+ *
+ * Failures follow RFC 6750 §3: 401 with `WWW-Authenticate: Bearer error="invalid_token"` (or the
+ * DPoP scheme the request used) for a missing or invalid token, and 403 `insufficient_scope`
+ * without `openid`.
  *
  * Relationships: depends on AccessTokenPolicy to verify the token and on ProfileGateway to look
  * up the extended OIDC profile claims stored for the user.
@@ -41,13 +55,18 @@ class UserInfoController
     public function __construct(
         private readonly AccessTokenPolicy $policy,
         private readonly ProfileGateway $profileGateway,
+        private readonly SubjectResolver $subjects,
+        private readonly Context $context,
+        private readonly DpopProofVerifier $proofs,
+        private readonly ClientStoreGateway $clients,
+        private readonly ClientResponses $responses,
     ) {
     }
 
     #[OA\Get(
         path: '/oauth/openid/{tenant}/userinfo',
         summary: 'OIDC UserInfo Endpoint',
-        description: 'Returns claims about the authenticated user. Requires Bearer access token with openid scope.',
+        description: 'Returns claims about the authenticated user. Requires a Bearer access token, or a DPoP one with its DPoP proof header, with openid scope. Signed or encrypted (application/jwt) when the client registered it.',
         tags: ['OIDC'],
         security: [['bearerAuth' => []]],
         parameters: [
@@ -108,18 +127,40 @@ class UserInfoController
 
     private function userInfo(ServerRequestInterface $request, ResponseInterface $response, string $tenant): ResponseInterface
     {
+        [$token, $dpop] = $this->accessToken($request);
+        $scheme = $dpop ? 'DPoP' : 'Bearer';
         try {
-            $token = $this->bearerToken($request) ?? throw new UnauthorizedException(message: 'missing access token');
-            $tokenClaims = $this->policy->verify($tenant, $token);
+            if ($token === null) {
+                throw new UnauthorizedException(message: 'missing access token');
+            }
+            if ($dpop) {
+                $url = $this->context->getIssuer($tenant) . '/userinfo';
+                $jkt = $this->proofs->verify($tenant, $request->getHeaderLine('DPoP'), $request->getMethod(), $url, $token);
+                if ($jkt === null) {
+                    return $this->error($response, 401, 'DPoP error="invalid_dpop_proof"', 'invalid_dpop_proof', 'the DPoP proof is not valid');
+                }
+                $tokenClaims = $this->policy->verifyWithProof($tenant, $token, $jkt);
+            } else {
+                $tokenClaims = $this->policy->verify($tenant, $token);
+            }
         } catch (UnauthorizedException $e) {
-            return $this->error($response, 401, 'Bearer error="invalid_token"', 'invalid_token', $e->getMessage());
+            return $this->error($response, 401, $scheme . ' error="invalid_token"', 'invalid_token', $e->getMessage());
+        }
+        $client = $this->clients->findEnabledClient($tenant, (string) ($tokenClaims['azp'] ?? ''));
+        if ($client === null) {
+            return $this->error($response, 401, $scheme . ' error="invalid_token"', 'invalid_token', 'the client of the token is not enabled');
         }
         $scopes = $this->parseScopes(is_string($tokenClaims['scope'] ?? null) ? $tokenClaims['scope'] : '');
         if (!in_array('openid', $scopes, true)) {
-            return $this->error($response, 403, 'Bearer error="insufficient_scope", scope="openid"', 'insufficient_scope', 'the access token lacks the openid scope');
+            return $this->error($response, 403, $scheme . ' error="insufficient_scope", scope="openid"', 'insufficient_scope', 'the access token lacks the openid scope');
         }
 
+        // The RP gets the sub of its token (pairwise when it is); the profile is the local user's.
         $sub = (string) ($tokenClaims['sub'] ?? '');
+        $local = $this->subjects->localSubject($tokenClaims);
+        if ($local === null) {
+            return $this->error($response, 401, $scheme . ' error="invalid_token"', 'invalid_token', 'the subject of the token is not valid');
+        }
         $claims = ['sub' => $sub];
 
         if (in_array('email', $scopes, true) && is_string($tokenClaims['email'] ?? null)) {
@@ -132,7 +173,7 @@ class UserInfoController
             'address' => ['address'],
         ];
         $granted = array_intersect_key($sections, array_flip($scopes));
-        $profile = $granted !== [] ? $this->profileGateway->findByUser($sub) : null;
+        $profile = $granted !== [] ? $this->profileGateway->findByUser($local) : null;
         if ($profile !== null) {
             $oidcClaims = $this->toOidcClaims($profile);
             foreach (array_merge(...array_values($granted)) as $key) {
@@ -142,22 +183,26 @@ class UserInfoController
             }
         }
 
-        $encoded = json_encode($claims);
-        $response->getBody()->write($encoded !== false ? $encoded : '{}');
-        return $response->withHeader('Content-Type', 'application/json');
+        $body = $this->responses->userInfo($client, $tenant, $this->context->getIssuer($tenant), $claims);
+        $response->getBody()->write($body['body']);
+        return $response->withHeader('Content-Type', $body['contentType']);
     }
 
     /**
-     * The `Authorization: Bearer` header, or on POST the `access_token` form parameter.
+     * The access token and whether it came with the DPoP scheme: the `Authorization: Bearer` or
+     * `Authorization: DPoP` header (schemes are case-insensitive), or on POST the `access_token`
+     * form parameter, which is Bearer.
+     *
+     * @return array{0: string|null, 1: bool}
      */
-    private function bearerToken(ServerRequestInterface $request): ?string
+    private function accessToken(ServerRequestInterface $request): array
     {
-        if (preg_match('/^Bearer\s+(\S+)$/i', $request->getHeaderLine('Authorization'), $matches)) {
-            return $matches[1];
+        if (preg_match('/^(Bearer|DPoP)\s+(\S+)$/i', $request->getHeaderLine('Authorization'), $matches)) {
+            return [$matches[2], strcasecmp($matches[1], 'DPoP') === 0];
         }
         $body = $request->getMethod() === 'POST' ? (array) ($request->getParsedBody() ?? []) : [];
         $token = $body['access_token'] ?? null;
-        return is_string($token) && $token !== '' ? $token : null;
+        return [is_string($token) && $token !== '' ? $token : null, false];
     }
 
     private function error(ResponseInterface $response, int $status, string $challenge, string $error, string $description): ResponseInterface

@@ -77,21 +77,9 @@ trait TracerAwareTrait
             $scope = $span->activate();
             return new SpanHolder($span, $scope);
         } else {
-            $this->writeTraceFallback($operationName, $attributes);
-            return new SpanHolder(null, null); // No podemos devolver un Span real si no hay tracer
+            // Without a tracer (telemetry off) there is nothing to record: writing each span to
+            // the error log would cost the I/O the flag is meant to save.
+            return new SpanHolder(null, null);
         }
-    }
-
-    /**
-     * Fallback method to log trace operations when no tracer is configured.
-     * It writes a formatted message to the PHP error log.
-     *
-     * @param string $operationName The name of the operation.
-     * @param array<string, mixed> $attributes Optional attributes to include in the log.
-     */
-    private function writeTraceFallback(string $operationName, array $attributes = []): void
-    {
-        $attributesStr = json_encode($attributes);
-        error_log('[TRACE] ' . $operationName . (false !== $attributesStr ? ' ' . $attributesStr : ''));
     }
 }

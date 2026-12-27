@@ -41,7 +41,7 @@ class SmtpOutboundConfigTaskDelete implements TaskDescriptorInterface
     #[Override]
     public function describe(mixed $item): string
     {
-        return $item->getUid();
+        return (string) $item->getUid();
     }
 
     #[Override]

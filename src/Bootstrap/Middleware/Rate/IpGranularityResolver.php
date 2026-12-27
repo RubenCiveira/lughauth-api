@@ -7,25 +7,35 @@ namespace Civi\Lughauth\Bootstrap\Middleware\Rate;
 
 use Override;
 use Psr\Http\Message\ServerRequestInterface;
+use Civi\Lughauth\Shared\AppConfig;
+use Civi\Lughauth\Shared\Security\Connection;
 
 /**
  * A connection resolver that identifies clients by their IP address.
  *
- * This resolver extracts the `REMOTE_ADDR` server parameter from the request
- * to determine the source of the connection. It is commonly used to apply
- * rate limiting per IP.
+ * The address is the one {@see Connection::clientIp()} resolves: the connection's, or the client
+ * behind a trusted proxy. With `REMOTE_ADDR` alone, every client behind a proxy would share the
+ * proxy's bucket. It is commonly used to apply rate limiting per IP.
  */
 class IpGranularityResolver implements ConnectionResolverInterface
 {
+    public function __construct(private readonly AppConfig $config)
+    {
+    }
+
     /**
      * Resolves the connection identity for the given HTTP request.
      *
      * @param ServerRequestInterface $request The incoming HTTP request.
-     * @return string The client's IP address if available, or '*' as a fallback when `REMOTE_ADDR` is not set.
+     * @return string The client's IP address, or '*' as a fallback when `REMOTE_ADDR` is not set.
      */
     #[Override]
     public function resolve(ServerRequestInterface $request): string
     {
-        return $request->getServerParams()['REMOTE_ADDR'] ?? "*";
+        $server = $request->getServerParams();
+        if (!isset($server['REMOTE_ADDR'])) {
+            return '*';
+        }
+        return Connection::clientIp($server, $this->config);
     }
 }

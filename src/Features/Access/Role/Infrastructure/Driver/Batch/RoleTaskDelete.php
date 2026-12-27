@@ -41,7 +41,7 @@ class RoleTaskDelete implements TaskDescriptorInterface
     #[Override]
     public function describe(mixed $item): string
     {
-        return $item->getName();
+        return (string) $item->getName();
     }
 
     #[Override]

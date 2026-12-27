@@ -160,6 +160,7 @@ class DeviceEndpointTest extends OidcIntegrationTestCase
                 'grant_type' => 'urn:ietf:params:oauth:grant-type:device_code',
                 'device_code' => $deviceCode,
                 'client_id' => self::CLIENT_ID,
+                'client_secret' => self::CLIENT_SECRET,
             ]),
             new Response(200),
             ['tenant' => self::TENANT]
@@ -188,6 +189,7 @@ class DeviceEndpointTest extends OidcIntegrationTestCase
                 'grant_type' => 'urn:ietf:params:oauth:grant-type:device_code',
                 'device_code' => $deviceCode,
                 'client_id' => self::CLIENT_ID,
+                'client_secret' => self::CLIENT_SECRET,
             ]),
             new Response(200),
             ['tenant' => self::TENANT]
@@ -226,6 +228,7 @@ class DeviceEndpointTest extends OidcIntegrationTestCase
                 'grant_type' => 'urn:ietf:params:oauth:grant-type:device_code',
                 'device_code' => $deviceCode,
                 'client_id' => self::CLIENT_ID,
+                'client_secret' => self::CLIENT_SECRET,
                 'audience' => 'foreign-resource',
             ]),
             new Response(200),

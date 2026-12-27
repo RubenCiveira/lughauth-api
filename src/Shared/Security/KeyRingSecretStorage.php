@@ -7,6 +7,7 @@ namespace Civi\Lughauth\Shared\Security;
 
 use InvalidArgumentException;
 use Civi\Lughauth\Shared\AppConfig;
+use Civi\Lughauth\Shared\RuntimeProfile;
 
 /**
  * ReversibleSecretStorage backed by a local key ring and AES-256-GCM.
@@ -68,6 +69,11 @@ class KeyRingSecretStorage implements ReversibleSecretStorage
             }
         }
         if (!$secrets) {
+            if (!RuntimeProfile::allowsGenericSecrets($config)) {
+                throw new InsecureConfigurationException('security.secrets.keys (SECURITY_SECRETS_KEYS)'
+                    . ' is required in the ' . RuntimeProfile::of($config) . ' profile: the generic key'
+                    . ' is only allowed in dev and test (APP_PROFILE)');
+            }
             $secrets = [self::DEFAULT_KEY_ID => self::DEFAULT_SECRET];
         }
         $current = (string) $config->get('security.secrets.current', array_key_first($secrets));

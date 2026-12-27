@@ -12,6 +12,7 @@ login:
   magic-link-text: "¿Prefiere acceder sin contraseña? Pulse {0}"
   magic-link-label: aquí
   enter: Identificarse
+  passkey-label: Acceder con una clave de acceso
 
 recover:
   title: Recuperar contraseña
@@ -138,6 +139,8 @@ error:
   unable_to_change: Ha habido un error al intentar cambiar la contraseña.
   wrong_auth_code: El código de verificación no es válido, vuelva a intentarlo.
   missing_scopes_consent: Debe aprobar los permisos obligatorios.
+  passkey_failed: No se ha podido verificar la clave de acceso.
+  magic_link_invalid: Este enlace de acceso no es válido, ha caducado o ya se ha usado. Pida uno nuevo.
 
 magic-link:
   ask:
@@ -152,14 +155,10 @@ magic-link:
     help: "Si su correo está registrado, recibirá un enlace de acceso en breve. El enlace caduca en 15 minutos."
     back-text: "Pulse {0} para volver a la pantalla de login"
     back-label: aquí
-
-webauthn:
-  title: Acceder con llave de acceso
-  help: Utilice la llave de acceso (passkey) o la llave de seguridad registrada en este dispositivo para identificarse.
-  authenticate: Usar llave de acceso
-  error-format: "Error: {0}"
-  back-text: Pulse {0} si quiere cancelar y volver a la pantalla de login
-  back-label: aquí
+  verify:
+    title: "Acceder con el enlace del correo"
+    help: "Confirme para acceder con el enlace que ha recibido. Solo se puede usar una vez."
+    confirm: "Acceder"
 
 delegated:
   title: Iniciando sesión

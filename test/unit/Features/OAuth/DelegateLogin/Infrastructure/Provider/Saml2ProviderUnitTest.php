@@ -6,13 +6,16 @@ declare(strict_types=1);
 use PHPUnit\Framework\TestCase;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use OneLogin\Saml2\Utils;
+use RobRichards\XMLSecLibs\XMLSecurityDSig;
+use RobRichards\XMLSecLibs\XMLSecurityKey;
 use Civi\Lughauth\Shared\AppConfig;
 use Civi\Lughauth\Shared\Context;
 use Civi\Lughauth\Features\OAuth\DelegateLogin\Infrastructure\Provider\Saml2Provider;
 
 /**
- * A SAML response is only trusted once php-saml has validated it: signed by the configured IdP,
- * for this SP and callback, in time, and answering the AuthnRequest sent for the same state.
+ * A SAML response is only trusted once php-saml has validated it: its assertion signed with
+ * SHA-256 by the configured IdP, for this SP and callback, in time, and answering the
+ * AuthnRequest sent for the same state.
  */
 #[AllowMockObjectsWithoutExpectations]
 final class Saml2ProviderUnitTest extends TestCase
@@ -57,6 +60,8 @@ final class Saml2ProviderUnitTest extends TestCase
             'answering the request of another state' => [fn (self $t) => $t->posted($t->signed(self::$idp), 'other-state')],
             'for another SP' => [fn (self $t) => $t->posted($t->signed(self::$idp, ['audience' => 'other-sp']))],
             'expired' => [fn (self $t) => $t->posted($t->signed(self::$idp, ['notOnOrAfter' => time() - 3600]))],
+            'signed response, unsigned assertion' => [fn (self $t) => $t->posted($t->signed(self::$idp, ['signAssertion' => false, 'signResponse' => true]))],
+            'signed with SHA-1' => [fn (self $t) => $t->posted($t->signed(self::$idp, ['sha1' => true]))],
             'without RelayState' => [fn (self $t) => ['SAMLResponse' => $t->signed(self::$idp)]],
         ];
     }
@@ -101,10 +106,37 @@ final class Saml2ProviderUnitTest extends TestCase
         return ['SAMLResponse' => $samlResponse, 'RelayState' => $relayState];
     }
 
-    /** @param array{key: string, cert: string} $idp */
+    /**
+     * The response with its assertion signed by $idp (signAssertion, the default) and/or the whole
+     * response signed (signResponse), with SHA-256 or, with sha1, the deprecated SHA-1.
+     *
+     * @param array{key: string, cert: string} $idp
+     */
     private function signed(array $idp, array $overrides = []): string
     {
-        return base64_encode(Utils::addSign($this->responseXml($overrides), $idp['key'], $idp['cert']));
+        $algorithm = ($overrides['sha1'] ?? false) ? XMLSecurityKey::RSA_SHA1 : XMLSecurityKey::RSA_SHA256;
+        $digest = ($overrides['sha1'] ?? false) ? XMLSecurityDSig::SHA1 : XMLSecurityDSig::SHA256;
+        $xml = $this->responseXml($overrides);
+        if ($overrides['signAssertion'] ?? true) {
+            // Signed in place, enveloped, with the Signature right after the Issuer as the schema requires.
+            $document = new DOMDocument();
+            $document->loadXML($xml);
+            $assertion = $document->getElementsByTagNameNS('urn:oasis:names:tc:SAML:2.0:assertion', 'Assertion')->item(0);
+            $issuer = $assertion->getElementsByTagNameNS('urn:oasis:names:tc:SAML:2.0:assertion', 'Issuer')->item(0);
+            $signature = new XMLSecurityDSig();
+            $signature->setCanonicalMethod(XMLSecurityDSig::EXC_C14N);
+            $signature->addReference($assertion, $digest, ['http://www.w3.org/2000/09/xmldsig#enveloped-signature', XMLSecurityDSig::EXC_C14N], ['id_name' => 'ID', 'overwrite' => false]);
+            $key = new XMLSecurityKey($algorithm, ['type' => 'private']);
+            $key->loadKey($idp['key']);
+            $signature->sign($key);
+            $signature->add509Cert($idp['cert']);
+            $signature->insertSignature($assertion, $issuer->nextSibling);
+            $xml = $document->saveXML($document->documentElement);
+        }
+        if ($overrides['signResponse'] ?? false) {
+            $xml = Utils::addSign($xml, $idp['key'], $idp['cert'], $algorithm, $digest);
+        }
+        return base64_encode($xml);
     }
 
     private function responseXml(array $overrides = []): string

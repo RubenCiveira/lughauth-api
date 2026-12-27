@@ -14,8 +14,11 @@ use Slim\Routing\RouteCollectorProxy;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
 use Civi\Lughauth\Shared\Infrastructure\Scheduler\SchedulerManager;
 use Civi\Lughauth\Shared\Event\EventListenersRegistrarInterface;
-use Civi\Lughauth\Features\Access\Tenant\Domain\Event\TenantCreateEvent;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\Event\TenantCreateEvent;
 use Civi\Lughauth\Features\OAuth\Authentication\Infrastructure\Driver\Html\AuthorizeHtml;
+use Civi\Lughauth\Features\OAuth\Authentication\Infrastructure\Driver\Html\Services\LoginCsrfMiddleware;
+use Civi\Lughauth\Features\OAuth\Authentication\Infrastructure\Driver\Html\Services\PageSecurityHeaders;
+use Civi\Lughauth\Features\OAuth\Session\Infrastructure\Driver\Rest\SessionManagementController;
 use Civi\Lughauth\Features\OAuth\Device\Infrastructure\Driver\Html\DeviceVerificationHtml;
 use Civi\Lughauth\Features\OAuth\Authentication\Infrastructure\Driver\Rest\DelegatedController;
 use Civi\Lughauth\Features\OAuth\Authentication\Infrastructure\Driver\Rest\LogoutController;
@@ -64,8 +67,20 @@ use Civi\Lughauth\Features\OAuth\DelegateLogin\Domain\Gateway\DelegateLoginGatew
 use Civi\Lughauth\Features\OAuth\DelegateLogin\Infrastructure\Driven\DelegateLoginAdapter;
 use Civi\Lughauth\Features\OAuth\DelegateLogin\Infrastructure\Driven\FederatedIdentityAdapter;
 use Civi\Lughauth\Features\OAuth\DelegateLogin\Application\Listener\FederatedIdentityWithinOneTenant;
-use Civi\Lughauth\Features\Access\UserFederatedIdentity\Application\Usecase\Create\UserFederatedIdentityCreateCheck;
-use Civi\Lughauth\Features\Access\UserFederatedIdentity\Application\Usecase\Update\UserFederatedIdentityUpdateCheck;
+use Civi\Lughauth\Features\OAuth\Client\Application\Listener\PairwiseSubjectPolicy;
+use Civi\Lughauth\Features\OAuth\Authentication\Application\ClaimsMapper;
+use Civi\Lughauth\Features\OAuth\Authentication\Application\IdTokenHintVerifier;
+use Civi\Lughauth\Features\OAuth\Authentication\Application\BackChannelLogoutDispatcher;
+use Civi\Lughauth\Features\OAuth\Authentication\Application\SubjectResolver;
+use Civi\Lughauth\Features\OAuth\Client\Application\Listener\JarmAlgorithmSupported;
+use Civi\Lughauth\Features\OAuth\Client\Application\Listener\SenderConstrainedTokensUnsupported;
+use Civi\Lughauth\Features\OAuth\Client\Application\Listener\ResponseAlgorithmsSupported;
+use Civi\Lughauth\Features\OAuth\Client\Domain\Gateway\ClientJwtEncryptionGateway;
+use Civi\Lughauth\Features\OAuth\Client\Infrastructure\Driven\JweEncryptionAdapter;
+use Civi\Lughauth\Features\Access\OauthClient\Application\Usecase\Create\OauthClientCreateCheck;
+use Civi\Lughauth\Features\Access\OauthClient\Application\Usecase\Update\OauthClientUpdateCheck;
+use Civi\Lughauth\Features\Identity\UserFederatedIdentity\Application\Usecase\Create\UserFederatedIdentityCreateCheck;
+use Civi\Lughauth\Features\Identity\UserFederatedIdentity\Application\Usecase\Update\UserFederatedIdentityUpdateCheck;
 use Civi\Lughauth\Features\OAuth\DelegateLogin\Domain\Gateway\FederatedIdentityGateway;
 use Civi\Lughauth\Features\OAuth\Consent\Domain\Gateway\ScopesConsentGateway;
 use Civi\Lughauth\Features\OAuth\Consent\Infrastructure\Driven\ScopesConsentAdapter;
@@ -89,7 +104,7 @@ use Civi\Lughauth\Features\OAuth\Client\Infrastructure\Driver\Rest\InitialAccess
 use Civi\Lughauth\Features\OAuth\Client\Domain\Gateway\DcrInitialAccessTokenGateway;
 use Civi\Lughauth\Features\OAuth\Client\Infrastructure\Driven\DcrInitialAccessTokenSqlAdapter;
 use Civi\Lughauth\Features\OAuth\WebAuthn\Domain\Gateway\WebAuthnCredentialGateway;
-use Civi\Lughauth\Features\OAuth\WebAuthn\Infrastructure\Driven\WebAuthnCredentialSqlAdapter;
+use Civi\Lughauth\Features\OAuth\WebAuthn\Infrastructure\Driven\WebAuthnCredentialAdapter;
 use Civi\Lughauth\Features\OAuth\WebAuthn\Domain\Gateway\WebAuthnChallengeGateway;
 use Civi\Lughauth\Features\OAuth\WebAuthn\Infrastructure\Driven\WebAuthnChallengeSqlAdapter;
 use Civi\Lughauth\Features\OAuth\WebAuthn\Infrastructure\Driver\Rest\WebAuthnController;
@@ -119,16 +134,12 @@ use Civi\Lughauth\Features\OAuth\Common\Infrastructure\Driven\OAuthMailAdapter;
 use Civi\Lughauth\Features\OAuth\MagicLink\Domain\Gateway\MagicLinkGateway;
 use Civi\Lughauth\Features\OAuth\MagicLink\Infrastructure\Driven\MagicLinkSqlAdapter;
 use Civi\Lughauth\Features\OAuth\MagicLink\Domain\Gateway\MagicLinkMailGateway;
+use Civi\Lughauth\Features\OAuth\WebAuthn\Domain\Gateway\PasskeyNoticeGateway;
+use Civi\Lughauth\Features\OAuth\WebAuthn\Infrastructure\Driven\PasskeyNoticeMailAdapter;
 use Civi\Lughauth\Features\OAuth\MagicLink\Infrastructure\Driven\MagicLinkMailAdapter;
-use Civi\Lughauth\Features\OAuth\MagicLink\Domain\Gateway\MagicLinkCodeGateway;
-use Civi\Lughauth\Features\OAuth\MagicLink\Infrastructure\Driven\MagicLinkCodeAdapter;
 use Civi\Lughauth\Features\OAuth\MagicLink\Infrastructure\Driver\Rest\MagicLinkRequestController;
-use Civi\Lughauth\Features\OAuth\MagicLink\Infrastructure\Driver\Html\MagicLinkVerifyHtml;
 use Civi\Lughauth\Features\OAuth\MagicLink\Domain\Gateway\MagicLinkEnabledGateway;
 use Civi\Lughauth\Features\OAuth\MagicLink\Infrastructure\Driven\MagicLinkEnabledAdapter;
-use Civi\Lughauth\Features\OAuth\MagicLink\Domain\Gateway\MagicLinkSessionGateway;
-use Civi\Lughauth\Features\OAuth\MagicLink\Infrastructure\Driven\MagicLinkSessionAdapter;
-use Civi\Lughauth\Features\OAuth\MagicLink\Application\Usecase\RequestMagicLink\RequestMagicLinkUsecase;
 use Civi\Lughauth\Shared\Context;
 use Civi\Lughauth\Features\OAuth\UserInvitation\Infrastructure\Driver\Html\InvitationAcceptHtml;
 use Civi\Lughauth\Features\OAuth\UserInvitation\Infrastructure\Driver\Rest\InvitationCreateController;
@@ -144,6 +155,10 @@ use Civi\Lughauth\Features\OAuth\UserInvitation\Infrastructure\Driven\UserInvita
 use Civi\Lughauth\Features\OAuth\Gdpr\Domain\Gateway\GdprDataExportGateway;
 use Civi\Lughauth\Features\OAuth\Gdpr\Domain\Gateway\GdprDataDeleteGateway;
 use Civi\Lughauth\Features\OAuth\Gdpr\Infrastructure\Driven\GdprDataAdapter;
+use Civi\Lughauth\Features\OAuth\Gdpr\Domain\Gateway\AccountDeletionGateway;
+use Civi\Lughauth\Features\OAuth\Gdpr\Domain\Gateway\AccountDeletionMailGateway;
+use Civi\Lughauth\Features\OAuth\Gdpr\Infrastructure\Driven\AccountDeletionAdapter;
+use Civi\Lughauth\Features\OAuth\Gdpr\Infrastructure\Driven\AccountDataExportAdapter;
 use Civi\Lughauth\Features\OAuth\Gdpr\Infrastructure\Driver\Rest\GdprExportController;
 use Civi\Lughauth\Features\OAuth\Gdpr\Infrastructure\Driver\Rest\GdprDeleteController;
 
@@ -153,6 +168,7 @@ class OAuthPlugin extends MicroPlugin
     public function registerServiceDefinition(array $def): array
     {
         $def[ClientStoreGateway::class] = \DI\autowire(ClientStoreAdapter::class);
+        $def[ClientJwtEncryptionGateway::class] = \DI\autowire(JweEncryptionAdapter::class);
         $def[ApiKeyStoreGateway::class] = \DI\autowire(ApiKeyStoreAdapter::class);
         $def[LoginGateway::class] = \DI\autowire(LoginAdapter::class);
         $def[TermsOfUseConsentGateway::class] = \DI\autowire(TermsOfUseConsentAdapter::class);
@@ -176,9 +192,12 @@ class OAuthPlugin extends MicroPlugin
         $def[TenantParPolicyGateway::class] = \DI\autowire(TenantConfigParPolicyAdapter::class);
         $def[ReplayJtiGateway::class] = \DI\autowire(ReplayJtiSqlAdapter::class);
         $def[RemoteJwksFetcher::class] = \DI\autowire(HttpRemoteJwksFetcher::class);
-        $def[DynamicClientGateway::class] = \DI\autowire(DynamicClientAdapter::class);
+        $def[DynamicClientGateway::class] = \DI\autowire(DynamicClientAdapter::class)
+            ->constructorParameter('subjects', \DI\get(SubjectResolver::class))
+            ->constructorParameter('consents', \DI\get(\Civi\Lughauth\Features\Access\UserScopeConsent\Domain\Gateway\UserScopeConsentCommandRepositoryGateway::class))
+            ->constructorParameter('sql', \DI\get(\Civi\Lughauth\Shared\Infrastructure\Sql\SqlTemplate::class));
         $def[DcrInitialAccessTokenGateway::class] = \DI\autowire(DcrInitialAccessTokenSqlAdapter::class);
-        $def[WebAuthnCredentialGateway::class] = \DI\autowire(WebAuthnCredentialSqlAdapter::class);
+        $def[WebAuthnCredentialGateway::class] = \DI\autowire(WebAuthnCredentialAdapter::class);
         $def[WebAuthnChallengeGateway::class] = \DI\autowire(WebAuthnChallengeSqlAdapter::class);
         $def[GdprConsentGateway::class] = \DI\autowire(GdprConsentAdapter::class);
         $def[ProfileGateway::class] = \DI\autowire(ProfileAdapter::class);
@@ -191,22 +210,29 @@ class OAuthPlugin extends MicroPlugin
         $def[UserRegistrationMailGateway::class] = \DI\autowire(OAuthMailAdapter::class);
         $def[MagicLinkGateway::class] = \DI\autowire(MagicLinkSqlAdapter::class);
         $def[MagicLinkMailGateway::class] = \DI\autowire(MagicLinkMailAdapter::class);
-        $def[MagicLinkCodeGateway::class] = \DI\autowire(MagicLinkCodeAdapter::class);
+        $def[PasskeyNoticeGateway::class] = \DI\autowire(PasskeyNoticeMailAdapter::class);
         $def[MagicLinkEnabledGateway::class] = \DI\autowire(MagicLinkEnabledAdapter::class);
-        $def[MagicLinkSessionGateway::class] = \DI\autowire(MagicLinkSessionAdapter::class);
-        $def[RequestMagicLinkUsecase::class] = \DI\autowire()
-            ->constructorParameter('baseUrl', \DI\factory(fn (Context $ctx): string => $ctx->getBaseUrl()));
         $def[InvitationResendUsecase::class] = \DI\autowire()
             ->constructorParameter('baseUrl', \DI\factory(fn (Context $ctx): string => $ctx->getBaseUrl()));
         $def[UserInvitationQueryGateway::class] = \DI\autowire(UserInvitationQueryAdapter::class);
         $def[UserInvitationMailGateway::class] = \DI\autowire(UserInvitationMailAdapter::class);
         $def[UserInvitationSessionGateway::class] = \DI\autowire(UserInvitationSessionAdapter::class);
-        $def[GdprDataExportGateway::class] = \DI\autowire(GdprDataAdapter::class);
-        $def[GdprDataDeleteGateway::class] = \DI\autowire(GdprDataAdapter::class);
+        // One composite for both ports; the account data of this server is its default export contributor.
+        $def[GdprDataAdapter::class] = \DI\autowire(GdprDataAdapter::class)
+            ->constructorParameter('exportContributors', [\DI\get(AccountDataExportAdapter::class)]);
+        $def[GdprDataExportGateway::class] = \DI\get(GdprDataAdapter::class);
+        $def[GdprDataDeleteGateway::class] = \DI\get(GdprDataAdapter::class);
+        $def[AccountDeletionGateway::class] = \DI\autowire(AccountDeletionAdapter::class);
+        $def[AccountDeletionMailGateway::class] = \DI\autowire(OAuthMailAdapter::class);
+        // Public or pairwise subjects (OIDC Core §8) wherever a token names its user.
+        foreach ([ClaimsMapper::class, IdTokenHintVerifier::class, BackChannelLogoutDispatcher::class, AuthorizeHtml::class] as $subjectAware) {
+            $def[$subjectAware] = \DI\autowire()->constructorParameter('subjects', \DI\get(SubjectResolver::class));
+        }
         $def[MtlsDiscoveryContributor::class] = \DI\autowire()
             ->constructorParameter('mtlsBaseUrl', \DI\factory(fn (AppConfig $config): ?string => $config->get('app.oauth.mtls-base-url')));
         $def[OpenIdConfigurationController::class] = \DI\autowire()
-            ->constructorParameter('contributors', [\DI\get(MtlsDiscoveryContributor::class)]);
+            ->constructorParameter('contributors', [\DI\get(MtlsDiscoveryContributor::class)])
+            ->constructorParameter('subjects', \DI\get(SubjectResolver::class));
         return $def;
     }
 
@@ -245,6 +271,14 @@ class OAuthPlugin extends MicroPlugin
         $listener->registerListener(TenantCreateEvent::class, ProvisionTenantKeys::class);
         $listener->registerListener(UserFederatedIdentityCreateCheck::class, FederatedIdentityWithinOneTenant::class);
         $listener->registerListener(UserFederatedIdentityUpdateCheck::class, FederatedIdentityWithinOneTenant::class);
+        $listener->registerListener(OauthClientCreateCheck::class, PairwiseSubjectPolicy::class);
+        $listener->registerListener(OauthClientUpdateCheck::class, PairwiseSubjectPolicy::class);
+        $listener->registerListener(OauthClientCreateCheck::class, JarmAlgorithmSupported::class);
+        $listener->registerListener(OauthClientUpdateCheck::class, JarmAlgorithmSupported::class);
+        $listener->registerListener(OauthClientCreateCheck::class, SenderConstrainedTokensUnsupported::class);
+        $listener->registerListener(OauthClientUpdateCheck::class, SenderConstrainedTokensUnsupported::class);
+        $listener->registerListener(OauthClientCreateCheck::class, ResponseAlgorithmsSupported::class);
+        $listener->registerListener(OauthClientUpdateCheck::class, ResponseAlgorithmsSupported::class);
     }
 
     /**
@@ -294,8 +328,8 @@ class OAuthPlugin extends MicroPlugin
             $group->put('/register/{client_id}', [DynamicClientController::class, 'put'])->setArgument(JwtVerifierMiddleware::OWN_BEARER_ARGUMENT, 'true');
             $group->delete('/register/{client_id}', [DynamicClientController::class, 'delete'])->setArgument(JwtVerifierMiddleware::OWN_BEARER_ARGUMENT, 'true');
             $group->post('/device', [DeviceAuthorizationController::class, 'post']);
-            $group->get('/device/verify', [DeviceVerificationHtml::class, 'verify']);
-            $group->post('/device/verify', [DeviceVerificationHtml::class, 'formVerify']);
+            $group->get('/device/verify', [DeviceVerificationHtml::class, 'verify'])->add(LoginCsrfMiddleware::class);
+            $group->post('/device/verify', [DeviceVerificationHtml::class, 'formVerify'])->add(LoginCsrfMiddleware::class);
             $group->post('/api-key/validate', [ApiKeyController::class, 'post']);
             // Its access token is aimed at the client; UserInfo verifies it for the tenant of the route.
             $group->get('/userinfo', [UserInfoController::class, 'get'])->setArgument(JwtVerifierMiddleware::OWN_BEARER_ARGUMENT, 'true');
@@ -305,18 +339,22 @@ class OAuthPlugin extends MicroPlugin
             $group->post('/logout', [LogoutController::class, 'logout']);
             $group->post('/revoke', [LogoutController::class, 'revoke']);
 
-            $group->get('/authorize', [AuthorizeHtml::class, 'authorize']);
-            $group->post('/authorize', [AuthorizeHtml::class, 'formAuthorize']);
-            $group->get('/check-session', [AuthorizeHtml::class, 'refresh']);
-            $group->post('/check-session', [AuthorizeHtml::class, 'refresh']);
+            // OIDC Session Management: the iframe the applications frame (its own CSP, without frame-ancestors).
+            $group->get('/login-status-iframe', [SessionManagementController::class, 'iframe']);
+            $group->get('/session-check', [SessionManagementController::class, 'check']);
+
+            // The login pages carry a CSRF token of their own (LoginCsrfMiddleware).
+            $group->get('/authorize', [AuthorizeHtml::class, 'authorize'])->add(LoginCsrfMiddleware::class);
+            $group->post('/authorize', [AuthorizeHtml::class, 'formAuthorize'])->add(LoginCsrfMiddleware::class);
+            $group->get('/check-session', [AuthorizeHtml::class, 'refresh'])->add(LoginCsrfMiddleware::class);
+            $group->post('/check-session', [AuthorizeHtml::class, 'refresh'])->add(LoginCsrfMiddleware::class);
 
             $group->post('/webauthn/register/begin', [WebAuthnController::class, 'registerBegin']);
             $group->post('/webauthn/register/finish', [WebAuthnController::class, 'registerFinish']);
             $group->post('/webauthn/authenticate/begin', [WebAuthnController::class, 'authenticateBegin']);
-            $group->post('/webauthn/authenticate/finish', [WebAuthnController::class, 'authenticateFinish']);
 
+            // The link of the email leads to the login page, on MagicLinkVerifyForm (OIDC-29).
             $group->post('/magic-link/request', [MagicLinkRequestController::class, 'request']);
-            $group->get('/magic-link/verify', [MagicLinkVerifyHtml::class, 'verify']);
 
             $group->get('/me/invite', [ProfileHtml::class, 'invite']);
             $group->post('/me/invite', [ProfileHtml::class, 'sendInvite']);
@@ -337,10 +375,13 @@ class OAuthPlugin extends MicroPlugin
 
             $group->get('/me/delete-account', [ProfileHtml::class, 'deleteAccount']);
             $group->post('/me/delete-account', [ProfileHtml::class, 'requestDeleteAccount']);
+            $group->get('/me/delete-account/confirm', [ProfileHtml::class, 'confirmDeleteAccount']);
+            $group->post('/me/delete-account/confirm', [ProfileHtml::class, 'executeDeleteAccount']);
 
             $group->get('/invitation/accept', [InvitationAcceptHtml::class, 'form']);
             $group->post('/invitation/accept', [InvitationAcceptHtml::class, 'accept']);
-        });
+            // No HTML page of the provider may be framed by another site (clickjacking).
+        })->add(PageSecurityHeaders::class);
 
         $collector->post('/api/access/dcr-initial-access-tokens/~/issue', [InitialAccessTokenIssueController::class, 'issue']);
 

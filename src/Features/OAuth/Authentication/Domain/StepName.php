@@ -53,4 +53,10 @@ enum StepName: string
 
     /** Magic-link login screen confirming that a one-time link has been sent to the user's email address. */
     case MAGIC_LINK = 'magic-link';
+
+    /**
+     * The page the magic link of the email leads to: it only asks to confirm with a POST, which
+     * spends the link, so a mail scanner that opens it spends nothing (OIDC-29).
+     */
+    case MAGIC_LINK_VERIFY = 'magic-link-verify';
 }

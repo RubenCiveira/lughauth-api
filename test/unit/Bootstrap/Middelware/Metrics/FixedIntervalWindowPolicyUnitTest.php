@@ -11,10 +11,12 @@ namespace Civi\Lughauth\Bootstrap\Middleware\Metrics {
         public static bool $forceGzopenFail = false;
         public static bool $forceFreadFail = false;
         public static int $freadCalls = 0;
+        public static int $fopenCalls = 0;
     }
 
     function fopen(string $filename, string $mode, bool $use_include_path = false, $context = null)
     {
+        FixedIntervalWindowPolicyTestHook::$fopenCalls++;
         if (FixedIntervalWindowPolicyTestHook::$forceFopenFail) {
             return false;
         }
@@ -105,6 +107,8 @@ namespace {
              */
             $path = sys_get_temp_dir() . '/trace_lock_' . uniqid();
             file_put_contents($path, (string) (time() + 10000));
+            // Written before the window: the fast path (modification time) does not decide it.
+            touch($path, time() - 10);
 
             /*
              * Act: call mustTrace to evaluate the invalid timestamp.
@@ -116,6 +120,58 @@ namespace {
              * Assert: verify the policy allows tracing.
              */
             $this->assertTrue($result);
+        }
+
+        /**
+         * Ensures a request inside the current window decides with a stat, without opening or
+         * locking the file (every request of every worker would queue on that exclusive lock).
+         */
+        public function testMustTraceInsideTheWindowDoesNotOpenTheLockFile(): void
+        {
+            /*
+             * Arrange: a window that started now.
+             */
+            $path = sys_get_temp_dir() . '/trace_lock_' . uniqid();
+            file_put_contents($path, (string) time());
+            $policy = new FixedIntervalWindowPolicy($path, 900);
+            FixedIntervalWindowPolicyTestHook::$fopenCalls = 0;
+
+            /*
+             * Act: ask again inside the window.
+             */
+            $result = $policy->mustTrace();
+
+            /*
+             * Assert: no trace and the file was never opened.
+             */
+            $this->assertFalse($result);
+            $this->assertSame(0, FixedIntervalWindowPolicyTestHook::$fopenCalls);
+        }
+
+        /**
+         * Ensures an expired window is taken under the lock and starts a new one.
+         */
+        public function testMustTraceAfterTheWindowTakesItOnce(): void
+        {
+            /*
+             * Arrange: a window that expired a minute ago.
+             */
+            $path = sys_get_temp_dir() . '/trace_lock_' . uniqid();
+            file_put_contents($path, (string) (time() - 960));
+            touch($path, time() - 960);
+            $policy = new FixedIntervalWindowPolicy($path, 900);
+
+            /*
+             * Act: two requests after the window.
+             */
+            $first = $policy->mustTrace();
+            $second = $policy->mustTrace();
+
+            /*
+             * Assert: only the first one dumps.
+             */
+            $this->assertTrue($first);
+            $this->assertFalse($second);
         }
 
         /**

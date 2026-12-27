@@ -18,7 +18,7 @@ use Civi\Lughauth\Shared\Infrastructure\LongTask\TaskKey;
 use Civi\Lughauth\Features\Access\UserPersonalApiKey\Application\Usecase\Delete\UserPersonalApiKeyDeleteUsecase;
 use Civi\Lughauth\Features\Access\UserPersonalApiKey\Domain\Gateway\UserPersonalApiKeyFilter;
 use Civi\Lughauth\Features\Access\UserPersonalApiKey\Infrastructure\Driver\Batch\UserPersonalApiKeyTaskDelete;
-use Civi\Lughauth\Features\Access\User\Domain\UserRef;
+use Civi\Lughauth\Features\Identity\User\Domain\UserRef;
 
 class UserPersonalApiKeyDeleteController
 {

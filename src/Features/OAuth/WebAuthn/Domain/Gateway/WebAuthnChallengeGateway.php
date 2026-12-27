@@ -33,10 +33,11 @@ interface WebAuthnChallengeGateway
     public function findById(string $challengeId, string $tenantId): ?WebAuthnChallenge;
 
     /**
-     * Updates the challenge record to reflect a successful verification.
-     * Persists the verified flag, verification timestamp, and resolved user identity.
+     * Claims the challenge for a successful ceremony: persists the verified flag, timestamp and
+     * user, only if no one did it before. Returns false when the challenge was already used, so
+     * two concurrent answers to the same challenge cannot both succeed.
      */
-    public function markVerified(WebAuthnChallenge $challenge): void;
+    public function markVerified(WebAuthnChallenge $challenge): bool;
 
     /**
      * Removes all challenge records that have passed their expiration timestamp.

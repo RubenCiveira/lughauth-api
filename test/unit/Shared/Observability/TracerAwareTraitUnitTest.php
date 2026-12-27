@@ -331,9 +331,9 @@ namespace {
         }
 
         /**
-         * Ensures the fallback writes the trace to error_log with attributes.
+         * Ensures that without a tracer nothing is written (telemetry off).
          */
-        public function testFallbackWritesTraceToErrorLog(): void
+        public function testWithoutTracerNothingIsWritten(): void
         {
             /*
              * Arrange: create a trait consumer without a tracer.
@@ -343,15 +343,15 @@ namespace {
             };
 
             /*
-             * Act: start a span without a tracer to trigger fallback.
+             * Act: start and end a span without a tracer.
              */
-            $service->startSpan('my-op', ['key' => 'val']);
+            $holder = $service->startSpan('my-op', ['key' => 'val']);
+            $holder->end();
 
             /*
-             * Assert: verify the fallback wrote to error_log.
+             * Assert: nothing reached the error log.
              */
-            $this->assertCount(1, $GLOBALS['__captured_error_log']);
-            $this->assertSame('[TRACE] my-op {"key":"val"}', $GLOBALS['__captured_error_log'][0]);
+            $this->assertCount(0, $GLOBALS['__captured_error_log']);
         }
     }
 }

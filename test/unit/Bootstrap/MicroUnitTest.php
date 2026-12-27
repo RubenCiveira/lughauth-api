@@ -35,7 +35,7 @@ namespace {
     use Civi\Lughauth\Bootstrap\Micro;
     use Civi\Lughauth\Bootstrap\MicroConfig;
     use Civi\Lughauth\Bootstrap\Management\ManagementInterface;
-    use Civi\Lughauth\Bootstrap\Telemetry\InjectResourceAttrsProcessor;
+    use Civi\Lughauth\Bootstrap\Provider\Telemetry\InjectResourceAttrsProcessor;
     use Civi\Lughauth\Shared\Observability\TraceContext;
     use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
     use Civi\Lughauth\Shared\Infrastructure\Event\EventBus;
@@ -510,9 +510,79 @@ namespace {
         }
 
         /**
+         * Ensures the collector headers follow the OTEL_EXPORTER_OTLP_HEADERS format.
+         */
+        public function testCollectorHeadersAreParsedFromTheOtelFormat(): void
+        {
+            $this->assertSame([], Micro::collectorHeaders(''));
+            $this->assertSame(
+                ['Authorization' => 'Bearer abc=', 'X-Scope' => 'team a'],
+                Micro::collectorHeaders('Authorization=Bearer%20abc=, X-Scope=team%20a,=ignored,novalue')
+            );
+        }
+
+        /**
+         * Ensures two installations on different databases do not share the keys of a shared store.
+         */
+        public function testCacheNamespaceIsScopedByDatabase(): void
+        {
+            $config = new AppConfig($this->rootDir());
+            $keys = ['APP_CACHE_NAMESPACE', 'APP_CACHE_NAMESPACE_SCOPE', 'DATABASE_URL', 'DATABASE_USERNAME'];
+            $saved = array_map(static fn (string $key) => $_ENV[$key] ?? null, array_combine($keys, $keys));
+            try {
+                $_ENV['APP_CACHE_NAMESPACE'] = 'app_1_0';
+                unset($_ENV['APP_CACHE_NAMESPACE_SCOPE']);
+                $_ENV['DATABASE_USERNAME'] = 'app';
+                $_ENV['DATABASE_URL'] = 'mysql:host=db;dbname=one';
+                $one = Micro::cacheNamespace($config);
+                $again = Micro::cacheNamespace($config);
+                $_ENV['DATABASE_URL'] = 'mysql:host=db;dbname=two';
+                $two = Micro::cacheNamespace($config);
+                $_ENV['APP_CACHE_NAMESPACE_SCOPE'] = 'shared';
+                $shared = Micro::cacheNamespace($config);
+
+                $this->assertMatchesRegularExpression('/^app_1_0_[0-9a-f]{8}$/', $one);
+                $this->assertSame($one, $again);
+                $this->assertNotSame($one, $two);
+                $this->assertSame('app_1_0', $shared);
+            } finally {
+                foreach ($saved as $key => $value) {
+                    if ($value === null) {
+                        unset($_ENV[$key]);
+                    } else {
+                        $_ENV[$key] = $value;
+                    }
+                }
+            }
+        }
+
+        /**
+         * Ensures the shared redis client connects to the configured host and port.
+         */
+        public function testRedisClientConnectsToTheConfiguredServer(): void
+        {
+            /* Arrange: a port where nothing listens. */
+            $micro = new Micro(new ContainerBuilder());
+            $defs = [];
+            $this->invokePrivate($micro, 'withRedis', [&$defs]);
+            $_ENV['APP_STATE_REDIS_HOST'] = '127.0.0.1';
+            $_ENV['APP_STATE_REDIS_PORT'] = '1';
+            $_ENV['APP_STATE_REDIS_TIMEOUT'] = '0.2';
+            $config = new AppConfig($this->rootDir());
+
+            try {
+                /* Act & Assert: the client tries that server, not the default one. */
+                $this->expectException(\RedisException::class);
+                $defs[\Redis::class]($config);
+            } finally {
+                unset($_ENV['APP_STATE_REDIS_HOST'], $_ENV['APP_STATE_REDIS_PORT'], $_ENV['APP_STATE_REDIS_TIMEOUT']);
+            }
+        }
+
+        /**
          * Confirms error handler outputs trace and returns a response.
          */
-        public function testErrorHandlerOutputsTraceAndReturnsResponse(): void
+        public function testErrorHandlerReturnsServerErrorWithoutEchoingTheTrace(): void
         {
             /*
              * Arrange: build the Micro instance.
@@ -538,10 +608,15 @@ namespace {
             $output = ob_get_clean();
 
             /*
-             * Assert: handler echoed trace and returned response.
+             * Assert: a 500 in JSON, nothing printed outside the response; under PHPUnit (test
+             * profile) the body carries the detail.
              */
-            $this->assertInstanceOf(ResponseInterface::class, $response);
-            $this->assertNotSame('', $output);
+            $this->assertSame(500, $response->getStatusCode());
+            $this->assertSame('', $output);
+            $this->assertStringContainsString('application/json', $response->getHeaderLine('Content-Type'));
+            $body = json_decode((string) $response->getBody(), true);
+            $this->assertSame('Internal Server Error', $body['error']);
+            $this->assertSame('boom', $body['detail']);
             unset($_ENV['DISABLE_SUPERVISOR']);
         }
 
@@ -637,7 +712,7 @@ namespace {
                 /*
                  * Act: build the cache implementation.
                  */
-                $cache = $defs[CacheInterface::class]($config);
+                $cache = $defs[CacheInterface::class](new SharedArrayContainer([]), $config);
 
                 /*
                  * Assert: cache directory exists after building.
@@ -823,7 +898,10 @@ namespace {
             /*
              * Assert: exporter is the remote OTLP span exporter.
              */
-            $this->assertInstanceOf(SpanExporter::class, $exporter);
+            // The OTLP exporter goes behind the buffer: one request to the collector per API request.
+            $this->assertInstanceOf(\Civi\Lughauth\Bootstrap\Provider\Telemetry\BufferedSpanExporter::class, $exporter);
+            $inner = (new \ReflectionProperty($exporter, 'exporter'))->getValue($exporter);
+            $this->assertInstanceOf(SpanExporter::class, $inner);
         }
 
         /**
@@ -911,8 +989,8 @@ namespace {
             $this->assertInstanceOf(ClientInterface::class, $httpClient);
 
             $_ENV['APP_STATE_VAULT_ENGINE'] = 'file';
-            $filesystemCache = $defs[CacheInterface::class]($config);
-            $filesystemLock = $defs[LockFactory::class]($config);
+            $filesystemCache = $defs[CacheInterface::class](new SharedArrayContainer([]), $config);
+            $filesystemLock = $defs[LockFactory::class](new SharedArrayContainer([]), $config);
             $filesystemStorage = $defs[StorageInterface::class](new SharedArrayContainer([
                 \PDO::class => new \PDO('sqlite::memory:'),
             ]), $config);
@@ -930,18 +1008,18 @@ namespace {
             $this->assertInstanceOf(CollectorRegistry::class, $registryFile);
 
             $_ENV['APP_STATE_VAULT_ENGINE'] = 'redis';
-            $redisCache = $defs[CacheInterface::class]($config);
-            $redisLock = $defs[LockFactory::class]($config);
-            $redisStorage = $defs[StorageInterface::class](new SharedArrayContainer([
-                \PDO::class => new \PDO('sqlite::memory:'),
-            ]), $config);
+            // One shared redis client (a stub: nothing is sent) for every redis-backed service.
+            $redisClient = $this->createStub(\Redis::class);
+            $redisClient->method('isConnected')->willReturn(true);
+            $redisContainer = new SharedArrayContainer([\Redis::class => $redisClient]);
+            $redisCache = $defs[CacheInterface::class]($redisContainer, $config);
+            $redisLock = $defs[LockFactory::class]($redisContainer, $config);
+            $redisStorage = $defs[StorageInterface::class]($redisContainer, $config);
             $this->assertInstanceOf(CacheInterface::class, $redisCache);
             $this->assertInstanceOf(LockFactory::class, $redisLock);
             $this->assertInstanceOf(StorageInterface::class, $redisStorage);
 
-            $registryRedis = $defs[CollectorRegistry::class](new SharedArrayContainer([
-                \PDO::class => new \PDO('sqlite::memory:'),
-            ]), $config);
+            $registryRedis = $defs[CollectorRegistry::class]($redisContainer, $config);
             $this->assertInstanceOf(CollectorRegistry::class, $registryRedis);
 
             $exporter = $defs[SpanExporterInterface::class]($config);

@@ -9,19 +9,19 @@ use Override;
 use DateTimeImmutable;
 use InvalidArgumentException;
 use Civi\Lughauth\Shared\Value\Random;
-use Civi\Lughauth\Features\Access\Tenant\Domain\Gateway\TenantQueryRepositoryGateway;
-use Civi\Lughauth\Features\Access\Tenant\Domain\TenantRef;
-use Civi\Lughauth\Features\Access\User\Domain\Gateway\UserQueryRepositoryGateway;
-use Civi\Lughauth\Features\Access\User\Domain\User;
-use Civi\Lughauth\Features\Access\User\Domain\UserRef;
-use Civi\Lughauth\Features\Access\RelyingParty\Domain\Gateway\RelyingPartyQueryRepositoryGateway;
-use Civi\Lughauth\Features\Access\TenantTermsOfUse\Domain\Gateway\TenantTermsOfUseFilter;
-use Civi\Lughauth\Features\Access\TenantTermsOfUse\Domain\Gateway\TenantTermsOfUseQueryRepositoryGateway;
-use Civi\Lughauth\Features\Access\TenantTermsOfUse\Domain\TenantTermsOfUse;
-use Civi\Lughauth\Features\Access\TenantTermsOfUse\Domain\TenantTermsOfUseRef;
-use Civi\Lughauth\Features\Access\UserAcceptedTermsOfUse\Domain\Gateway\UserAcceptedTermsOfUseCommandRepositoryGateway;
-use Civi\Lughauth\Features\Access\UserAcceptedTermsOfUse\Domain\UserAcceptedTermsOfUse;
-use Civi\Lughauth\Features\Access\UserAcceptedTermsOfUse\Domain\UserAcceptedTermsOfUseAttributes;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\Gateway\TenantQueryRepositoryGateway;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
+use Civi\Lughauth\Features\Identity\User\Domain\Gateway\UserQueryRepositoryGateway;
+use Civi\Lughauth\Features\Identity\User\Domain\User;
+use Civi\Lughauth\Features\Identity\User\Domain\UserRef;
+use Civi\Lughauth\Features\Access\ResourceServer\Domain\Gateway\ResourceServerQueryRepositoryGateway;
+use Civi\Lughauth\Features\Identity\TenantTermsOfUse\Domain\Gateway\TenantTermsOfUseFilter;
+use Civi\Lughauth\Features\Identity\TenantTermsOfUse\Domain\Gateway\TenantTermsOfUseQueryRepositoryGateway;
+use Civi\Lughauth\Features\Identity\TenantTermsOfUse\Domain\TenantTermsOfUse;
+use Civi\Lughauth\Features\Identity\TenantTermsOfUse\Domain\TenantTermsOfUseRef;
+use Civi\Lughauth\Features\Identity\UserAcceptedTermsOfUse\Domain\Gateway\UserAcceptedTermsOfUseCommandRepositoryGateway;
+use Civi\Lughauth\Features\Identity\UserAcceptedTermsOfUse\Domain\UserAcceptedTermsOfUse;
+use Civi\Lughauth\Features\Identity\UserAcceptedTermsOfUse\Domain\UserAcceptedTermsOfUseAttributes;
 use Civi\Lughauth\Features\OAuth\Consent\Domain\TermsOfUseAcceptance;
 use Civi\Lughauth\Features\OAuth\Consent\Domain\Gateway\TermsOfUseConsentGateway;
 
@@ -40,7 +40,7 @@ final class TermsOfUseConsentAdapter implements TermsOfUseConsentGateway
     public function __construct(
         private readonly TenantQueryRepositoryGateway $tenants,
         private readonly UserQueryRepositoryGateway $users,
-        private readonly RelyingPartyQueryRepositoryGateway $relyingParties,
+        private readonly ResourceServerQueryRepositoryGateway $resourceServers,
         private readonly TenantTermsOfUseQueryRepositoryGateway $tenantTerms,
         private readonly UserAcceptedTermsOfUseCommandRepositoryGateway $acceptedTermsWrite,
     ) {
@@ -67,7 +67,7 @@ final class TermsOfUseConsentAdapter implements TermsOfUseConsentGateway
         $terms = $this->loadActiveTermsForAudiences($theTenant->uid() ?? '', $audiences);
         $pending = [];
         foreach ($terms as $term) {
-            $accepted = $this->acceptedTermsWrite->findOneByUserAndConditions(
+            $accepted = $this->acceptedTermsWrite->findOneByUserAndTermsOfUse(
                 new UserRef($userUid),
                 new TenantTermsOfUseRef($term->uid() ?? '')
             );
@@ -121,7 +121,7 @@ final class TermsOfUseConsentAdapter implements TermsOfUseConsentGateway
             throw new InvalidArgumentException('Unkown consent');
         }
 
-        $existing = $this->acceptedTermsWrite->findOneByUserAndConditions(
+        $existing = $this->acceptedTermsWrite->findOneByUserAndTermsOfUse(
             new UserRef($userUid),
             new TenantTermsOfUseRef($termUid)
         );
@@ -132,7 +132,7 @@ final class TermsOfUseConsentAdapter implements TermsOfUseConsentGateway
         $attributes = (new UserAcceptedTermsOfUseAttributes())
             ->uid(Random::comb())
             ->user(new UserRef($userUid))
-            ->conditions(new TenantTermsOfUseRef($termUid))
+            ->termsOfUse(new TenantTermsOfUseRef($termUid))
             ->acceptDate(new DateTimeImmutable());
 
         $this->acceptedTermsWrite->create(UserAcceptedTermsOfUse::create($attributes));
@@ -161,7 +161,7 @@ final class TermsOfUseConsentAdapter implements TermsOfUseConsentGateway
 
         $partyUids = [];
         foreach ($audiences as $audience) {
-            $party = $this->relyingParties->findOneByCode((string) $audience);
+            $party = $this->resourceServers->findOneByCode((string) $audience);
             $partyUid = $party?->uid();
             if ($partyUid !== null && $partyUid !== '') {
                 $partyUids[] = $partyUid;
@@ -187,7 +187,7 @@ final class TermsOfUseConsentAdapter implements TermsOfUseConsentGateway
                 continue;
             }
 
-            $partyUid = $term->getRelyingParty()?->uid();
+            $partyUid = $term->getResourceServer()?->uid();
             if ($partyUid !== null && $partyUid !== '' && !in_array($partyUid, $partyUids, true)) {
                 continue;
             }

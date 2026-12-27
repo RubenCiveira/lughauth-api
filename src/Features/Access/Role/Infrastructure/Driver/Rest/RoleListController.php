@@ -15,7 +15,7 @@ use Civi\Lughauth\Features\Access\Role\Domain\RoleAttributes;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
 use Civi\Lughauth\Shared\Observability\TracerAwareTrait;
 use Civi\Lughauth\Features\Access\Role\Application\Usecase\List\RoleListUsecase;
-use Civi\Lughauth\Features\Access\RelyingParty\Domain\RelyingPartyRef;
+use Civi\Lughauth\Features\Access\ResourceServer\Domain\ResourceServerRef;
 
 class RoleListController
 {
@@ -51,8 +51,8 @@ class RoleListController
                 uids: isset($params['uid']) ? [$params['uid']] : (isset($params['uids']) ? explode(',', $params['uids']) : null),
                 search: $params['search'] ?? null,
                 name: $params['name'] ?? null,
-                relyingParty: isset($params['relying-party']) ? new RelyingPartyRef($params['relying-party']) : null,
-                relyingParties: isset($params['relying-parties']) ? explode(",", $params['relying-parties']) : null,
+                resourceServer: isset($params['resource-server']) ? new ResourceServerRef($params['resource-server']) : null,
+                resourceServers: isset($params['resource-servers']) ? explode(",", $params['resource-servers']) : null,
             );
             $cursor = new RoleCursor(
                 limit: $limit,
@@ -125,11 +125,11 @@ class RoleListController
         $this->logDebug("Map entity to output dto for Role");
         $span = $this->startSpan("Map entity to output dto for Role");
         try {
-            $relyingParty = $value->getRelyingParty();
+            $resourceServer = $value->getResourceServer();
             $dto = new RoleApiDTO();
             $dto->uid = $value->getUid();
             $dto->name = $value->getName();
-            $dto->relyingParty = $relyingParty ? ['$ref' => $relyingParty->uid()] : null;
+            $dto->resourceServer = $resourceServer ? ['$ref' => $resourceServer->uid()] : null;
             $dto->version = $value->getVersion();
             return $dto;
         } catch (Throwable $ex) {

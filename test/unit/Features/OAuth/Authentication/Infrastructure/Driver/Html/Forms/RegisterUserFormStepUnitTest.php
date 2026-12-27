@@ -24,14 +24,10 @@ final class RegisterUserFormStepUnitTest extends FormsTestCase
 {
     public function testAuthenticateVerifiesRegisterAndProceeds(): void
     {
-        $input = $this->buildInput(['code' => 'enc-code'], new ChallengesState(username: 'user-1'));
+        $input = $this->buildInput(['code' => 'code-1'], new ChallengesState(username: 'user-1'));
         $authResponse = $this->createMock(PublicLoginAuthResponse::class);
 
         $securer = $this->createMock(HtmlSecurer::class);
-        $securer->expects($this->once())
-            ->method('decrypt')
-            ->with('enc-code')
-            ->willReturn('code-1');
 
         $registerUser = $this->createMock(RegisterUserUsecase::class);
         $registerUser->expects($this->once())

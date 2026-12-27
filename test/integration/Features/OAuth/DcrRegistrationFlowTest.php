@@ -6,6 +6,7 @@ declare(strict_types=1);
 namespace Tests\integration\Features\OAuth;
 
 use PDO;
+use Tests\integration\Features\OAuth\Support\OAuthDatabase;
 use Nimbly\Capsule\Factory\ServerRequestFactory;
 use Nimbly\Capsule\Response;
 use PHPUnit\Framework\TestCase;
@@ -14,13 +15,13 @@ use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Civi\Lughauth\Features\Access\DcrInitialAccessToken\Infrastructure\Connector\Pdo\DcrInitialAccessTokenPdoConnector;
 use Civi\Lughauth\Features\Access\DcrInitialAccessToken\Infrastructure\Driven\DcrInitialAccessTokenCommandRepositoryAdapter;
-use Civi\Lughauth\Features\Access\Tenant\Infrastructure\Connector\Pdo\TenantPdoConnector;
-use Civi\Lughauth\Features\Access\Tenant\Infrastructure\Driven\TenantQueryRepositoryAdapter;
-use Civi\Lughauth\Features\Access\TenantConfig\Infrastructure\Connector\Pdo\TenantConfigPdoConnector;
-use Civi\Lughauth\Features\Access\TenantConfig\Infrastructure\Driven\TenantConfigQueryRepositoryAdapter;
-use Civi\Lughauth\Features\Access\TrustedClient\Infrastructure\Connector\Pdo\TrustedClientPdoConnector;
-use Civi\Lughauth\Features\Access\TrustedClient\Infrastructure\Driven\TrustedClientCommandRepositoryAdapter;
-use Civi\Lughauth\Features\Access\TrustedClient\Infrastructure\Driven\TrustedClientQueryRepositoryAdapter;
+use Civi\Lughauth\Features\Identity\Tenant\Infrastructure\Connector\Pdo\TenantPdoConnector;
+use Civi\Lughauth\Features\Identity\Tenant\Infrastructure\Driven\TenantQueryRepositoryAdapter;
+use Civi\Lughauth\Features\Identity\TenantConfig\Infrastructure\Connector\Pdo\TenantConfigPdoConnector;
+use Civi\Lughauth\Features\Identity\TenantConfig\Infrastructure\Driven\TenantConfigQueryRepositoryAdapter;
+use Civi\Lughauth\Features\Access\OauthClient\Infrastructure\Connector\Pdo\OauthClientPdoConnector;
+use Civi\Lughauth\Features\Access\OauthClient\Infrastructure\Driven\OauthClientCommandRepositoryAdapter;
+use Civi\Lughauth\Features\Access\OauthClient\Infrastructure\Driven\OauthClientQueryRepositoryAdapter;
 use Civi\Lughauth\Features\OAuth\Client\Application\Usecase\DeleteDynamicClient\DeleteDynamicClientUsecase;
 use Civi\Lughauth\Features\OAuth\Client\Application\Usecase\IssueInitialAccessToken\IssueInitialAccessTokenUsecase;
 use Civi\Lughauth\Features\OAuth\Client\Application\Usecase\ReadDynamicClient\ReadDynamicClientUsecase;
@@ -29,10 +30,9 @@ use Civi\Lughauth\Features\OAuth\Client\Application\Usecase\UpdateDynamicClient\
 use Civi\Lughauth\Features\OAuth\Client\Infrastructure\Driven\ClientStoreAdapter;
 use Civi\Lughauth\Features\OAuth\Client\Infrastructure\Driven\DcrInitialAccessTokenSqlAdapter;
 use Civi\Lughauth\Features\OAuth\Client\Infrastructure\Driven\DynamicClientAdapter;
-use Civi\Lughauth\Features\OAuth\Client\Infrastructure\Driven\TrustedClientFinder;
+use Civi\Lughauth\Features\OAuth\Client\Infrastructure\Driven\OauthClientFinder;
 use Civi\Lughauth\Features\OAuth\Client\Infrastructure\Driver\Rest\DynamicClientController;
 use Civi\Lughauth\Features\OAuth\Client\Infrastructure\Driver\Rest\InitialAccessTokenIssueController;
-use Civi\Lughauth\Shared\AppConfig;
 use Civi\Lughauth\Shared\Context;
 use Civi\Lughauth\Shared\Exception\UnauthorizedException;
 use Civi\Lughauth\Shared\Infrastructure\EntityChangelog\EntityChangelogService;
@@ -73,8 +73,8 @@ final class DcrRegistrationFlowTest extends TestCase
         };
         $changelog = $this->createStub(EntityChangelogService::class);
         $tenantRepository = new TenantQueryRepositoryAdapter(new TenantPdoConnector($sql));
-        $clientConnector = new TrustedClientPdoConnector($sql);
-        $finder = new TrustedClientFinder(new TrustedClientQueryRepositoryAdapter($clientConnector), $tenantRepository);
+        $clientConnector = new OauthClientPdoConnector($sql);
+        $finder = new OauthClientFinder(new OauthClientQueryRepositoryAdapter($clientConnector), $tenantRepository);
         $digester = new SecretDigester(['p1' => 'pepper-one'], 'p1');
         $context = $this->createStub(Context::class);
         $context->method('getIdentity')->willReturnCallback(fn (): Identity => $this->identity);
@@ -88,7 +88,7 @@ final class DcrRegistrationFlowTest extends TestCase
             new DcrInitialAccessTokenCommandRepositoryAdapter(new DcrInitialAccessTokenPdoConnector($sql), $dispatcher, $changelog),
         );
         $dynamicClients = new DynamicClientAdapter(
-            new TrustedClientCommandRepositoryAdapter($clientConnector, $dispatcher, $changelog),
+            new OauthClientCommandRepositoryAdapter($clientConnector, $dispatcher, $changelog),
             $finder,
             new TenantConfigQueryRepositoryAdapter(new TenantConfigPdoConnector($sql)),
             $digester,
@@ -109,11 +109,12 @@ final class DcrRegistrationFlowTest extends TestCase
     {
         foreach ($this->tenants as $uid) {
             $params = ['tenant' => $uid];
-            $this->pdo->prepare('DELETE r FROM access_trusted_client_allowed_redirect r JOIN access_trusted_client c ON c.uid = r.client WHERE c.tenant = :tenant')->execute($params);
-            foreach (['access_trusted_client', 'access_dcr_initial_access_token', 'access_tenant_config'] as $table) {
+            $this->pdo->prepare('DELETE FROM access_oauth_client_allowed_login_redirect WHERE client IN (SELECT uid FROM access_oauth_client WHERE tenant = :tenant)')->execute($params);
+            $this->pdo->prepare('DELETE FROM access_oauth_client_allowed_logout_redirect WHERE client IN (SELECT uid FROM access_oauth_client WHERE tenant = :tenant)')->execute($params);
+            foreach (['access_oauth_client', 'access_dcr_initial_access_token', 'identity_tenant_config'] as $table) {
                 $this->pdo->prepare("DELETE FROM {$table} WHERE tenant = :tenant")->execute($params);
             }
-            $this->pdo->prepare('DELETE FROM access_tenant WHERE uid = :tenant')->execute($params);
+            $this->pdo->prepare('DELETE FROM identity_tenant WHERE uid = :tenant')->execute($params);
         }
     }
 
@@ -128,7 +129,7 @@ final class DcrRegistrationFlowTest extends TestCase
         $registered = $this->register('a', $token);
         $this->assertSame(201, $registered->getStatusCode());
         $client = $this->json($registered);
-        $this->assertSame($this->tenants['a'], $this->column('SELECT tenant FROM access_trusted_client WHERE uid = :uid', $client['client_id']));
+        $this->assertSame($this->tenants['a'], $this->column('SELECT tenant FROM access_oauth_client WHERE uid = :uid', $client['client_id']));
         $this->assertSame('invalid_token', $this->json($this->register('a', $token))['error'], 'max_uses = 1');
 
         $this->assertNotNull($this->clients->findEnabledClient($this->tenantName('a'), $client['client_id']));
@@ -208,7 +209,7 @@ final class DcrRegistrationFlowTest extends TestCase
 
     private function tenantName(string $key): string
     {
-        return (string) $this->column('SELECT name FROM access_tenant WHERE uid = :uid', $this->tenants[$key]);
+        return (string) $this->column('SELECT name FROM identity_tenant WHERE uid = :uid', $this->tenants[$key]);
     }
 
     private function column(string $query, string $uid): mixed
@@ -231,30 +232,19 @@ final class DcrRegistrationFlowTest extends TestCase
     private function createTenant(string $name): string
     {
         $uid = 'tenant-' . $name;
-        $this->pdo->prepare('INSERT INTO access_tenant (uid, version, domain, enabled, mark_for_delete, name, root) VALUES (:uid, 0, :domain, 1, 0, :name, 0)')
+        $this->pdo->prepare('INSERT INTO identity_tenant (uid, version, domain, enabled, mark_for_delete, name, root) VALUES (:uid, 0, :domain, TRUE, FALSE, :name, FALSE)')
             ->execute(['uid' => $uid, 'domain' => $name . '.example.com', 'name' => $name]);
         $this->pdo->prepare(
-            'INSERT INTO access_tenant_config (uid, version, tenant, dynamic_registration_policy, allow_password_grant, force_mfa,'
+            'INSERT INTO identity_tenant_config (uid, version, tenant, dynamic_registration_policy, allow_password_grant, force_mfa,'
             . ' invitation_expiry_days, magic_link_expiry_minutes, refresh_token_max_lifetime_seconds, refresh_token_ttl_seconds,'
             . ' require_email_verification, require_pushed_authorization_requests, session_sso_ttl_seconds)'
-            . " VALUES (:uid, 0, :tenant, 'token-required', 0, 0, 7, 15, 2592000, 36000, 0, 0, 3600)"
+            . " VALUES (:uid, 0, :tenant, 'token-required', FALSE, FALSE, 7, 15, 2592000, 36000, FALSE, FALSE, 3600)"
         )->execute(['uid' => 'config-' . $name, 'tenant' => $uid]);
         return $uid;
     }
 
     private function connect(): PDO
     {
-        $config = new AppConfig();
-        $dsn = $config->get('database.url');
-        if (!is_string($dsn) || !str_starts_with($dsn, 'mysql:')) {
-            $this->markTestSkipped('MySQL integration database not configured');
-        }
-        try {
-            return new PDO($dsn, $config->get('database.username'), $config->get('database.password'), [
-                PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-            ]);
-        } catch (\PDOException) {
-            $this->markTestSkipped('MySQL integration database not available');
-        }
+        return OAuthDatabase::connect('access_dcr_initial_access_token');
     }
 }

@@ -64,11 +64,11 @@ class RoleRetrieveController
         $this->logDebug("Map entity to output dto for Role");
         $span = $this->startSpan("Map entity to output dto for Role");
         try {
-            $relyingParty = $value->getRelyingParty();
+            $resourceServer = $value->getResourceServer();
             $dto = new RoleApiDTO();
             $dto->uid = $value->getUid();
             $dto->name = $value->getName();
-            $dto->relyingParty = $relyingParty ? ['$ref' => $relyingParty->uid()] : null;
+            $dto->resourceServer = $resourceServer ? ['$ref' => $resourceServer->uid()] : null;
             $dto->version = $value->getVersion();
             return $dto;
         } catch (Throwable $ex) {

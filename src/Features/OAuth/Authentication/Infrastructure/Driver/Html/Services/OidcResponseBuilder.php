@@ -15,6 +15,7 @@ use Civi\Lughauth\Features\OAuth\Authentication\Domain\ValueObject\ScopeSet;
 use Civi\Lughauth\Features\OAuth\Client\Domain\ClientData;
 use Civi\Lughauth\Features\OAuth\Session\Domain\Gateway\SessionStoreGateway;
 use Civi\Lughauth\Features\OAuth\Session\Domain\Gateway\TemporalKeysGateway;
+use Civi\Lughauth\Features\OAuth\Session\Domain\SessionState;
 use Civi\Lughauth\Features\OAuth\Session\Domain\TemporalAuthCode;
 use Civi\Lughauth\Features\OAuth\User\Domain\PublicLoginAuthResponse;
 
@@ -70,6 +71,7 @@ class OidcResponseBuilder
         );
 
         $responseType = ResponseType::fromString($flow->responseType);
+        $session = $this->sessions->findActiveSession($auth->sessionId, $auth->issuer);
         $params = [];
         $code = null;
         if ($responseType->has('code')) {
@@ -96,7 +98,7 @@ class OidcResponseBuilder
                 auth: $auth->auth,
                 scope: ScopeSet::fromString($auth->auth->scope ?? $authRequest->scope),
                 audiences: $auth->auth->audiences ?? [],
-                session: $this->sessions->findActiveSession($auth->sessionId, $auth->issuer),
+                session: $session,
                 nonce: $flow->nonce,
             );
             $tokens = $this->tokens->authorizationResponse($grant, $responseType->has('token'), $responseType->has('id_token'), $code, $flow->state);
@@ -109,6 +111,9 @@ class OidcResponseBuilder
                 $params['id_token'] = $tokens['id_token'];
             }
         }
+
+        // OIDC Session Management: the application checks it with the check session iframe.
+        $params['session_state'] = SessionState::create($flow->clientId, $flow->redirect, $session?->publicSid ?: null);
 
         return $cookie->attach($this->cookies->clearPreSession($this->writer->success($flow, $params, $response), $flow->tenant));
     }

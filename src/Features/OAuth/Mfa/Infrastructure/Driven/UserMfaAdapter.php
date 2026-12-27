@@ -9,11 +9,11 @@ use Override;
 use Throwable;
 use RobThree\Auth\TwoFactorAuth;
 use RobThree\Auth\Providers\Qr\EndroidQrCodeProvider; // if using Endroid
-use Civi\Lughauth\Features\Access\Tenant\Domain\Gateway\TenantQueryRepositoryGateway;
-use Civi\Lughauth\Features\Access\TenantConfig\Domain\Gateway\TenantConfigQueryRepositoryGateway;
-use Civi\Lughauth\Features\Access\User\Domain\Gateway\UserCommandRepositoryGateway;
-use Civi\Lughauth\Features\Access\User\Domain\User;
-use Civi\Lughauth\Features\Access\User\Domain\ValueObject\UserSecondFactorSeedVO;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\Gateway\TenantQueryRepositoryGateway;
+use Civi\Lughauth\Features\Identity\TenantConfig\Domain\Gateway\TenantConfigQueryRepositoryGateway;
+use Civi\Lughauth\Features\Identity\User\Domain\Gateway\UserCommandRepositoryGateway;
+use Civi\Lughauth\Features\Identity\User\Domain\User;
+use Civi\Lughauth\Features\Identity\User\Domain\ValueObject\UserSecondFactorSeedVO;
 use Civi\Lughauth\Features\OAuth\Mfa\Domain\Gateway\UserMfaGateway;
 use Civi\Lughauth\Features\OAuth\Mfa\Domain\PublicLoginMfaBuildResponse;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
@@ -61,7 +61,7 @@ class UserMfaAdapter implements UserMfaGateway
             throw new NotFoundException('tenant ' . $username);
         }
         $theConfig = $this->configs->findOneByTenant($theTenant);
-        $label = $theConfig ? $theConfig->getInnerLabel() : $theTenant->getName() ;
+        $label = $theConfig ? $theConfig->getDisplayName() : $theTenant->getName() ;
         $delegated = new TwoFactorAuth(new EndroidQrCodeProvider(), $label);
         $seed = $delegated->createSecret();
         $qrCode = $delegated->getQRCodeImageAsDataUri($username, $seed);

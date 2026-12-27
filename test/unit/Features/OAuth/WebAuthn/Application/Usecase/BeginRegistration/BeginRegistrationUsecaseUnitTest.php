@@ -6,10 +6,10 @@ declare(strict_types=1);
 use PHPUnit\Framework\TestCase;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use PHPUnit\Framework\MockObject\MockObject;
-use Civi\Lughauth\Features\Access\Tenant\Domain\Tenant;
-use Civi\Lughauth\Features\Access\Tenant\Domain\Gateway\TenantQueryRepositoryGateway;
-use Civi\Lughauth\Features\Access\User\Domain\User;
-use Civi\Lughauth\Features\Access\User\Domain\Gateway\UserQueryRepositoryGateway;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\Tenant;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\Gateway\TenantQueryRepositoryGateway;
+use Civi\Lughauth\Features\Identity\User\Domain\User;
+use Civi\Lughauth\Features\Identity\User\Domain\Gateway\UserQueryRepositoryGateway;
 use Civi\Lughauth\Features\OAuth\WebAuthn\Domain\WebAuthnCredential;
 use Civi\Lughauth\Features\OAuth\WebAuthn\Domain\Gateway\WebAuthnChallengeGateway;
 use Civi\Lughauth\Features\OAuth\WebAuthn\Domain\Gateway\WebAuthnCredentialGateway;
@@ -135,7 +135,7 @@ final class BeginRegistrationUsecaseUnitTest extends TestCase
 
     private function buildUser(string $uid, string $tenantUid, string $email, string $name): User&MockObject
     {
-        $tenantRef = $this->createMock(\Civi\Lughauth\Features\Access\Tenant\Domain\TenantRef::class);
+        $tenantRef = $this->createMock(\Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef::class);
         $tenantRef->method('uid')->willReturn($tenantUid);
 
         $user = $this->createMock(User::class);

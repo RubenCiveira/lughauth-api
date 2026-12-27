@@ -9,18 +9,18 @@ use Override;
 use DateTimeImmutable;
 use InvalidArgumentException;
 use Civi\Lughauth\Shared\Value\Random;
-use Civi\Lughauth\Features\Access\User\Domain\Gateway\UserQueryRepositoryGateway;
-use Civi\Lughauth\Features\Access\User\Domain\User;
-use Civi\Lughauth\Features\Access\User\Domain\UserRef;
-use Civi\Lughauth\Features\Access\Tenant\Domain\TenantRef;
-use Civi\Lughauth\Features\Access\Tenant\Domain\Gateway\TenantQueryRepositoryGateway;
-use Civi\Lughauth\Features\Access\TrustedClient\Domain\Gateway\TrustedClientQueryRepositoryGateway;
-use Civi\Lughauth\Features\Access\TrustedClient\Domain\Gateway\TrustedClientFilter;
-use Civi\Lughauth\Features\Access\TrustedClient\Domain\TrustedClientRef;
-use Civi\Lughauth\Features\Access\UserConsentedScopes\Domain\Gateway\UserConsentedScopesFilter;
-use Civi\Lughauth\Features\Access\UserConsentedScopes\Domain\Gateway\UserConsentedScopesCommandRepositoryGateway;
-use Civi\Lughauth\Features\Access\UserConsentedScopes\Domain\UserConsentedScopes;
-use Civi\Lughauth\Features\Access\UserConsentedScopes\Domain\UserConsentedScopesAttributes;
+use Civi\Lughauth\Features\Identity\User\Domain\Gateway\UserQueryRepositoryGateway;
+use Civi\Lughauth\Features\Identity\User\Domain\User;
+use Civi\Lughauth\Features\Identity\User\Domain\UserRef;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\Gateway\TenantQueryRepositoryGateway;
+use Civi\Lughauth\Features\Access\OauthClient\Domain\Gateway\OauthClientQueryRepositoryGateway;
+use Civi\Lughauth\Features\Access\OauthClient\Domain\Gateway\OauthClientFilter;
+use Civi\Lughauth\Features\Access\OauthClient\Domain\OauthClientRef;
+use Civi\Lughauth\Features\Access\UserScopeConsent\Domain\Gateway\UserScopeConsentFilter;
+use Civi\Lughauth\Features\Access\UserScopeConsent\Domain\Gateway\UserScopeConsentCommandRepositoryGateway;
+use Civi\Lughauth\Features\Access\UserScopeConsent\Domain\UserScopeConsent;
+use Civi\Lughauth\Features\Access\UserScopeConsent\Domain\UserScopeConsentAttributes;
 use Civi\Lughauth\Features\OAuth\Consent\Domain\Gateway\ScopesConsentGateway;
 use Civi\Lughauth\Features\OAuth\Consent\Domain\ScopePermission;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
@@ -42,8 +42,8 @@ final class ScopesConsentAdapter implements ScopesConsentGateway
     public function __construct(
         private readonly UserQueryRepositoryGateway $users,
         private readonly TenantQueryRepositoryGateway $tenants,
-        private readonly TrustedClientQueryRepositoryGateway $trustedClients,
-        private readonly UserConsentedScopesCommandRepositoryGateway $consentsWrite,
+        private readonly OauthClientQueryRepositoryGateway $oauthClients,
+        private readonly UserScopeConsentCommandRepositoryGateway $consentsWrite,
     ) {
     }
 
@@ -59,19 +59,19 @@ final class ScopesConsentAdapter implements ScopesConsentGateway
         if ($userUid === null || $userUid === '') {
             throw new InvalidArgumentException("Empty user");
         }
-        $trustedClient = $this->trustedClients->retrieve(new TrustedClientFilter(code: $clientId));
-        if ($trustedClient === null) {
+        $oauthClient = $this->oauthClients->retrieve(new OauthClientFilter(code: $clientId));
+        if ($oauthClient === null) {
             throw new InvalidArgumentException("Unkown client");
         }
-        $trustedClientUid = $trustedClient->uid();
-        if ($trustedClientUid === null || $trustedClientUid === '') {
+        $oauthClientUid = $oauthClient->uid();
+        if ($oauthClientUid === null || $oauthClientUid === '') {
             throw new InvalidArgumentException("Empty client");
         }
 
         $existing = $this->consentsWrite->retrieve(
-            (new UserConsentedScopesFilter())
+            (new UserScopeConsentFilter())
                 ->withUser(new UserRef($userUid))
-                ->withTrustedClient(new TrustedClientRef($trustedClientUid))
+                ->withOauthClient(new OauthClientRef($oauthClientUid))
         );
 
         $acceptedScopes = $this->splitScopeString($existing?->getScope() ?? '');
@@ -101,17 +101,17 @@ final class ScopesConsentAdapter implements ScopesConsentGateway
             throw new InvalidArgumentException("Empty user");
         }
 
-        $trustedClient = $this->trustedClients->retrieve(new TrustedClientFilter(code: $clientId));
-        if ($trustedClient === null) {
+        $oauthClient = $this->oauthClients->retrieve(new OauthClientFilter(code: $clientId));
+        if ($oauthClient === null) {
             throw new InvalidArgumentException("Unkown client");
         }
-        $trustedClientUid = $trustedClient->uid();
-        if ($trustedClientUid === null || $trustedClientUid === '') {
+        $oauthClientUid = $oauthClient->uid();
+        if ($oauthClientUid === null || $oauthClientUid === '') {
             throw new InvalidArgumentException("Empty client");
         }
-        $filter = (new UserConsentedScopesFilter())
+        $filter = (new UserScopeConsentFilter())
             ->withUser(new UserRef($userUid))
-            ->withTrustedClient(new TrustedClientRef($trustedClientUid));
+            ->withOauthClient(new OauthClientRef($oauthClientUid));
 
         $existing = $this->consentsWrite->retrieve($filter);
         $approved = $this->normalizeScopes($approvedScopes);
@@ -122,7 +122,7 @@ final class ScopesConsentAdapter implements ScopesConsentGateway
                 $this->normalizeScopes($declinedScopes)
             ));
             $updated = $existing->update(
-                (new UserConsentedScopesAttributes())
+                (new UserScopeConsentAttributes())
                     ->scope(implode(' ', $merged))
                     ->granted(true)
                     ->decisionAt(new DateTimeImmutable())
@@ -131,11 +131,11 @@ final class ScopesConsentAdapter implements ScopesConsentGateway
             return;
         }
 
-        $entity = UserConsentedScopes::create(
-            (new UserConsentedScopesAttributes())
+        $entity = UserScopeConsent::create(
+            (new UserScopeConsentAttributes())
                 ->uid(Random::comb())
                 ->user(new UserRef($userUid))
-                ->trustedClient(new TrustedClientRef($trustedClientUid))
+                ->oauthClient(new OauthClientRef($oauthClientUid))
                 ->scope(implode(' ', $approved))
                 ->granted(true)
                 ->decisionAt(new DateTimeImmutable())

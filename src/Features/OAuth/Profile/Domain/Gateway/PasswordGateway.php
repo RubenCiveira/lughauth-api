@@ -27,4 +27,10 @@ interface PasswordGateway
      * (or throws) when validation or persistence fails.
      */
     public function changePassword(string $userUid, string $tenant, string $oldPass, string $newPass): bool;
+
+    /**
+     * Whether the password is the current one of the user, to confirm a sensitive operation of
+     * the profile (OIDC-22). Never throws: an unknown user or tenant is false.
+     */
+    public function verify(string $userUid, string $tenant, string $password): bool;
 }

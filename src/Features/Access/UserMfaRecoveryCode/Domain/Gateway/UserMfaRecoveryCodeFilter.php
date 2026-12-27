@@ -5,7 +5,7 @@ declare(strict_types=1);
 
 namespace Civi\Lughauth\Features\Access\UserMfaRecoveryCode\Domain\Gateway;
 
-use Civi\Lughauth\Features\Access\User\Domain\UserRef;
+use Civi\Lughauth\Features\Identity\User\Domain\UserRef;
 
 class UserMfaRecoveryCodeFilter
 {

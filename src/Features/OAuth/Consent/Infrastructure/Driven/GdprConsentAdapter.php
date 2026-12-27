@@ -9,19 +9,19 @@ use DateTimeImmutable;
 use Override;
 use InvalidArgumentException;
 use Civi\Lughauth\Shared\Value\Random;
-use Civi\Lughauth\Features\Access\Tenant\Domain\Gateway\TenantQueryRepositoryGateway;
-use Civi\Lughauth\Features\Access\Tenant\Domain\TenantRef;
-use Civi\Lughauth\Features\Access\User\Domain\Gateway\UserQueryRepositoryGateway;
-use Civi\Lughauth\Features\Access\User\Domain\User;
-use Civi\Lughauth\Features\Access\User\Domain\UserRef;
-use Civi\Lughauth\Features\Access\ConsentPurpose\Domain\ConsentPurpose;
-use Civi\Lughauth\Features\Access\ConsentPurpose\Domain\ConsentPurposeRef;
-use Civi\Lughauth\Features\Access\ConsentPurpose\Domain\Gateway\ConsentPurposeFilter;
-use Civi\Lughauth\Features\Access\ConsentPurpose\Domain\Gateway\ConsentPurposeQueryRepositoryGateway;
-use Civi\Lughauth\Features\Access\UserConsentPurposes\Domain\Gateway\UserConsentPurposesFilter;
-use Civi\Lughauth\Features\Access\UserConsentPurposes\Domain\Gateway\UserConsentPurposesCommandRepositoryGateway;
-use Civi\Lughauth\Features\Access\UserConsentPurposes\Domain\UserConsentPurposes;
-use Civi\Lughauth\Features\Access\UserConsentPurposes\Domain\UserConsentPurposesAttributes;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\Gateway\TenantQueryRepositoryGateway;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
+use Civi\Lughauth\Features\Identity\User\Domain\Gateway\UserQueryRepositoryGateway;
+use Civi\Lughauth\Features\Identity\User\Domain\User;
+use Civi\Lughauth\Features\Identity\User\Domain\UserRef;
+use Civi\Lughauth\Features\Identity\ConsentPurpose\Domain\ConsentPurpose;
+use Civi\Lughauth\Features\Identity\ConsentPurpose\Domain\ConsentPurposeRef;
+use Civi\Lughauth\Features\Identity\ConsentPurpose\Domain\Gateway\ConsentPurposeFilter;
+use Civi\Lughauth\Features\Identity\ConsentPurpose\Domain\Gateway\ConsentPurposeQueryRepositoryGateway;
+use Civi\Lughauth\Features\Identity\UserPurposeConsent\Domain\Gateway\UserPurposeConsentFilter;
+use Civi\Lughauth\Features\Identity\UserPurposeConsent\Domain\Gateway\UserPurposeConsentCommandRepositoryGateway;
+use Civi\Lughauth\Features\Identity\UserPurposeConsent\Domain\UserPurposeConsent;
+use Civi\Lughauth\Features\Identity\UserPurposeConsent\Domain\UserPurposeConsentAttributes;
 use Civi\Lughauth\Features\OAuth\Consent\Domain\Gateway\GdprConsentGateway;
 use Civi\Lughauth\Features\OAuth\Consent\Domain\GdprConsentPurposeItem;
 
@@ -42,7 +42,7 @@ final class GdprConsentAdapter implements GdprConsentGateway
         private readonly TenantQueryRepositoryGateway $tenants,
         private readonly UserQueryRepositoryGateway $users,
         private readonly ConsentPurposeQueryRepositoryGateway $consentPurposes,
-        private readonly UserConsentPurposesCommandRepositoryGateway $userConsentPurposesWrite,
+        private readonly UserPurposeConsentCommandRepositoryGateway $userPurposeConsentWrite,
     ) {
     }
 
@@ -81,8 +81,8 @@ final class GdprConsentAdapter implements GdprConsentGateway
                 continue;
             }
 
-            $existing = $this->userConsentPurposesWrite->retrieve(
-                (new UserConsentPurposesFilter())
+            $existing = $this->userPurposeConsentWrite->retrieve(
+                (new UserPurposeConsentFilter())
                     ->withUser(new UserRef($userUid))
                     ->withConsentPurpose(new ConsentPurposeRef($purposeUid))
             );
@@ -142,26 +142,26 @@ final class GdprConsentAdapter implements GdprConsentGateway
                 continue;
             }
 
-            $existing = $this->userConsentPurposesWrite->retrieve(
-                (new UserConsentPurposesFilter())
+            $existing = $this->userPurposeConsentWrite->retrieve(
+                (new UserPurposeConsentFilter())
                     ->withUser(new UserRef($userUid))
                     ->withConsentPurpose(new ConsentPurposeRef($purposeUid))
             );
 
             if ($existing !== null) {
                 $updated = $existing->update(
-                    (new UserConsentPurposesAttributes())
+                    (new UserPurposeConsentAttributes())
                         ->granted((bool) $granted)
                         ->decisionAt(new DateTimeImmutable())
                         ->ipAddress($ipAddress)
                         ->userAgent($userAgent)
                 );
-                $this->userConsentPurposesWrite->update($existing, $updated);
+                $this->userPurposeConsentWrite->update($existing, $updated);
                 continue;
             }
 
-            $entity = UserConsentPurposes::create(
-                (new UserConsentPurposesAttributes())
+            $entity = UserPurposeConsent::create(
+                (new UserPurposeConsentAttributes())
                     ->uid(Random::comb())
                     ->user(new UserRef($userUid))
                     ->consentPurpose(new ConsentPurposeRef($purposeUid))
@@ -170,7 +170,7 @@ final class GdprConsentAdapter implements GdprConsentGateway
                     ->ipAddress($ipAddress)
                     ->userAgent($userAgent)
             );
-            $this->userConsentPurposesWrite->create($entity);
+            $this->userPurposeConsentWrite->create($entity);
         }
     }
 

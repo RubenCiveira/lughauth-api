@@ -8,8 +8,8 @@ namespace Civi\Lughauth\Features\OAuth\User\Application\Listener;
 use Throwable;
 use Civi\Lughauth\Shared\AppConfig;
 use Civi\Lughauth\Shared\Context;
-use Civi\Lughauth\Features\Access\Tenant\Domain\TenantRef;
-use Civi\Lughauth\Features\Document\Template\Domain\TemplateChannelOptions;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
+use Civi\Lughauth\Features\Template\Template\Domain\TemplateChannelOptions;
 use Civi\Lughauth\Features\Notification\Outbox\Application\Usecase\Enqueue\EnqueueNotificationCommand;
 use Civi\Lughauth\Features\Notification\Outbox\Application\Usecase\Enqueue\EnqueueNotificationUsecase;
 use Civi\Lughauth\Features\OAuth\Authentication\Domain\AuthenticationResult;
@@ -20,14 +20,13 @@ use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
  *
  * This listener is invoked with the AuthenticationResult produced at the end of the
  * authentication flow.  When the result is valid (i.e. the login succeeded) it enqueues
- * an urgent outbox notification using the "user.login" template, which typically sends
- * an email to a configured security-alert recipient informing them of the login event.
+ * an urgent outbox notification using the "user.login" template, sent to the address of the
+ * account (nothing when it has none), as Quarkus, Spring Boot and Rust do.  Before, it went to a
+ * fixed address written in the code.
  *
- * The recipient address is currently hard-coded for development purposes; the commented-out
- * code block shows the intended production path where the recipient is read from the
- * application configuration via AppConfig.  Failures to enqueue the notification are
- * caught and logged as errors so that a notification infrastructure outage does not
- * prevent the authentication response from reaching the user.
+ * No plugin registers it yet: OAuthPlugin does not wire it.  Failures to enqueue the notification
+ * are caught and logged as errors so that a notification infrastructure outage does not prevent
+ * the authentication response from reaching the user.
  */
 class NotifyLogin
 {
@@ -53,8 +52,7 @@ class NotifyLogin
             return;
         }
 
-        $recipient = 'rubenciveira@gmail.com';
-        // trim((string) $this->config->get('oidc.notify.login.to', (string) $this->config->get('mailer.from.email', '')));
+        $recipient = trim((string) $auth->email);
         if ($recipient === '') {
             return;
         }

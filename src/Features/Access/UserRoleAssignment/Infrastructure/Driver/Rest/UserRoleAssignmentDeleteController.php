@@ -18,9 +18,9 @@ use Civi\Lughauth\Shared\Infrastructure\LongTask\TaskKey;
 use Civi\Lughauth\Features\Access\UserRoleAssignment\Application\Usecase\Delete\UserRoleAssignmentDeleteUsecase;
 use Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\Gateway\UserRoleAssignmentFilter;
 use Civi\Lughauth\Features\Access\UserRoleAssignment\Infrastructure\Driver\Batch\UserRoleAssignmentTaskDelete;
-use Civi\Lughauth\Features\Access\User\Domain\UserRef;
-use Civi\Lughauth\Features\Access\RelyingParty\Domain\RelyingPartyRef;
-use Civi\Lughauth\Features\Access\TrustedClient\Domain\TrustedClientRef;
+use Civi\Lughauth\Features\Identity\User\Domain\UserRef;
+use Civi\Lughauth\Features\Access\ResourceServer\Domain\ResourceServerRef;
+use Civi\Lughauth\Features\Access\OauthClient\Domain\OauthClientRef;
 
 class UserRoleAssignmentDeleteController
 {
@@ -80,10 +80,10 @@ class UserRoleAssignmentDeleteController
                 search: $params['search'] ?? null,
                 user: isset($params['user']) ? new UserRef($params['user']) : null,
                 users: isset($params['users']) ? explode(",", $params['users']) : null,
-                relyingParty: isset($params['relying-party']) ? new RelyingPartyRef($params['relying-party']) : null,
-                relyingParties: isset($params['relying-parties']) ? explode(",", $params['relying-parties']) : null,
-                trustedClient: isset($params['trusted-client']) ? new TrustedClientRef($params['trusted-client']) : null,
-                trustedClients: isset($params['trusted-clients']) ? explode(",", $params['trusted-clients']) : null,
+                resourceServer: isset($params['resource-server']) ? new ResourceServerRef($params['resource-server']) : null,
+                resourceServers: isset($params['resource-servers']) ? explode(",", $params['resource-servers']) : null,
+                oauthClient: isset($params['oauth-client']) ? new OauthClientRef($params['oauth-client']) : null,
+                oauthClients: isset($params['oauth-clients']) ? explode(",", $params['oauth-clients']) : null,
             );
             $res = $this->runner->run(UserRoleAssignmentTaskDelete::class, ['filter' => $filter]);
             $encoded = json_encode($res);

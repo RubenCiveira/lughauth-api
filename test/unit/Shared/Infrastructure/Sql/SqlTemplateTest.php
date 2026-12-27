@@ -764,5 +764,32 @@ namespace {
              */
             $this->assertFalse($result);
         }
+
+        /**
+         * An enum of the model is bound by its value, as the filters of compound keys pass them.
+         */
+        public function testBindsABackedEnumByItsValue(): void
+        {
+            $pdo = new \PDO('sqlite::memory:');
+            $pdo->exec("CREATE TABLE t (purpose TEXT)");
+            $pdo->exec("INSERT INTO t VALUES ('b')");
+            $template = new SqlTemplate($pdo);
+
+            $found = $template->findOne(
+                'SELECT purpose FROM t WHERE purpose = :purpose',
+                [new SqlParam(name: 'purpose', value: SqlTemplateTestOption::B, type: SqlParam::STR)],
+                fn (array $row): string => $row['purpose']
+            );
+
+            $this->assertSame('b', $found);
+        }
+    }
+}
+
+namespace {
+    enum SqlTemplateTestOption: string
+    {
+        case A = 'a';
+        case B = 'b';
     }
 }

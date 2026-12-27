@@ -5,8 +5,7 @@ declare(strict_types=1);
 
 namespace Civi\Lughauth\Features\OAuth\User\Application\Listener;
 
-use Civi\Lughauth\Features\Access\User\Domain\Event\UserCreateEvent;
-use Civi\Lughauth\Features\Notification\Message\Application\Usecase\SendMessage;
+use Civi\Lughauth\Features\Identity\User\Domain\Event\UserCreateEvent;
 use Civi\Lughauth\Features\Notification\Outbox\Application\Usecase\Enqueue\EnqueueNotificationUsecase;
 
 /**
@@ -37,15 +36,6 @@ class NotifyCreate
      */
     public function __invoke(UserCreateEvent $auth)
     {
-        /*
-        $message = new Message(
-            targetName: 'Ruben Civeira',
-            targetAddress: 'rubenciveira@gmail.com',
-            subject: 'Se ha credo el usuario ' . $auth->payload->getName(),
-            txtContent: 'Como estas',
-            htmlContent: '<h1>Como estas</h1>'
-        );
-        $this->sender->send($message);
-        */
+        // extension point: no notification yet
     }
 }

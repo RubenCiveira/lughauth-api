@@ -5,6 +5,7 @@ declare(strict_types=1);
 
 namespace Civi\Lughauth\Features\OAuth\User\Infrastructure\Driven;
 
+use Civi\Lughauth\Features\OAuth\Profile\Domain\Gateway\SessionsGateway;
 use Override;
 use Throwable;
 use DateInterval;
@@ -14,13 +15,15 @@ use Civi\Lughauth\Shared\Security\PasswordHasher;
 use Civi\Lughauth\Shared\Security\SecretDigester;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
 use Civi\Lughauth\Shared\Observability\TracerAwareTrait;
-use Civi\Lughauth\Features\Access\User\Domain\Gateway\UserCommandRepositoryGateway;
-use Civi\Lughauth\Features\Access\UserAccessTemporalCode\Domain\Gateway\UserAccessTemporalCodeCommandRepositoryGateway;
-use Civi\Lughauth\Features\Access\TenantConfig\Domain\Gateway\TenantConfigQueryRepositoryGateway;
-use Civi\Lughauth\Features\Access\Tenant\Domain\TenantRef;
+use Civi\Lughauth\Features\Identity\User\Domain\Gateway\UserCommandRepositoryGateway;
+use Civi\Lughauth\Features\Access\UserVerificationCode\Domain\Gateway\UserVerificationCodeCommandRepositoryGateway;
+use Civi\Lughauth\Features\Access\UserVerificationCode\Domain\UserVerificationCodePurposeOptions;
+use Civi\Lughauth\Features\Identity\TenantConfig\Domain\Gateway\TenantConfigQueryRepositoryGateway;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
 use Civi\Lughauth\Features\OAuth\Authentication\Domain\AuthenticationResult;
 use Civi\Lughauth\Shared\Exception\OptimistLockException;
 use Civi\Lughauth\Features\OAuth\Authentication\Domain\Exception\LoginException;
+use Civi\Lughauth\Features\OAuth\Common\Application\MailsPerAccount;
 use Civi\Lughauth\Features\OAuth\Common\Infrastructure\Driven\UserLoaderAdapter;
 use Civi\Lughauth\Features\OAuth\User\Domain\Gateway\ChangePasswordGateway;
 use Civi\Lughauth\Features\OAuth\User\Domain\RecoveryNotificationData;
@@ -34,10 +37,12 @@ class ChangePasswordAdapter implements ChangePasswordGateway
         private readonly UserLoaderAdapter $users,
         private readonly TenantConfigQueryRepositoryGateway $configs,
         private readonly UserCommandRepositoryGateway $repository,
-        private readonly UserAccessTemporalCodeCommandRepositoryGateway $codes,
+        private readonly UserVerificationCodeCommandRepositoryGateway $codes,
         private readonly PasswordHasher $hasher,
         private readonly SecretDigester $digester,
         private readonly Random $randomizer,
+        private readonly MailsPerAccount $mails,
+        private readonly SessionsGateway $sessions,
     ) {
     }
 
@@ -50,15 +55,20 @@ class ChangePasswordAdapter implements ChangePasswordGateway
             $verify = md5($this->randomizer->comb());
             $theTenant = $this->users->checkTenant($tenant, $username);
             $theUser = $this->users->checkUserNameOrEmail($theTenant, $username);
-            $expiresAt = new DateTimeImmutable()->add(new DateInterval("P1D"));
-            $recoveryUrl = str_ends_with($url, '=') ? $url . $verify : $url;
-            $code = $this->users->userCodeForUpdate($theUser);
-            $this->users->updateCode($code->generatePasswordRecover($url, $this->digester, $verify, $expiresAt));
-            $this->logInfo('OIDC change-password recovery code generated', ['tenant' => $tenant]);
             $email = $theUser->getEmail();
             if ($email === null || $email === '') {
                 return null;
             }
+            if (!$this->mails->allow($theUser->uid(), UserVerificationCodePurposeOptions::PASSWORD_RECOVERY->name)) {
+                // the account already received its emails (OIDC-23): the pending code stays valid
+                $this->logInfo('OIDC change-password recovery email limit reached', ['tenant' => $tenant]);
+                return null;
+            }
+            $expiresAt = new DateTimeImmutable()->add(new DateInterval("P1D"));
+            $recoveryUrl = str_ends_with($url, '=') ? $url . $verify : $url;
+            $code = $this->users->verificationCodeForUpdate($theUser, UserVerificationCodePurposeOptions::PASSWORD_RECOVERY);
+            $this->users->updateVerificationCode($code->generate($this->digester, $verify, $url, $expiresAt));
+            $this->logInfo('OIDC change-password recovery code generated', ['tenant' => $tenant]);
             return new RecoveryNotificationData(
                 email: $email,
                 name: $theUser->getName() ?? $email,
@@ -86,7 +96,7 @@ class ChangePasswordAdapter implements ChangePasswordGateway
         try {
             $theTenant = $this->users->checkTenant($tenant, '-');
             $conf = $this->configs->findOneByTenant($theTenant);
-            $allowed = ($conf && $conf->isAllowRecoverPass());
+            $allowed = ($conf && $conf->isPasswordRecoveryEnabled());
             $this->logDebug('OIDC change-password allow-recover result', ['tenant' => $tenant, 'allowed' => $allowed ? 'true' : 'false']);
             return $allowed;
         } catch (Throwable $ex) {
@@ -106,13 +116,12 @@ class ChangePasswordAdapter implements ChangePasswordGateway
         try {
             $theTenant = $this->users->checkTenant($tenant, $code);
             [$user, $userCode] = $this->users->checkUserByRecoveryCode($theTenant, $code);
-            if (!$userCode->verifyRecoveryCode($this->digester, $code)) {
-                $this->logWarning('OIDC change-password recovery code mismatch', ['tenant' => $tenant]);
-                return null;
-            }
-            $this->codes->update($userCode, $userCode->resetPasswordRecover());
+            $this->codes->update($userCode, $userCode->reset());
             $this->repository->update($user, $user->changePassword($this->hasher, $newPass));
-            $this->logInfo('OIDC change-password via recovery code ok', ['tenant' => $tenant, 'username' => $user->getName()]);
+            // Whoever recovers the password suspects someone else has it: every session goes, and the
+            // refresh tokens bound to them (OIDC-31).
+            $closed = $this->sessions->revokeAllBut((string) $user->uid(), null);
+            $this->logInfo('OIDC change-password via recovery code ok', ['tenant' => $tenant, 'username' => $user->getName(), 'sessions_closed' => $closed]);
             return $user->getName();
         } catch (Throwable $ex) {
             $span->recordException($ex);

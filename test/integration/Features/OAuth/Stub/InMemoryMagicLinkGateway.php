@@ -32,10 +32,10 @@ final class InMemoryMagicLinkGateway implements MagicLinkGateway
     }
 
     #[Override]
-    public function markUsed(string $uid): void
+    public function markUsed(string $uid): bool
     {
         foreach ($this->links as $hash => $link) {
-            if ($link->uid === $uid) {
+            if ($link->uid === $uid && $link->usedAt === null) {
                 $this->links[$hash] = new MagicLink(
                     uid: $link->uid,
                     tenantId: $link->tenantId,
@@ -50,9 +50,10 @@ final class InMemoryMagicLinkGateway implements MagicLinkGateway
                     expiresAt: $link->expiresAt,
                     usedAt: new DateTimeImmutable(),
                 );
-                return;
+                return true;
             }
         }
+        return false;
     }
 
     public function last(): ?MagicLink

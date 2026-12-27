@@ -55,7 +55,7 @@ class RolePlugin extends MicroPlugin
             $handler->registerResourceAction("role", "delete", "WRITE");
 
             $handler->registerResourceAttribute("role", "name", "MANAGE");
-            $handler->registerResourceAttribute("role", "relyingParty", "MANAGE");
+            $handler->registerResourceAttribute("role", "resourceServer", "MANAGE");
             $handler->registerResourceAttribute("role", "version", "MANAGE");
         }, StartupProcessor::before(SecurityPlugin::STARTUP_ORDER));
     }

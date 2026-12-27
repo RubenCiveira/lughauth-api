@@ -5,6 +5,7 @@ declare(strict_types=1);
 
 namespace Civi\Lughauth\Features\OAuth\Device\Infrastructure\Driver\Html;
 
+use Civi\Lughauth\Features\OAuth\Common\Application\FailedAttemptsByIp;
 use DateTimeImmutable;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
@@ -47,7 +48,8 @@ class DeviceVerificationHtml
         private readonly HtmlSecurer $securer,
         private readonly DecorateHtml $decorator,
         private readonly OidcCookieManager $cookies,
-        private readonly OidcStepRouter $router
+        private readonly OidcStepRouter $router,
+        private readonly FailedAttemptsByIp $attempts
     ) {
     }
 
@@ -64,7 +66,7 @@ class DeviceVerificationHtml
             return $this->renderUserCodeForm($request, $response, null, $tenant);
         }
 
-        $record = $this->deviceAuth->findByUserCode($tenant, $userCode);
+        $record = $this->findUserCode($tenant, $userCode);
         if (!$record) {
             return $this->renderUserCodeForm($request, $response, 'Invalid user code', $tenant);
         }
@@ -104,7 +106,7 @@ class DeviceVerificationHtml
             return $response->withStatus(302)->withHeader('Location', $url);
         }
 
-        $record = $this->deviceAuth->findByUserCode($tenant, $queryCode);
+        $record = $this->findUserCode($tenant, $queryCode);
         if (!$record) {
             return $this->renderUserCodeForm($request, $response, 'Invalid user code', $tenant);
         }
@@ -278,6 +280,23 @@ class DeviceVerificationHtml
             throw new UnauthorizedException();
         }
         return $result;
+    }
+
+    /**
+     * Looks the user code up under the limit per IP (OIDC-07): a code that does not exist counts as
+     * a failed attempt, and an IP that spent its failures gets "invalid" without a lookup, so the
+     * short user codes cannot be guessed by brute force.
+     */
+    private function findUserCode(string $tenant, string $userCode): ?DeviceAuthorization
+    {
+        if ($this->attempts->exhausted($tenant)) {
+            return null;
+        }
+        $record = $this->deviceAuth->findByUserCode($tenant, $userCode);
+        if ($record === null) {
+            $this->attempts->failed($tenant);
+        }
+        return $record;
     }
 
     private function normalizeUserCode(string $userCode): string

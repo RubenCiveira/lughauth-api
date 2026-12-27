@@ -7,7 +7,7 @@ namespace Civi\Lughauth\Features\Access\Role\Infrastructure\Driven;
 
 use Override;
 use Throwable;
-use Civi\Lughauth\Features\Access\RelyingParty\Domain\RelyingPartyRef;
+use Civi\Lughauth\Features\Access\ResourceServer\Domain\ResourceServerRef;
 use Civi\Lughauth\Features\Access\Role\Infrastructure\Connector\Pdo\RolePdoConnector;
 use Civi\Lughauth\Features\Access\Role\Domain\Gateway\RoleQueryRepositoryGateway;
 use Civi\Lughauth\Features\Access\Role\Domain\Gateway\RoleSlide;
@@ -110,12 +110,12 @@ class RoleQueryRepositoryAdapter implements RoleQueryRepositoryGateway
         }
     }
     #[Override]
-    public function findOneByRelyingPartyAndName(?RelyingPartyRef $relyingParty, string $name): ?Role
+    public function findOneByResourceServerAndName(?ResourceServerRef $resourceServer, string $name): ?Role
     {
-        $this->logDebug("Find on by relying party name for Role on adapter");
-        $span = $this->startSpan("Find on by relying party name for Role on adapter");
+        $this->logDebug("Find on by resource server name for Role on adapter");
+        $span = $this->startSpan("Find on by resource server name for Role on adapter");
         try {
-            return $this->conn->retrieve(new RoleFilter(relyingPartyAndName: RoleFilter::relyingPartyAndNameFilter(relyingParty: $relyingParty, name: $name)));
+            return $this->conn->retrieve(new RoleFilter(resourceServerAndName: RoleFilter::resourceServerAndNameFilter(resourceServer: $resourceServer, name: $name)));
         } catch (Throwable $ex) {
             $span->recordException($ex);
             throw $ex;

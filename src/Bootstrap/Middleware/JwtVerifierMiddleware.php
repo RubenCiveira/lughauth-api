@@ -173,6 +173,8 @@ class JwtVerifierMiddleware
         try {
             $claims = $this->remoteClaims($token);
             AccessTokenClaims::assertActive($claims);
+            // Only the Bearer scheme reaches here: a token bound to a DPoP key is not valid with it.
+            AccessTokenClaims::assertBearer($claims);
             AccessTokenClaims::assertIssuerAndTenant($claims);
             if ($this->requiredIssuer !== null && $this->requiredIssuer !== '' && $claims['iss'] !== $this->requiredIssuer) {
                 throw new UnauthorizedException(message: 'The issuer is not valid.');

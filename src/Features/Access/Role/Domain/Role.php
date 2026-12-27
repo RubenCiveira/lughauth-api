@@ -8,38 +8,38 @@ namespace Civi\Lughauth\Features\Access\Role\Domain;
 use Civi\Lughauth\Features\Access\Role\Domain\ValueObject\RoleUidVO;
 use Civi\Lughauth\Features\Access\Role\Domain\ValueObject\RoleNameVO;
 use Civi\Lughauth\Features\Access\Role\Domain\ValueObject\Accessor\RoleNameAccessor;
-use Civi\Lughauth\Features\Access\Role\Domain\ValueObject\RoleRelyingPartyVO;
-use Civi\Lughauth\Features\Access\Role\Domain\ValueObject\Accessor\RoleRelyingPartyAccessor;
+use Civi\Lughauth\Features\Access\Role\Domain\ValueObject\RoleResourceServerVO;
+use Civi\Lughauth\Features\Access\Role\Domain\ValueObject\Accessor\RoleResourceServerAccessor;
 use Civi\Lughauth\Features\Access\Role\Domain\ValueObject\RoleVersionVO;
 use Civi\Lughauth\Features\Access\Role\Domain\ValueObject\Accessor\RoleVersionAccessor;
 use Civi\Lughauth\Features\Access\Role\Domain\Event\RoleCreateEvent;
 use Civi\Lughauth\Features\Access\Role\Domain\Event\RoleUpdateEvent;
 use Civi\Lughauth\Features\Access\Role\Domain\Event\RoleDeleteEvent;
-use Civi\Lughauth\Features\Access\RelyingParty\Domain\RelyingPartyRef;
+use Civi\Lughauth\Features\Access\ResourceServer\Domain\ResourceServerRef;
 
 class Role extends RoleRef
 {
     use RoleNameAccessor;
-    use RoleRelyingPartyAccessor;
+    use RoleResourceServerAccessor;
     use RoleVersionAccessor;
     private array $recordedEvents = [];
 
     public function __construct(
         RoleUidVO|string $uid,
         RoleNameVO|string $name,
-        RoleRelyingPartyVO|RelyingPartyRef|null $relyingParty = null,
+        RoleResourceServerVO|ResourceServerRef|null $resourceServer = null,
         RoleVersionVO|int|null $version = null,
     ) {
         parent::__construct($uid);
         $this->_name = RoleNameVO::from($name);
-        $this->_relyingParty = null === $relyingParty ? RoleRelyingPartyVO::empty() : RoleRelyingPartyVO::from($relyingParty);
+        $this->_resourceServer = null === $resourceServer ? RoleResourceServerVO::empty() : RoleResourceServerVO::from($resourceServer);
         $this->_version = null === $version ? RoleVersionVO::empty() : RoleVersionVO::from($version);
     }
     public function replace(RoleAttributes $values): Role
     {
         $value = clone $this;
         $value->_name = $values->getNameOrCurrent($this->_name);
-        $value->_relyingParty = $values->getRelyingPartyOrCurrent($this->_relyingParty);
+        $value->_resourceServer = $values->getResourceServerOrCurrent($this->_resourceServer);
         $value->_version = $values->getVersionOrCurrent($this->_version);
         return $value;
     }
@@ -70,9 +70,9 @@ class Role extends RoleRef
         $data = [];
         $data['uid'] = $this->uid();
         $data['name'] = $this->getName();
-        $relyingParty = $this->getRelyingParty();
-        if (null !== $relyingParty) {
-            $data['relyingParty'] = ['$ref' => $relyingParty->uid() ];
+        $resourceServer = $this->getResourceServer();
+        if (null !== $resourceServer) {
+            $data['resourceServer'] = ['$ref' => $resourceServer->uid() ];
         }
         $data['version'] = $this->getVersion();
         return $data;
@@ -82,7 +82,7 @@ class Role extends RoleRef
         return (new RoleAttributes())
           ->uid($this->uid())
           ->name($this->_name)
-          ->relyingParty($this->_relyingParty)
+          ->resourceServer($this->_resourceServer)
           ->version($this->_version);
     }
     public function getTheEvents(): array

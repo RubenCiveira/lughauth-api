@@ -6,6 +6,8 @@ declare(strict_types=1);
 namespace Civi\Lughauth\Features\OAuth\Session\Domain\Gateway;
 
 use Closure;
+use Civi\Lughauth\Features\OAuth\Session\Domain\Exception\AuthorizationCodeReplayed;
+use Civi\Lughauth\Features\OAuth\Session\Domain\IssuedTokens;
 use Civi\Lughauth\Features\OAuth\Session\Domain\TemporalAuthCode;
 
 /**
@@ -39,10 +41,16 @@ interface TemporalKeysGateway
     public function verifyCypher(string $token): ?string;
 
     /**
-     * Verifies a compact-serialised HS256 JWT and returns the 'identity' claim value on success.
-     * Falls back to the previous key if verification with the current key fails; returns null on total failure.
+     * Verifies the proof of the browser (the csid): an ES256 JWS signed with the non-extractable
+     * P-256 key of the browser. Returns its identity, the thumbprint of the key, or null.
      */
     public function verifyToken(string $token): ?string;
+
+    /**
+     * Verifies a proof signed over the challenge of a session page issued less than five minutes
+     * ago (SessionChallenge): the one reusing a session needs, so an old proof does not reuse it.
+     */
+    public function verifyFreshToken(string $token): ?string;
 
     /**
      * Stores a TemporalAuthCode under a fresh UUID with a 3-minute TTL and returns the code string.
@@ -53,11 +61,24 @@ interface TemporalKeysGateway
     /**
      * Atomically validates and consumes one unexpired authorization code. The validator runs
      * while the row is locked and must throw on rejection; a rejected code is not consumed.
-     * Returns null if it is missing, expired, or another request already consumed it.
+     * Returns null if it is missing or expired.
+     *
+     * A redeemed code is kept, marked as consumed, while the tokens issued with it live. When it
+     * comes back and the validator accepts it (the same client, redirect and PKCE verifier) it is
+     * a replay: AuthorizationCodeReplayed carries the tokens recorded by recordIssuedTokens, which
+     * the caller revokes (RFC 6749 §4.1.2). A request the validator rejects revokes nothing, so
+     * whoever only saw the code cannot revoke the tokens of the legitimate client.
      *
      * @param Closure(TemporalAuthCode): void $validate
+     * @throws AuthorizationCodeReplayed when the code was already redeemed
      */
     public function consumeTemporalAuthCode(string $code, Closure $validate): ?TemporalAuthCode;
+
+    /**
+     * Records the tokens issued with a redeemed code, and keeps the code until they expire, so a
+     * replay can revoke them.
+     */
+    public function recordIssuedTokens(string $code, IssuedTokens $issued): void;
 
     /**
      * Deletes the authorization codes whose TTL has elapsed (OAuthCleanupScheduler); an expired

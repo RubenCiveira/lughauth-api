@@ -6,13 +6,14 @@ declare(strict_types=1);
 namespace Tests\integration\Features\OAuth;
 
 use PDO;
+use Tests\integration\Features\OAuth\Support\OAuthDatabase;
 use Ramsey\Uuid\Uuid;
 use Civi\Lughauth\Features\OAuth\Authentication\Domain\AuthenticationResult;
 use Civi\Lughauth\Features\OAuth\Authentication\Domain\ChallengesState;
 use Civi\Lughauth\Features\OAuth\Client\Domain\ClientData;
 use Civi\Lughauth\Features\OAuth\Profile\Infrastructure\Driven\SessionsAdapter;
+use Civi\Lughauth\Features\OAuth\Session\Domain\SessionKey;
 use Civi\Lughauth\Features\OAuth\Session\Infrastructure\Driven\SessionStoreSqlAdapter;
-use Civi\Lughauth\Shared\AppConfig;
 use PHPUnit\Framework\TestCase;
 use Civi\Lughauth\Shared\Security\AcrValues;
 
@@ -34,7 +35,9 @@ final class SessionStoreSqlAdapterTest extends TestCase
                 PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
             ]);
             $store = new Civi\Lughauth\Features\OAuth\Session\Infrastructure\Driven\SessionStoreSqlAdapter($pdo, \Civi\Lughauth\Shared\Security\AcrValues::defaults());
-            time_sleep_until((float) $startAt);
+            if ((float) $startAt > microtime(true)) {
+                time_sleep_until((float) $startAt);
+            }
             $store->addSessionClient($session, $issuer, $clientId);
             echo 'joined';
         } catch (Throwable $error) {
@@ -52,7 +55,7 @@ final class SessionStoreSqlAdapterTest extends TestCase
         }
         $delete = $this->connect()->prepare('DELETE FROM _oauth_session WHERE session = :session');
         foreach ($this->sessions as $session) {
-            $delete->execute(['session' => $session]);
+            $delete->execute(['session' => SessionKey::of($session)]);
         }
     }
 
@@ -122,7 +125,7 @@ final class SessionStoreSqlAdapterTest extends TestCase
         $store = new SessionStoreSqlAdapter($pdo, \Civi\Lughauth\Shared\Security\AcrValues::defaults());
         $session = $this->openSession($store, ['pwd']);
         $pdo->prepare('UPDATE _oauth_session SET auth_time = :old WHERE session = :session')
-            ->execute(['old' => (new \DateTimeImmutable('-2 hours'))->format('Y-m-d H:i:s'), 'session' => $session]);
+            ->execute(['old' => (new \DateTimeImmutable('-2 hours'))->format('Y-m-d H:i:s'), 'session' => SessionKey::of($session)]);
 
         $store->renewAuthentication($session, 'https://issuer.example/other-tenant', ['mfa']);
         $this->assertLessThan(time() - 3600, $store->loadSession($session)?->authTime?->getTimestamp());
@@ -163,8 +166,28 @@ final class SessionStoreSqlAdapterTest extends TestCase
         $this->assertNull($store->loadSession($session));
     }
 
+    public function testAPasswordChangeRevokesEverySessionOfTheUserButTheKeptOne(): void
+    {
+        $pdo = $this->connect();
+        $store = new SessionStoreSqlAdapter($pdo, \Civi\Lughauth\Shared\Security\AcrValues::defaults());
+        $profile = new SessionsAdapter($pdo);
+        $user = Uuid::uuid4()->toString();
+        $kept = $this->openSession($store, userId: $user);
+        $other = $this->openSession($store, userId: $user);
+        $someoneElse = $this->openSession($store);
+        $keptSid = $store->loadSession($kept)?->publicSid;
+
+        $this->assertSame(1, $profile->revokeAllBut($user, $keptSid));
+        $this->assertNotNull($store->loadSession($kept), 'the browser that changed it stays');
+        $this->assertNull($store->loadSession($other), 'the other browser is out (OIDC-31)');
+        $this->assertNotNull($store->loadSession($someoneElse), 'another user is not touched');
+
+        $this->assertSame(1, $profile->revokeAllBut($user, null));
+        $this->assertNull($store->loadSession($kept), 'a recovery keeps none');
+    }
+
     /** @param string[] $amr */
-    private function openSession(SessionStoreSqlAdapter $store, array $amr = [], ?string $tenantId = null): string
+    private function openSession(SessionStoreSqlAdapter $store, array $amr = [], ?string $tenantId = null, ?string $userId = null): string
     {
         $session = $this->sessions[] = Uuid::uuid4()->toString();
         $store->saveSession(
@@ -172,7 +195,7 @@ final class SessionStoreSqlAdapterTest extends TestCase
             new ClientData(self::OPENER, ['authorization_code'], true),
             self::ISSUER,
             new ChallengesState(),
-            new AuthenticationResult(valid: true, id: Uuid::uuid4()->toString(), tenant: $tenantId),
+            new AuthenticationResult(valid: true, id: $userId ?? Uuid::uuid4()->toString(), tenant: $tenantId),
             'csid-' . $session,
             new \DateInterval('PT1H'),
             $amr
@@ -214,22 +237,6 @@ final class SessionStoreSqlAdapterTest extends TestCase
 
     private function connect(): PDO
     {
-        $config = new AppConfig();
-        $dsn = $config->get('database.url');
-        if (!is_string($dsn) || !str_starts_with($dsn, 'mysql:')) {
-            $this->markTestSkipped('MySQL integration database not configured');
-        }
-
-        try {
-            $pdo = new PDO($dsn, $config->get('database.username'), $config->get('database.password'), [
-                PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-            ]);
-        } catch (\PDOException) {
-            $this->markTestSkipped('MySQL integration database not available');
-        }
-        if ($pdo->query("SHOW COLUMNS FROM _oauth_session LIKE 'sid'")->rowCount() === 0) {
-            $this->markTestSkipped('Migration with _oauth_session.sid (20261021120000) not applied');
-        }
-        return $pdo;
+        return OAuthDatabase::connect('_oauth_session', 'sid');
     }
 }

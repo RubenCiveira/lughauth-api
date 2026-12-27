@@ -6,7 +6,8 @@ declare(strict_types=1);
 namespace Civi\Lughauth\Features\OAuth\WebAuthn\Application\Usecase\FinishAuthentication;
 
 use DateTimeImmutable;
-use Civi\Lughauth\Features\Access\Tenant\Domain\Gateway\TenantQueryRepositoryGateway;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\Gateway\TenantQueryRepositoryGateway;
+use Civi\Lughauth\Features\Identity\User\Domain\Gateway\UserQueryRepositoryGateway;
 use Civi\Lughauth\Features\OAuth\WebAuthn\Domain\Gateway\WebAuthnChallengeGateway;
 use Civi\Lughauth\Features\OAuth\WebAuthn\Domain\Gateway\WebAuthnCredentialGateway;
 use Civi\Lughauth\Features\OAuth\WebAuthn\Domain\Exception\WebAuthnException;
@@ -14,16 +15,18 @@ use Civi\Lughauth\Features\OAuth\WebAuthn\Infrastructure\Service\WebAuthnVerifie
 use Civi\Lughauth\Shared\Exception\NotFoundException;
 
 /**
- * Application use case that completes the WebAuthn authentication ceremony.
+ * Application use case that checks the answer to a WebAuthn login challenge.
  *
- * Looks up the pending challenge by ID, validates that it is of type "authenticate"
- * and has not expired, then resolves the stored credential by the ID supplied in
- * the client assertion. The cryptographic assertion (authenticatorData + clientDataJSON
- * + signature) is delegated to WebAuthnVerifier, which performs origin binding,
- * RP ID hash verification, and replay-attack detection via the sign counter. On
- * success, the sign count is updated in the credential store, the challenge is marked
- * verified, and the authenticated user's UID and username are returned to the caller
- * for use in the subsequent OIDC token-issuance flow.
+ * Called by the sign-in step of the authorize flow (WebAuthnLoginForm) with the assertion the
+ * browser posted there: the answer never goes through a separate endpoint that would leave a
+ * "verified" challenge behind to be redeemed later.
+ *
+ * The challenge must be a pending "authenticate" challenge of the tenant, not expired and not
+ * used before. The credential named by the assertion must be an enabled passkey of the tenant;
+ * WebAuthnVerifier checks origin, RP ID hash, user presence and verification, the signature and
+ * the sign counter. The challenge is then claimed atomically (single use) and the sign count
+ * stored. The username returned is the login name of today, read from the user: the one kept
+ * with the credential may be an email or a name since renamed.
  */
 final class FinishAuthenticationUsecase
 {
@@ -32,12 +35,15 @@ final class FinishAuthenticationUsecase
         private readonly WebAuthnChallengeGateway $challengeGateway,
         private readonly WebAuthnCredentialGateway $credentialGateway,
         private readonly WebAuthnVerifier $verifier,
+        private readonly UserQueryRepositoryGateway $users,
     ) {
     }
 
     /**
-     * Verifies the WebAuthn assertion and marks the challenge as verified.
-     * Returns ['userUid', 'username'] for the authenticated user.
+     * Verifies the assertion and consumes the challenge.
+     *
+     * @param array<string, mixed> $clientCredential the PublicKeyCredential serialized by the browser
+     * @return array{userUid: string, username: string}
      */
     public function finish(
         string $challengeId,
@@ -62,8 +68,15 @@ final class FinishAuthenticationUsecase
         if ($challenge->type !== 'authenticate') {
             throw WebAuthnException::verificationFailed('wrong challenge type');
         }
+        if ($challenge->verified) {
+            // Single use: a captured answer can not be posted again.
+            throw WebAuthnException::challengeUsed();
+        }
 
-        $credentialId = $clientCredential['id'] ?? '';
+        $credentialId = $clientCredential['id'] ?? null;
+        if (!is_string($credentialId) || $credentialId === '') {
+            throw WebAuthnException::credentialNotFound();
+        }
         $storedCredential = $this->credentialGateway->findByCredentialId($credentialId, $tenantId);
         if (!$storedCredential) {
             throw WebAuthnException::credentialNotFound();
@@ -71,6 +84,12 @@ final class FinishAuthenticationUsecase
         if (!$storedCredential->enabled) {
             throw WebAuthnException::credentialDisabled();
         }
+
+        $user = $this->users->findOneByUid($storedCredential->userUid);
+        if (!$user || $user->getTenant()?->uid() !== $tenantId) {
+            throw WebAuthnException::credentialNotFound();
+        }
+        $username = (string) $user->getName();
 
         $newSignCount = $this->verifier->verifyAssertion(
             $clientCredential,
@@ -81,15 +100,14 @@ final class FinishAuthenticationUsecase
             $storedCredential->signCount,
         );
 
-        $now = new DateTimeImmutable();
-        $this->credentialGateway->updateSignCount($credentialId, $tenantId, $newSignCount, $now);
-
-        $verified = $challenge->markVerified($storedCredential->userUid, $storedCredential->username);
-        $this->challengeGateway->markVerified($verified);
+        if (!$this->challengeGateway->markVerified($challenge->markVerified($storedCredential->userUid, $username))) {
+            throw WebAuthnException::challengeUsed();
+        }
+        $this->credentialGateway->updateSignCount($credentialId, $tenantId, $newSignCount, new DateTimeImmutable());
 
         return [
             'userUid' => $storedCredential->userUid,
-            'username' => $storedCredential->username,
+            'username' => $username,
         ];
     }
 }

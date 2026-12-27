@@ -10,6 +10,8 @@ use Throwable;
 use Civi\Lughauth\Shared\Security\Allow;
 use Civi\Lughauth\Shared\Exception\UnauthorizedException;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
+use Civi\Lughauth\Shared\Context;
+use Civi\Lughauth\Shared\Exception\ConstraintException;
 use Civi\Lughauth\Features\Access\UserPersonalApiKey\Domain\UserPersonalApiKeyRef;
 use Civi\Lughauth\Features\Access\UserPersonalApiKey\Application\Service\Visibility\UserPersonalApiKeyVisibilityService;
 use Civi\Lughauth\Features\Access\UserPersonalApiKey\Domain\Gateway\UserPersonalApiKeyCommandRepositoryGateway;
@@ -25,6 +27,7 @@ class UserPersonalApiKeyRevokeUsecase
         private readonly EventDispatcherInterface $dispatcher,
         private readonly UserPersonalApiKeyVisibilityService $visibility,
         private readonly UserPersonalApiKeyCommandRepositoryGateway $writer,
+        private readonly Context $context,
     ) {
     }
 
@@ -54,6 +57,10 @@ class UserPersonalApiKeyRevokeUsecase
             }
             if (!$original = $this->visibility->retrieveVisibleForUpdate($ref)) {
                 throw new NotFoundException($uid);
+            }
+            /* The key is already revoked. */
+            if (!($original->isEnabled() == "true")) {
+                throw ConstraintException::ofError('precondition.not-revoked', [], []);
             }
             $this->dispatcher->dispatch(new UserPersonalApiKeyRevokeCheck($original));
             $modified = $original->revoke();

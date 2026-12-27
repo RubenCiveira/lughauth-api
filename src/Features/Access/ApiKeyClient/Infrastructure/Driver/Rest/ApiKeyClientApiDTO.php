@@ -7,48 +7,48 @@ namespace Civi\Lughauth\Features\Access\ApiKeyClient\Infrastructure\Driver\Rest;
 
 use OpenApi\Attributes as OA;
 
-#[OA\Schema(title: "Api key client", description: "Las diferentes aplicaciones que pueden usar el sistema a través de un api.")]
+#[OA\Schema(title: "Api key client", description: "Application that accesses the APIs with an API key instead of OAuth tokens.")]
 class ApiKeyClientApiDTO
 {
     #[OA\Property(
         property: "uid",
         title: "uid",
-        description:"El identificador de la aplicacion",
+        description: 'Unique identifier of the API key client.',
         type: "string"
     )]
     public ?string $uid = null;
     #[OA\Property(
         property: "code",
         title: "code",
-        description:"El código identificativo de la aplicación",
+        description: 'Code that identifies the application.',
         type: "string"
     )]
     public ?string $code = null;
     #[OA\Property(
         property: "key",
         title: "key",
-        description:"The key for the api (only its digest is stored)",
+        description: 'API key of the application; only its digest is stored.',
         type: "string"
     )]
     public ?string $key = null;
     #[OA\Property(
         property: "enabled",
         title: "enabled",
-        description:"The indicator to allow the account be used without deleting it",
+        description: 'A disabled API key is rejected, without deleting it.',
         type: "string"
     )]
     public ?bool $enabled = null;
     #[OA\Property(
         property: "scopes",
         title: "scopes",
-        description:"A coma separated scopes for the api key",
+        description: 'Comma-separated scopes granted to the API key.',
         type: "string"
     )]
     public ?string $scopes = null;
     #[OA\Property(
         property: "version",
         title: "version",
-        description:"Campo con el número de version de api key client para controlar bloqueos optimistas",
+        description: 'Campo con el número de version de api key client para controlar bloqueos optimistas',
         type: "string"
     )]
     public ?int $version = null;

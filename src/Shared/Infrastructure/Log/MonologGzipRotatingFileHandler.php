@@ -6,94 +6,92 @@ declare(strict_types=1);
 namespace Civi\Lughauth\Shared\Infrastructure\Log;
 
 use Monolog\Level;
+use Monolog\LogRecord;
 use Monolog\Handler\RotatingFileHandler;
 
 /**
- * Rotating file handler that gzips old log files.
+ * Daily log files bounded in size, with the old ones gzipped.
+ *
+ * The file of the day becomes a segment when it reaches `$segmentBytes` (see {@see JsonlSegments}),
+ * so opening it to append stays cheap however much is logged. Retention counts days, not files:
+ * the segments of a day never push older days out.
+ *
+ * Per request it costs one stat before the first record. The directory is only listed (to gzip
+ * and expire files) by the request that moved a segment aside or started the file of a new day.
  */
 final class MonologGzipRotatingFileHandler extends RotatingFileHandler
 {
+    /** @var int Days kept (0: all). */
+    private readonly int $keepDays;
+    /** @var bool Whether the active file was checked in this request. */
+    private bool $prepared = false;
+    /** @var bool Whether the cleanup was already scheduled in this request. */
+    private bool $cleanupScheduled = false;
+
     /**
      * Creates a rotating log handler with gzip rotation.
      *
      * @param string $filename Log file base path.
-     * @param int $maxFiles Maximum number of files to keep.
+     * @param int $maxFiles Days of logs kept (0: all).
      * @param int|string|Level $level Minimum logging level.
      * @param bool $bubble Whether the messages should bubble up.
      * @param int|null $filePermission File permissions for created files.
      * @param bool $useLocking Whether to lock the file.
      * @param string $dateFormat Date format used in filenames.
      * @param string $filenameFormat Filename format template.
+     * @param int $segmentBytes Size of the active file before it becomes a segment (0: unbounded).
      */
-    public function __construct(string $filename, int $maxFiles = 0, int|string|Level $level = Level::Debug, bool $bubble = true, ?int $filePermission = null, bool $useLocking = false, string $dateFormat = self::FILE_PER_DAY, string $filenameFormat  = '{filename}-{date}')
+    public function __construct(
+        string $filename,
+        int $maxFiles = 0,
+        int|string|Level $level = Level::Debug,
+        bool $bubble = true,
+        ?int $filePermission = null,
+        bool $useLocking = false,
+        string $dateFormat = self::FILE_PER_DAY,
+        string $filenameFormat  = '{filename}-{date}',
+        private readonly int $segmentBytes = JsonlSegments::DEFAULT_SEGMENT_BYTES
+    ) {
+        // Monolog would delete by number of files, and the segments of a day are files too: the
+        // retention by days is done here.
+        parent::__construct($filename, 0, $level, $bubble, $filePermission, $useLocking, $dateFormat, $filenameFormat);
+        $this->keepDays = $maxFiles;
+    }
+
+    #[\Override]
+    protected function write(LogRecord $record): void
     {
-        parent::__construct($filename, $maxFiles, $level, $bubble, $filePermission, $useLocking, $dateFormat, $filenameFormat);
+        if (!$this->prepared) {
+            $this->prepared = true;
+            $active = (string) $this->url;
+            $isNew = !is_file($active);
+            if (JsonlSegments::segmentIfFull($active, $this->segmentBytes)) {
+                // The stream (if open) still points to the moved segment.
+                $this->close();
+                $isNew = true;
+            }
+            if ($isNew) {
+                $this->scheduleCleanup();
+            }
+        }
+        parent::write($record);
+    }
+
+    private function scheduleCleanup(): void
+    {
+        if ($this->cleanupScheduled) {
+            return;
+        }
+        $this->cleanupScheduled = true;
         register_shutdown_function([$this, 'zipRotated']);
     }
-    /** Comprime a .gz cualquier archivo del patrón que no sea el actual ni el del día */
-    private function zipRotated(): void
+
+    /** Gzips the inactive files of the group and deletes the days beyond the retention. */
+    public function zipRotated(): void
     {
-        $currentUrl = $this->url; // ruta del archivo activo (propiedad protegida en StreamHandler)
-        $todayDate  = (new \DateTimeImmutable('now'))->format($this->dateFormat);
-
-        // Patrón de ficheros del mismo grupo (según filenameFormat y dateFormat)
-        $glob = $this->getGlobPattern() . '*'; // ej: /var/log/app-{date}.jsonl => /var/log/app-*.jsonl
-        $globResult = glob($glob);
-        $files = $globResult !== false ? $globResult : [];
-        usort($files, fn (string $a, string $b): int => strcmp($b, $a));
-
-        foreach (array_slice($files, $this->maxFiles) as $file) {
-            @unlink($file);
-        }
-
-        foreach (array_slice($files, 0, $this->maxFiles) as $file) {
-            // ya comprimido
-            if (str_ends_with($file, '.gz')) {
-                continue;
-            }
-            // archivo actual (abierto)
-            if ($currentUrl !== null && realpath($file) === realpath($currentUrl)) {
-                continue;
-            }
-            // no comprimas el del día (si generas “hoy” y aún no es el actual)
-            if (str_contains($file, $todayDate)) {
-                continue;
-            }
-
-            $gz = $file . '.gz';
-            if (!is_file($gz) && is_file($file) && filesize($file) > 0) {
-                $this->gzipFile($file, $gz);
-                if (is_file($gz) && filesize($gz) > 0) {
-                    @unlink($file);
-                }
-            }
-        }
-    }
-
-    private function gzipFile(string $src, string $dst, int $level = 9): void
-    {
-        $in = @fopen($src, 'rb');
-        if (!$in) {
-            return;
-        }
-
-        $gz = @gzopen($dst, 'wb' . max(1, min(9, $level)));
-        if (!$gz) {
-            @fclose($in);
-            return;
-        }
-
-        try {
-            while (!feof($in)) {
-                $chunk = fread($in, 1024 * 1024);
-                if ($chunk === false) {
-                    break;
-                }
-                gzwrite($gz, $chunk);
-            }
-        } finally {
-            @fclose($in);
-            @gzclose($gz);
-        }
+        $active = (string) $this->url;
+        $info = pathinfo($this->filename);
+        $glob = ($info['dirname'] ?? '.') . '/' . $info['filename'] . '-*';
+        JsonlSegments::cleanup($glob, $active, $this->keepDays);
     }
 }

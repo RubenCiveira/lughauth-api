@@ -16,6 +16,8 @@ use Civi\Lughauth\Shared\Infrastructure\Translation\MessageProvider;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
 use Civi\Lughauth\Shared\Observability\TracerAwareTrait;
 use Civi\Lughauth\Features\OAuth\Authentication\Application\SessionManager;
+use Civi\Lughauth\Features\OAuth\Authentication\Infrastructure\Driver\Html\Services\HtmlSecurer;
+use Civi\Lughauth\Features\OAuth\Authentication\Infrastructure\Driver\Html\Services\OidcCookieManager;
 use Civi\Lughauth\Features\OAuth\Profile\Domain\OidcProfileData;
 use Civi\Lughauth\Features\OAuth\Authentication\Domain\Exception\LoginException;
 use Civi\Lughauth\Features\OAuth\Profile\Domain\Gateway\ConsentedScopesGateway;
@@ -30,14 +32,19 @@ use Civi\Lughauth\Features\OAuth\Profile\Infrastructure\Driver\Html\Panels\Conse
 use Civi\Lughauth\Features\OAuth\Profile\Infrastructure\Driver\Html\Panels\DataExportPanel;
 use Civi\Lughauth\Features\OAuth\Profile\Infrastructure\Driver\Html\Panels\MfaPanel;
 use Civi\Lughauth\Features\OAuth\Profile\Infrastructure\Driver\Html\Panels\PasskeysPanel;
+use Civi\Lughauth\Features\OAuth\WebAuthn\Infrastructure\Driver\WebAuthnRelyingParty;
 use Civi\Lughauth\Features\OAuth\Profile\Infrastructure\Driver\Html\Panels\ProfileEditPanel;
 use Civi\Lughauth\Features\OAuth\Profile\Infrastructure\Driver\Html\Panels\ProfileViewPanel;
 use Civi\Lughauth\Features\OAuth\Profile\Infrastructure\Driver\Html\Panels\RecoveryCodesPanel;
+use Civi\Lughauth\Features\OAuth\Profile\Application\ProfileReauthentication;
 use Civi\Lughauth\Features\OAuth\Profile\Infrastructure\Driver\Html\Panels\SessionsPanel;
 use Civi\Lughauth\Features\OAuth\Theme\Application\DecorateHtml;
-use Civi\Lughauth\Features\Access\Tenant\Domain\Gateway\TenantQueryRepositoryGateway;
-use Civi\Lughauth\Features\Access\User\Domain\Gateway\UserQueryRepositoryGateway;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\Gateway\TenantQueryRepositoryGateway;
+use Civi\Lughauth\Features\Identity\User\Domain\Gateway\UserQueryRepositoryGateway;
 use Civi\Lughauth\Features\OAuth\Client\Domain\Gateway\ClientStoreGateway;
+use Civi\Lughauth\Features\OAuth\Gdpr\Application\Usecase\AccountDeletion\AccountDeletionUsecase;
+use Civi\Lughauth\Features\OAuth\Gdpr\Application\Usecase\ExportUserData\ExportUserDataParams;
+use Civi\Lughauth\Features\OAuth\Gdpr\Application\Usecase\ExportUserData\ExportUserDataUsecase;
 use Civi\Lughauth\Features\OAuth\UserInvitation\Application\Usecase\Create\InvitationCreateParams;
 use Civi\Lughauth\Features\OAuth\UserInvitation\Application\Usecase\Create\InvitationCreateUsecase;
 
@@ -88,6 +95,14 @@ class ProfileHtml
         private readonly TenantQueryRepositoryGateway $tenantGateway,
         private readonly UserQueryRepositoryGateway $userGateway,
         private readonly ClientStoreGateway $clientStore,
+        private readonly ProfileBackLink $backLink,
+        private readonly HtmlSecurer $securer,
+        private readonly AccountDeletionUsecase $accountDeletion,
+        private readonly OidcCookieManager $cookies,
+        private readonly ExportUserDataUsecase $dataExport,
+        private readonly WebAuthnRelyingParty $passkeyPolicy,
+        private readonly ProfileCsrf $csrf,
+        private readonly ProfileReauthentication $reauth,
     ) {
     }
 
@@ -104,8 +119,13 @@ class ProfileHtml
             $profile = $this->gateway->findByUser($session->userId);
             $translator = $this->translatorFor($request, $profile?->locale ?? '');
             $base = $this->context->getBaseUrl() . '/oauth/openid/' . $tenant . '/me';
-            $backUrl = $this->resolveTrustedBackUrl($request)
+            // Only a URL of an application of this session becomes the way back.
+            $backUrl = $this->backLink->accept($tenant, $session, $this->backCandidate($request))
                 ?? ($session->clientId !== '' ? $this->clientStore->defaultRedirectUri($tenant, $session->clientId) : null);
+            if ($backUrl !== null) {
+                // With iss, the application resumes the session through a silent login.
+                $backUrl = $this->backLink->withIssuer($tenant, $backUrl);
+            }
             $html = '<div class="section-card">' . $this->viewPanel->render(
                 $profile,
                 $base . '/edit',
@@ -114,7 +134,8 @@ class ProfileHtml
                 $base . '/sessions',
                 $base . '/recovery-codes',
                 $base . '/consents',
-                $base . '/passkeys',
+                // Without webauthn-enabled the passkeys page is only reachable to delete old ones.
+                $this->passkeyPolicy->isEnabled($tenant) ? $base . '/passkeys' : null,
                 $base . '/data-export',
                 $base . '/delete-account',
                 $this->viewTexts($translator),
@@ -122,7 +143,7 @@ class ProfileHtml
                 $backUrl,
             ) . '</div>';
             $locale = $profile?->locale ?? '';
-            $response->getBody()->write($this->decorator->getFullPage($request, $translator->get('profile.view.title'), $html, $locale, 'full', $tenant));
+            $response->getBody()->write($this->fullPage($request, $translator->get('profile.view.title'), $html, $locale, 'full', $tenant));
             return $response;
         } catch (Throwable $ex) {
             $span->recordException($ex);
@@ -148,7 +169,7 @@ class ProfileHtml
             $cancelUrl = $this->context->getBaseUrl() . '/oauth/openid/' . $tenant . '/me';
             $html = '<div class="section-card">' . $this->editPanel->render($profile, $saveUrl, $cancelUrl, null, $this->editTexts($translator)) . '</div>';
             $locale = $profile?->locale ?? '';
-            $response->getBody()->write($this->decorator->getFullPage($request, $translator->get('profile.edit.title'), $html, $locale, 'full', $tenant));
+            $response->getBody()->write($this->fullPage($request, $translator->get('profile.edit.title'), $html, $locale, 'full', $tenant));
             return $response;
         } catch (Throwable $ex) {
             $span->recordException($ex);
@@ -169,6 +190,9 @@ class ProfileHtml
             if ($session === null) {
                 return $this->renderUnauthenticated($request, $response, $tenant);
             }
+            if (!$this->csrf->verify($request, $tenant)) {
+                return $this->renderForbidden($request, $response, $tenant);
+            }
             $data = $this->readData($request);
             $this->gateway->save($session->userId, $data);
             $this->sql->commit();
@@ -183,7 +207,7 @@ class ProfileHtml
                 $saveUrl = $this->context->getBaseUrl() . '/oauth/openid/' . $tenant . '/me/edit';
                 $cancelUrl = $this->context->getBaseUrl() . '/oauth/openid/' . $tenant . '/me';
                 $html = '<div class="section-card">' . $this->editPanel->render($profile, $saveUrl, $cancelUrl, $ex->getMessage(), $this->editTexts($translator)) . '</div>';
-                $response->getBody()->write($this->decorator->getFullPage($request, $translator->get('profile.edit.title'), $html, '', 'full', $tenant));
+                $response->getBody()->write($this->fullPage($request, $translator->get('profile.edit.title'), $html, '', 'full', $tenant));
                 return $response->withStatus(422);
             }
             throw $ex;
@@ -202,7 +226,7 @@ class ProfileHtml
         }
         $translator = $this->translatorFor($request);
         $html = '<div class="section-card">' . $this->buildInviteForm($tenant, null, $translator) . '</div>';
-        $response->getBody()->write($this->decorator->getFullPage($request, $translator->get('profile.invite.title'), $html, '', 'full', $tenant));
+        $response->getBody()->write($this->fullPage($request, $translator->get('profile.invite.title'), $html, '', 'full', $tenant));
         return $response;
     }
 
@@ -215,6 +239,9 @@ class ProfileHtml
             if ($session === null) {
                 return $this->renderUnauthenticated($request, $response, $tenant);
             }
+            if (!$this->csrf->verify($request, $tenant)) {
+                return $this->renderForbidden($request, $response, $tenant);
+            }
             $body = (array) ($request->getParsedBody() ?? []);
             $email = trim((string) ($body['email'] ?? ''));
             $translator = $this->translatorFor($request);
@@ -222,7 +249,7 @@ class ProfileHtml
             if ($email === '') {
                 $this->sql->close();
                 $html = '<div class="section-card">' . $this->buildInviteForm($tenant, $translator->get('profile.invite.email') . ' is required.', $translator) . '</div>';
-                $response->getBody()->write($this->decorator->getFullPage($request, $translator->get('profile.invite.title'), $html, '', 'full', $tenant));
+                $response->getBody()->write($this->fullPage($request, $translator->get('profile.invite.title'), $html, '', 'full', $tenant));
                 return $response->withStatus(422);
             }
 
@@ -255,12 +282,12 @@ class ProfileHtml
             $successMsg = htmlspecialchars($translator->get('profile.invite.success'));
             $backLabel = htmlspecialchars($translator->get('profile.invite.backToProfile'));
             $html = '<div class="section-card"><p class="success">' . $successMsg . '</p><p><a class="secondary-button" href="' . $backUrl . '">' . $backLabel . '</a></p></div>';
-            $response->getBody()->write($this->decorator->getFullPage($request, $translator->get('profile.invite.title'), $html, '', 'full', $tenant));
+            $response->getBody()->write($this->fullPage($request, $translator->get('profile.invite.title'), $html, '', 'full', $tenant));
             return $response;
         } catch (\DomainException $ex) {
             $translator = $this->translatorFor($request);
             $html = '<div class="section-card">' . $this->buildInviteForm($tenant, $ex->getMessage(), $translator) . '</div>';
-            $response->getBody()->write($this->decorator->getFullPage($request, $translator->get('profile.invite.title'), $html, '', 'full', $tenant));
+            $response->getBody()->write($this->fullPage($request, $translator->get('profile.invite.title'), $html, '', 'full', $tenant));
             return $response->withStatus(422);
         } catch (Throwable $ex) {
             throw $ex;
@@ -283,7 +310,7 @@ class ProfileHtml
             $saveUrl = $this->context->getBaseUrl() . '/oauth/openid/' . $tenant . '/me/password';
             $cancelUrl = $this->context->getBaseUrl() . '/oauth/openid/' . $tenant . '/me';
             $html = '<div class="section-card">' . $this->changePasswordPanel->render($saveUrl, $cancelUrl, null, false, $this->passwordTexts($translator)) . '</div>';
-            $response->getBody()->write($this->decorator->getFullPage($request, $translator->get('profile.password.title'), $html, '', 'full', $tenant));
+            $response->getBody()->write($this->fullPage($request, $translator->get('profile.password.title'), $html, '', 'full', $tenant));
             return $response;
         } catch (Throwable $ex) {
             $span->recordException($ex);
@@ -304,6 +331,9 @@ class ProfileHtml
             if ($session === null) {
                 return $this->renderUnauthenticated($request, $response, $tenant);
             }
+            if (!$this->csrf->verify($request, $tenant)) {
+                return $this->renderForbidden($request, $response, $tenant);
+            }
             $body = (array) ($request->getParsedBody() ?? []);
             $currentPassword = (string) ($body['currentPassword'] ?? '');
             $newPassword = (string) ($body['newPassword'] ?? '');
@@ -316,15 +346,18 @@ class ProfileHtml
             if ($newPassword !== $confirmPassword) {
                 $this->sql->close();
                 $html = '<div class="section-card">' . $this->changePasswordPanel->render($saveUrl, $cancelUrl, $translator->get('profile.password.errorMismatch'), false, $this->passwordTexts($translator)) . '</div>';
-                $response->getBody()->write($this->decorator->getFullPage($request, $translator->get('profile.password.title'), $html, '', 'full', $tenant));
+                $response->getBody()->write($this->fullPage($request, $translator->get('profile.password.title'), $html, '', 'full', $tenant));
                 return $response->withStatus(422);
             }
 
-            $this->passwordGateway->changePassword($session->userId, $tenant, $currentPassword, $newPassword);
+            if ($this->passwordGateway->changePassword($session->userId, $tenant, $currentPassword, $newPassword)) {
+                // The other browsers are signed out, and their refresh tokens with them; this one stays (OIDC-31).
+                $this->sessionsGateway->revokeAllBut($session->userId, $session->publicSid !== '' ? $session->publicSid : null);
+            }
             $this->sql->commit();
 
             $html = '<div class="section-card">' . $this->changePasswordPanel->render($saveUrl, $cancelUrl, null, true, $this->passwordTexts($translator)) . '</div>';
-            $response->getBody()->write($this->decorator->getFullPage($request, $translator->get('profile.password.title'), $html, '', 'full', $tenant));
+            $response->getBody()->write($this->fullPage($request, $translator->get('profile.password.title'), $html, '', 'full', $tenant));
             return $response;
         } catch (LoginException $ex) {
             $errorKey = $ex->auth->error ?? $ex->getMessage();
@@ -333,7 +366,7 @@ class ProfileHtml
             $saveUrl = $this->context->getBaseUrl() . '/oauth/openid/' . $args['tenant'] . '/me/password';
             $cancelUrl = $this->context->getBaseUrl() . '/oauth/openid/' . $args['tenant'] . '/me';
             $html = '<div class="section-card">' . $this->changePasswordPanel->render($saveUrl, $cancelUrl, $error, false, $this->passwordTexts($translator)) . '</div>';
-            $response->getBody()->write($this->decorator->getFullPage($request, $translator->get('profile.password.title'), $html, '', 'full', $args['tenant']));
+            $response->getBody()->write($this->fullPage($request, $translator->get('profile.password.title'), $html, '', 'full', $args['tenant']));
             return $response->withStatus(422);
         } catch (Throwable $ex) {
             $span->recordException($ex);
@@ -360,7 +393,7 @@ class ProfileHtml
             $saveUrl = $this->context->getBaseUrl() . '/oauth/openid/' . $tenant . '/me/mfa';
             $cancelUrl = $this->context->getBaseUrl() . '/oauth/openid/' . $tenant . '/me';
             $html = '<div class="section-card">' . $this->mfaPanel->render($enabled, $saveUrl, $cancelUrl, $setup, null, false, $this->mfaTexts($translator)) . '</div>';
-            $response->getBody()->write($this->decorator->getFullPage($request, $translator->get('profile.mfa.title'), $html, '', 'full', $tenant));
+            $response->getBody()->write($this->fullPage($request, $translator->get('profile.mfa.title'), $html, '', 'full', $tenant));
             return $response;
         } catch (Throwable $ex) {
             $span->recordException($ex);
@@ -381,6 +414,9 @@ class ProfileHtml
             if ($session === null) {
                 return $this->renderUnauthenticated($request, $response, $tenant);
             }
+            if (!$this->csrf->verify($request, $tenant)) {
+                return $this->renderForbidden($request, $response, $tenant);
+            }
             $translator = $this->translatorFor($request);
             $body = (array) ($request->getParsedBody() ?? []);
             $action = (string) ($body['action'] ?? '');
@@ -397,7 +433,7 @@ class ProfileHtml
             $enabled = $this->mfaGateway->isEnabled($session->userId, $tenant);
             $setup = $enabled ? null : $this->mfaGateway->buildSetup($session->userId, $tenant);
             $html = '<div class="section-card">' . $this->mfaPanel->render($enabled, $saveUrl, $cancelUrl, $setup, null, true, $this->mfaTexts($translator)) . '</div>';
-            $response->getBody()->write($this->decorator->getFullPage($request, $translator->get('profile.mfa.title'), $html, '', 'full', $tenant));
+            $response->getBody()->write($this->fullPage($request, $translator->get('profile.mfa.title'), $html, '', 'full', $tenant));
             return $response;
         } catch (Throwable $ex) {
             $span->recordException($ex);
@@ -416,7 +452,7 @@ class ProfileHtml
                     default => 'profile.mfa.error',
                 });
                 $html = '<div class="section-card">' . $this->mfaPanel->render($enabled, $saveUrl, $cancelUrl, $setup, $error, false, $this->mfaTexts($translator)) . '</div>';
-                $response->getBody()->write($this->decorator->getFullPage($request, $translator->get('profile.mfa.title'), $html, '', 'full', $tenant));
+                $response->getBody()->write($this->fullPage($request, $translator->get('profile.mfa.title'), $html, '', 'full', $tenant));
                 return $response->withStatus(422);
             }
             throw $ex;
@@ -441,7 +477,7 @@ class ProfileHtml
             $revokeBaseUrl = $this->context->getBaseUrl() . '/oauth/openid/' . $tenant . '/me/sessions/revoke';
             $cancelUrl = $this->context->getBaseUrl() . '/oauth/openid/' . $tenant . '/me';
             $html = $this->sessionsPanel->render($sessions, $revokeBaseUrl, $cancelUrl, $session->publicSid, $this->sessionsTexts($translator));
-            $response->getBody()->write($this->decorator->getFullPage($request, $translator->get('profile.sessions.title'), $html, '', 'full', $tenant));
+            $response->getBody()->write($this->fullPage($request, $translator->get('profile.sessions.title'), $html, '', 'full', $tenant));
             return $response;
         } catch (Throwable $ex) {
             $span->recordException($ex);
@@ -461,6 +497,9 @@ class ProfileHtml
             $session = $this->loadSession($request, $tenant);
             if ($session === null) {
                 return $this->renderUnauthenticated($request, $response, $tenant);
+            }
+            if (!$this->csrf->verify($request, $tenant)) {
+                return $this->renderForbidden($request, $response, $tenant);
             }
             // The path carries the public sid; the gateway only revokes sessions of this user.
             $sid = (string) ($args['sessionId'] ?? '');
@@ -492,13 +531,25 @@ class ProfileHtml
         }
         $translator = $this->translatorFor($request);
         $credentials = $this->passkeysGateway->listByUser($session->userId, $tenant);
+        // The list stays to remove old passkeys; a new one is only offered when the tenant enables them.
+        $enabled = $this->passkeyPolicy->isEnabled($tenant);
         $renameBase = $this->context->getBaseUrl() . '/oauth/openid/' . $tenant . '/me/passkeys';
         $deleteBase = $this->context->getBaseUrl() . '/oauth/openid/' . $tenant . '/me/passkeys';
         $cancelUrl  = $this->context->getBaseUrl() . '/oauth/openid/' . $tenant . '/me';
         $html = '<div class="section-card">'
-            . $this->passkeysPanel->render($credentials, $renameBase, $deleteBase, $cancelUrl, null, $this->passkeysTexts($translator))
+            . $this->passkeysPanel->render(
+                $credentials,
+                $renameBase,
+                $deleteBase,
+                $cancelUrl,
+                null,
+                $this->passkeysTexts($translator),
+                $enabled ? $this->context->getBaseUrl() . '/oauth/openid/' . $tenant . '/webauthn/register' : null,
+                $enabled ? $this->securer->script('webauthn.js') : '',
+                $this->reauth->fields($session, $tenant),
+            )
             . '</div>';
-        $response->getBody()->write($this->decorator->getFullPage($request, $translator->get('profile.passkeys.title'), $html, '', 'full', $tenant));
+        $response->getBody()->write($this->fullPage($request, $translator->get('profile.passkeys.title'), $html, '', 'full', $tenant));
         return $response;
     }
 
@@ -510,6 +561,9 @@ class ProfileHtml
             $session = $this->loadSession($request, $tenant);
             if ($session === null) {
                 return $this->renderUnauthenticated($request, $response, $tenant);
+            }
+            if (!$this->csrf->verify($request, $tenant)) {
+                return $this->renderForbidden($request, $response, $tenant);
             }
             $credentialUid = (string) ($args['credentialUid'] ?? '');
             $credentials = $this->passkeysGateway->listByUser($session->userId, $tenant);
@@ -540,6 +594,9 @@ class ProfileHtml
             $session = $this->loadSession($request, $tenant);
             if ($session === null) {
                 return $this->renderUnauthenticated($request, $response, $tenant);
+            }
+            if (!$this->csrf->verify($request, $tenant)) {
+                return $this->renderForbidden($request, $response, $tenant);
             }
             $credentialUid = (string) ($args['credentialUid'] ?? '');
             $body = (array) ($request->getParsedBody() ?? []);
@@ -582,7 +639,7 @@ class ProfileHtml
         $html = '<div class="section-card">'
             . $this->consentedScopesPanel->render($consents, $revokeBase, $cancelUrl, null, $this->consentsTexts($translator))
             . '</div>';
-        $response->getBody()->write($this->decorator->getFullPage($request, $translator->get('profile.consents.title'), $html, '', 'full', $tenant));
+        $response->getBody()->write($this->fullPage($request, $translator->get('profile.consents.title'), $html, '', 'full', $tenant));
         return $response;
     }
 
@@ -594,6 +651,9 @@ class ProfileHtml
             $session = $this->loadSession($request, $tenant);
             if ($session === null) {
                 return $this->renderUnauthenticated($request, $response, $tenant);
+            }
+            if (!$this->csrf->verify($request, $tenant)) {
+                return $this->renderForbidden($request, $response, $tenant);
             }
             $consentUid = (string) ($args['consentUid'] ?? '');
             $consents   = $this->consentedScopesGateway->listByUser($session->userId);
@@ -624,6 +684,9 @@ class ProfileHtml
             $session = $this->loadSession($request, $tenant);
             if ($session === null) {
                 return $this->renderUnauthenticated($request, $response, $tenant);
+            }
+            if (!$this->csrf->verify($request, $tenant)) {
+                return $this->renderForbidden($request, $response, $tenant);
             }
             $consentUid = (string) ($args['consentUid'] ?? '');
             $body = (array) ($request->getParsedBody() ?? []);
@@ -664,9 +727,9 @@ class ProfileHtml
         $cancelUrl     = $this->context->getBaseUrl() . '/oauth/openid/' . $tenant . '/me';
         $unusedCount   = $this->mfaGateway->countUnusedRecoveryCodes($session->userId, $tenant);
         $html = '<div class="section-card">'
-            . $this->recoveryCodesPanel->render($unusedCount, $regenerateUrl, $cancelUrl, null, $this->recoveryCodesTexts($translator))
+            . $this->recoveryCodesPanel->render($unusedCount, $regenerateUrl, $cancelUrl, null, $this->recoveryCodesTexts($translator), $this->reauth->fields($session, $tenant))
             . '</div>';
-        $response->getBody()->write($this->decorator->getFullPage($request, $translator->get('profile.recovery-codes.title'), $html, '', 'full', $tenant));
+        $response->getBody()->write($this->fullPage($request, $translator->get('profile.recovery-codes.title'), $html, '', 'full', $tenant));
         return $response;
     }
 
@@ -679,6 +742,32 @@ class ProfileHtml
             if ($session === null) {
                 return $this->renderUnauthenticated($request, $response, $tenant);
             }
+            if (!$this->csrf->verify($request, $tenant)) {
+                return $this->renderForbidden($request, $response, $tenant);
+            }
+            $body = (array) ($request->getParsedBody() ?? []);
+            if (!$this->reauth->confirmed(
+                $session,
+                $tenant,
+                (string) ($body[ProfileReauthentication::PASSWORD] ?? ''),
+                (string) ($body[ProfileReauthentication::OTP] ?? ''),
+            )) {
+                // The codes replace the second factor: a stolen session alone does not get new ones (OIDC-22).
+                $translator = $this->translatorFor($request);
+                $html = '<div class="section-card">'
+                    . $this->recoveryCodesPanel->render(
+                        $this->mfaGateway->countUnusedRecoveryCodes($session->userId, $tenant),
+                        $this->context->getBaseUrl() . '/oauth/openid/' . $tenant . '/me/recovery-codes',
+                        $this->context->getBaseUrl() . '/oauth/openid/' . $tenant . '/me',
+                        null,
+                        $this->recoveryCodesTexts($translator),
+                        ['needed' => true, 'withOtp' => $this->reauth->offersOtp($session->userId, $tenant)],
+                        $translator->get('profile.reauth.failed'),
+                    )
+                    . '</div>';
+                $response->getBody()->write($this->fullPage($request, $translator->get('profile.recovery-codes.title'), $html, '', 'full', $tenant));
+                return $response->withStatus(403);
+            }
             $codes = $this->mfaGateway->generateRecoveryCodes($session->userId, $tenant);
             $this->sql->commit();
             $translator = $this->translatorFor($request);
@@ -687,7 +776,7 @@ class ProfileHtml
             $html = '<div class="section-card">'
                 . $this->recoveryCodesPanel->render(count($codes), $regenerateUrl, $cancelUrl, $codes, $this->recoveryCodesTexts($translator))
                 . '</div>';
-            $response->getBody()->write($this->decorator->getFullPage($request, $translator->get('profile.recovery-codes.title'), $html, '', 'full', $tenant));
+            $response->getBody()->write($this->fullPage($request, $translator->get('profile.recovery-codes.title'), $html, '', 'full', $tenant));
             return $response;
         } catch (Throwable $ex) {
             throw $ex;
@@ -711,9 +800,9 @@ class ProfileHtml
         $exportUrl = $this->context->getBaseUrl() . '/oauth/openid/' . $tenant . '/me/data-export';
         $cancelUrl = $this->context->getBaseUrl() . '/oauth/openid/' . $tenant . '/me';
         $html = '<div class="section-card">'
-            . $this->dataExportPanel->render($exportUrl, $cancelUrl, false, $this->dataExportTexts($translator))
+            . $this->dataExportPanel->render($exportUrl, $cancelUrl, false, $this->dataExportTexts($translator), $this->reauth->fields($session, $tenant))
             . '</div>';
-        $response->getBody()->write($this->decorator->getFullPage($request, $translator->get('profile.data-export.title'), $html, '', 'full', $tenant));
+        $response->getBody()->write($this->fullPage($request, $translator->get('profile.data-export.title'), $html, '', 'full', $tenant));
         return $response;
     }
 
@@ -724,15 +813,40 @@ class ProfileHtml
         if ($session === null) {
             return $this->renderUnauthenticated($request, $response, $tenant);
         }
-        $translator = $this->translatorFor($request);
-        $exportUrl = $this->context->getBaseUrl() . '/oauth/openid/' . $tenant . '/me/data-export';
-        $cancelUrl = $this->context->getBaseUrl() . '/oauth/openid/' . $tenant . '/me';
-        // Export request acknowledged — actual delivery via existing GdprExportController REST endpoint.
-        $html = '<div class="section-card">'
-            . $this->dataExportPanel->render($exportUrl, $cancelUrl, true, $this->dataExportTexts($translator))
-            . '</div>';
-        $response->getBody()->write($this->decorator->getFullPage($request, $translator->get('profile.data-export.title'), $html, '', 'full', $tenant));
-        return $response;
+        if (!$this->csrf->verify($request, $tenant)) {
+            return $this->renderForbidden($request, $response, $tenant);
+        }
+        $body = (array) ($request->getParsedBody() ?? []);
+        if (!$this->reauth->confirmed(
+            $session,
+            $tenant,
+            (string) ($body[ProfileReauthentication::PASSWORD] ?? ''),
+            (string) ($body[ProfileReauthentication::OTP] ?? ''),
+        )) {
+            // Everything the provider knows of the person: a stolen session alone does not get it (OIDC-32).
+            $translator = $this->translatorFor($request);
+            $html = '<div class="section-card">'
+                . $this->dataExportPanel->render(
+                    $this->context->getBaseUrl() . '/oauth/openid/' . $tenant . '/me/data-export',
+                    $this->context->getBaseUrl() . '/oauth/openid/' . $tenant . '/me',
+                    false,
+                    $this->dataExportTexts($translator),
+                    ['needed' => true, 'withOtp' => $this->reauth->offersOtp($session->userId, $tenant)],
+                    $translator->get('profile.reauth.failed'),
+                )
+                . '</div>';
+            $response->getBody()->write($this->fullPage($request, $translator->get('profile.data-export.title'), $html, '', 'full', $tenant));
+            return $response->withStatus(403);
+        }
+        // The file is downloaded right away: the outbox sends no attachments, and mailing personal
+        // data would copy it to the mailbox.
+        $result = $this->dataExport->export(new ExportUserDataParams($session->userId, $tenant));
+        $encoded = json_encode($result->package->toArray(), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        $response->getBody()->write($encoded !== false ? $encoded : '{}');
+        return $response
+            ->withHeader('Content-Type', 'application/json; charset=utf-8')
+            ->withHeader('Content-Disposition', 'attachment; filename="personal-data-' . date('Ymd') . '.json"')
+            ->withHeader('Cache-Control', 'no-store');
     }
 
     // -------------------------------------------------------------------------
@@ -752,25 +866,102 @@ class ProfileHtml
         $html = '<div class="section-card">'
             . $this->accountDeletionPanel->renderRequest($deleteUrl, $cancelUrl, null, $this->deletionTexts($translator))
             . '</div>';
-        $response->getBody()->write($this->decorator->getFullPage($request, $translator->get('profile.delete-account.title'), $html, '', 'full', $tenant));
+        $response->getBody()->write($this->fullPage($request, $translator->get('profile.delete-account.title'), $html, '', 'full', $tenant));
         return $response;
     }
 
+    /**
+     * Sends the confirmation link to the email of the account. The page says the same whether or not
+     * a mail went out, so it does not reveal if the account has an address.
+     */
     public function requestDeleteAccount(ServerRequestInterface $request, ResponseInterface $response, array $args): ResponseInterface
     {
         $tenant = $args['tenant'];
-        $session = $this->loadSession($request, $tenant);
-        if ($session === null) {
-            return $this->renderUnauthenticated($request, $response, $tenant);
+        $span = $this->startSpan('Profile request account deletion');
+        $this->sql->begin();
+        try {
+            $session = $this->loadSession($request, $tenant);
+            if ($session === null) {
+                $this->sql->close();
+                return $this->renderUnauthenticated($request, $response, $tenant);
+            }
+            if (!$this->csrf->verify($request, $tenant)) {
+                return $this->renderForbidden($request, $response, $tenant);
+            }
+            $this->accountDeletion->request($session->userId, $tenant, $this->deletionConfirmUrl($tenant));
+            $this->sql->commit();
+            $translator = $this->translatorFor($request);
+            $cancelUrl = $this->context->getBaseUrl() . '/oauth/openid/' . $tenant . '/me';
+            $html = '<div class="section-card">'
+                . $this->accountDeletionPanel->renderSent($cancelUrl, $this->deletionTexts($translator))
+                . '</div>';
+            $response->getBody()->write($this->fullPage($request, $translator->get('profile.delete-account.sentTitle'), $html, '', 'full', $tenant));
+            return $response;
+        } catch (Throwable $ex) {
+            $this->sql->rollback();
+            $span->recordException($ex);
+            throw $ex;
+        } finally {
+            $this->sql->close();
+            $span->end();
         }
+    }
+
+    /**
+     * The page of the mail link. A GET never deletes: mail scanners open the links of the messages
+     * they analyse, so the deletion waits for the user to post this form.
+     */
+    public function confirmDeleteAccount(ServerRequestInterface $request, ResponseInterface $response, array $args): ResponseInterface
+    {
+        $tenant = $args['tenant'];
+        $query = $request->getQueryParams();
+        $uid = is_string($query['uid'] ?? null) ? $query['uid'] : '';
+        $code = is_string($query['code'] ?? null) ? $query['code'] : '';
         $translator = $this->translatorFor($request);
         $cancelUrl = $this->context->getBaseUrl() . '/oauth/openid/' . $tenant . '/me';
-        // Deletion request acknowledged — actual deletion flow requires email confirmation (not yet wired).
+        if ($uid === '' || $code === '') {
+            return $this->renderDeletionTokenError($request, $response, $tenant, $translator);
+        }
         $html = '<div class="section-card">'
-            . $this->accountDeletionPanel->renderSent($cancelUrl, $this->deletionTexts($translator))
+            . $this->accountDeletionPanel->renderConfirmRequest($this->deletionConfirmUrl($tenant), $uid, $code, $cancelUrl, $this->deletionTexts($translator))
             . '</div>';
-        $response->getBody()->write($this->decorator->getFullPage($request, $translator->get('profile.delete-account.title'), $html, '', 'full', $tenant));
-        return $response;
+        $response->getBody()->write($this->fullPage($request, $translator->get('profile.delete-account.title'), $html, '', 'full', $tenant));
+        return $response->withHeader('Cache-Control', 'no-store')->withHeader('Referrer-Policy', 'no-referrer');
+    }
+
+    /**
+     * Deletes the account when the posted code is the pending one; the code is the proof, so no
+     * session is needed (the link may be opened in another browser).
+     */
+    public function executeDeleteAccount(ServerRequestInterface $request, ResponseInterface $response, array $args): ResponseInterface
+    {
+        $tenant = $args['tenant'];
+        $body = $request->getParsedBody();
+        $uid = is_array($body) && is_string($body['uid'] ?? null) ? $body['uid'] : '';
+        $code = is_array($body) && is_string($body['code'] ?? null) ? $body['code'] : '';
+        $translator = $this->translatorFor($request);
+        $span = $this->startSpan('Profile confirm account deletion');
+        $this->sql->begin();
+        try {
+            $deleted = $this->accountDeletion->confirm($uid, $code, $tenant);
+            $this->sql->commit();
+        } catch (Throwable $ex) {
+            $this->sql->rollback();
+            $span->recordException($ex);
+            throw $ex;
+        } finally {
+            $this->sql->close();
+            $span->end();
+        }
+        if (!$deleted) {
+            return $this->renderDeletionTokenError($request, $response, $tenant, $translator);
+        }
+        $html = '<div class="section-card">'
+            . $this->accountDeletionPanel->renderConfirmed($this->deletionTexts($translator))
+            . '</div>';
+        $response->getBody()->write($this->fullPage($request, $translator->get('profile.delete-account.confirmedTitle'), $html, '', 'full', $tenant));
+        // Its sessions are gone; this browser forgets the cookie too.
+        return $this->cookies->clearSession($response->withHeader('Cache-Control', 'no-store'), $tenant);
     }
 
     // -------------------------------------------------------------------------
@@ -797,27 +988,21 @@ class ProfileHtml
     }
 
     /**
-     * Reads the Referer header and returns it if it points to a different origin than the auth server.
-     * Only returned when it is a well-formed http/https URL so it can safely be used as a link target.
+     * The `back` query parameter, or else the Referer when it is not a page of this server.
+     * ProfileBackLink decides whether it may be used.
      */
-    private function resolveTrustedBackUrl(ServerRequestInterface $request): ?string
+    private function backCandidate(ServerRequestInterface $request): ?string
     {
+        $back = $request->getQueryParams()['back'] ?? null;
+        if (is_string($back) && $back !== '') {
+            return $back;
+        }
         $referer = $request->getHeaderLine('Referer');
         if ($referer === '') {
             return null;
         }
-        $parts = parse_url($referer);
-        if (!is_array($parts) || !isset($parts['scheme'], $parts['host'])) {
-            return null;
-        }
-        if (!in_array($parts['scheme'], ['http', 'https'], true)) {
-            return null;
-        }
         $baseHost = parse_url($this->context->getBaseUrl(), PHP_URL_HOST);
-        if ($baseHost !== null && $parts['host'] === $baseHost) {
-            return null;
-        }
-        return $referer;
+        return $baseHost !== null && parse_url($referer, PHP_URL_HOST) === $baseHost ? null : $referer;
     }
 
     private function loadSession(ServerRequestInterface $request, string $tenant): ?\Civi\Lughauth\Features\OAuth\Session\Domain\SessionInfo
@@ -830,6 +1015,32 @@ class ProfileHtml
         return $this->sessions->loadSession($sessionId, '', '');
     }
 
+    /**
+     * Full page whose POST forms carry the anti-CSRF token of the session ({@see ProfileCsrf}).
+     *
+     * profile.js runs the actions menu and the confirmations (`data-confirm`), which cannot be
+     * inline scripts under the CSP of the pages (OIDC-03).
+     */
+    private function fullPage(ServerRequestInterface $request, string $title, string $html, string $locale, string $template, string $tenant): string
+    {
+        $html = $this->csrf->protect($html, $request, $tenant) . $this->securer->script('profile.js');
+        return $this->decorator->getFullPage($request, $title, $html, $locale, $template, $tenant);
+    }
+
+    /**
+     * Answer to a POST without a valid anti-CSRF token: nothing is changed and the user goes back to the profile.
+     */
+    private function renderForbidden(ServerRequestInterface $request, ResponseInterface $response, string $tenant): ResponseInterface
+    {
+        $translator = $this->translatorFor($request);
+        $profileUrl = htmlspecialchars($this->context->getBaseUrl() . '/oauth/openid/' . $tenant . '/me');
+        $html = '<div class="section-card"><h1>' . htmlspecialchars($translator->get('profile.csrf.title')) . '</h1>'
+            . '<p class="error">' . htmlspecialchars($translator->get('profile.csrf.help')) . '</p>'
+            . '<p><a class="primary-button" href="' . $profileUrl . '">' . htmlspecialchars($translator->get('profile.csrf.back')) . '</a></p></div>';
+        $response->getBody()->write($this->decorator->getFullPage($request, $translator->get('profile.csrf.title'), $html, '', 'full', $tenant));
+        return $response->withStatus(403)->withHeader('Cache-Control', 'no-store');
+    }
+
     private function renderUnauthenticated(ServerRequestInterface $request, ResponseInterface $response, string $tenant): ResponseInterface
     {
         $translator = $this->translatorFor($request);
@@ -839,7 +1050,7 @@ class ProfileHtml
             <p>{$translator->get('profile.auth.help')}</p>
             <p><a class="primary-button" href="{$loginUrl}">{$translator->get('profile.auth.login')}</a></p>
             HTML;
-        $response->getBody()->write($this->decorator->getFullPage($request, $translator->get('profile.view.title'), '<div class="section-card">' . $html . '</div>', '', 'full', $tenant));
+        $response->getBody()->write($this->fullPage($request, $translator->get('profile.view.title'), '<div class="section-card">' . $html . '</div>', '', 'full', $tenant));
         return $response->withStatus(401);
     }
 
@@ -996,6 +1207,16 @@ class ProfileHtml
             'rename'        => $t->get('profile.passkeys.rename'),
             'name'          => $t->get('profile.passkeys.name'),
             'backToProfile' => $t->get('profile.passkeys.backToProfile'),
+            'addTitle'      => $t->get('profile.passkeys.addTitle'),
+            'addHelp'       => $t->get('profile.passkeys.addHelp'),
+            'add'           => $t->get('profile.passkeys.add'),
+            'addError'      => $t->get('profile.passkeys.addError'),
+            'defaultName'   => $t->get('profile.passkeys.defaultName'),
+            'reauthHelp'        => $t->get('profile.reauth.help'),
+            'reauthHelpWithOtp' => $t->get('profile.reauth.helpWithOtp'),
+            'reauthPassword'    => $t->get('profile.reauth.password'),
+            'reauthOtp'         => $t->get('profile.reauth.otp'),
+            'reauthFailed'      => $t->get('profile.reauth.failed'),
         ];
     }
 
@@ -1021,6 +1242,11 @@ class ProfileHtml
             'warning'    => $t->get('profile.recovery-codes.warning'),
             'regenerate' => $t->get('profile.recovery-codes.regenerate'),
             'back'       => $t->get('profile.recovery-codes.back'),
+            'reauthHelp'        => $t->get('profile.reauth.help'),
+            'reauthHelpWithOtp' => $t->get('profile.reauth.helpWithOtp'),
+            'reauthPassword'    => $t->get('profile.reauth.password'),
+            'reauthOtp'         => $t->get('profile.reauth.otp'),
+            'reauthFailed'      => $t->get('profile.reauth.failed'),
         ];
     }
 
@@ -1033,7 +1259,26 @@ class ProfileHtml
             'sentTitle'     => $t->get('profile.data-export.sentTitle'),
             'sentHelp'      => $t->get('profile.data-export.sentHelp'),
             'backToProfile' => $t->get('profile.data-export.backToProfile'),
+            'reauthHelp'        => $t->get('profile.reauth.help'),
+            'reauthHelpWithOtp' => $t->get('profile.reauth.helpWithOtp'),
+            'reauthPassword'    => $t->get('profile.reauth.password'),
+            'reauthOtp'         => $t->get('profile.reauth.otp'),
         ];
+    }
+
+    private function deletionConfirmUrl(string $tenant): string
+    {
+        return $this->context->getBaseUrl() . '/oauth/openid/' . $tenant . '/me/delete-account/confirm';
+    }
+
+    private function renderDeletionTokenError(ServerRequestInterface $request, ResponseInterface $response, string $tenant, MessageCatalogue $translator): ResponseInterface
+    {
+        $cancelUrl = $this->context->getBaseUrl() . '/oauth/openid/' . $tenant . '/me';
+        $html = '<div class="section-card">'
+            . $this->accountDeletionPanel->renderTokenError($cancelUrl, $this->deletionTexts($translator))
+            . '</div>';
+        $response->getBody()->write($this->fullPage($request, $translator->get('profile.delete-account.title'), $html, '', 'full', $tenant));
+        return $response->withStatus(400)->withHeader('Cache-Control', 'no-store');
     }
 
     private function deletionTexts(MessageCatalogue $t): array
@@ -1048,6 +1293,8 @@ class ProfileHtml
             'confirmedTitle' => $t->get('profile.delete-account.confirmedTitle'),
             'confirmedHelp'  => $t->get('profile.delete-account.confirmedHelp'),
             'errorToken'     => $t->get('profile.delete-account.errorToken'),
+            'confirmHelp'    => $t->get('profile.delete-account.confirmHelp'),
+            'confirm'        => $t->get('profile.delete-account.confirm'),
         ];
     }
 }

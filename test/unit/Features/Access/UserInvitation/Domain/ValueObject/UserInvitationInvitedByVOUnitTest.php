@@ -7,7 +7,7 @@ use PHPUnit\Framework\TestCase;
 use Civi\Lughauth\Shared\Exception\ConstraintException;
 use Civi\Lughauth\Shared\Value\Validation\ConstraintFailList;
 use Civi\Lughauth\Features\Access\UserInvitation\Domain\ValueObject\UserInvitationInvitedByVO;
-use Civi\Lughauth\Features\Access\User\Domain\UserRef;
+use Civi\Lughauth\Features\Identity\User\Domain\UserRef;
 
 final class UserInvitationInvitedByVOUnitTest extends TestCase
 {

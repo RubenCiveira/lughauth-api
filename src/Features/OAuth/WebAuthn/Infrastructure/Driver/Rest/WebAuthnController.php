@@ -5,238 +5,211 @@ declare(strict_types=1);
 
 namespace Civi\Lughauth\Features\OAuth\WebAuthn\Infrastructure\Driver\Rest;
 
+use InvalidArgumentException;
+use JsonException;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Civi\Lughauth\Shared\Context;
-use Civi\Lughauth\Shared\Security\Identity;
-use Civi\Lughauth\Shared\Exception\UnauthorizedException;
-use Civi\Lughauth\Features\Access\Tenant\Domain\Gateway\TenantQueryRepositoryGateway;
-use Civi\Lughauth\Features\Access\TenantConfig\Domain\Gateway\TenantConfigQueryRepositoryGateway;
+use Civi\Lughauth\Shared\Exception\NotFoundException;
+use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
+use Civi\Lughauth\Features\OAuth\Authentication\Application\SessionManager;
+use Civi\Lughauth\Features\OAuth\Profile\Application\ProfileReauthentication;
+use Civi\Lughauth\Features\OAuth\Session\Domain\SessionInfo;
 use Civi\Lughauth\Features\OAuth\WebAuthn\Application\Usecase\BeginRegistration\BeginRegistrationUsecase;
 use Civi\Lughauth\Features\OAuth\WebAuthn\Application\Usecase\FinishRegistration\FinishRegistrationUsecase;
 use Civi\Lughauth\Features\OAuth\WebAuthn\Application\Usecase\BeginAuthentication\BeginAuthenticationUsecase;
-use Civi\Lughauth\Features\OAuth\WebAuthn\Application\Usecase\FinishAuthentication\FinishAuthenticationUsecase;
+use Civi\Lughauth\Features\OAuth\WebAuthn\Domain\Exception\WebAuthnException;
+use Civi\Lughauth\Features\OAuth\WebAuthn\Infrastructure\Driver\WebAuthnRelyingParty;
 use OpenApi\Attributes as OA;
 
 /**
- * REST controller exposing the four WebAuthn ceremony endpoints for a tenant.
+ * REST driver for the browser script (/oauth/assets/webauthn.js).
  *
- * Handles the full passkey lifecycle over HTTP: register/begin returns
- * PublicKeyCredentialCreationOptions; register/finish verifies the attestation and
- * persists the new credential; authenticate/begin returns PublicKeyCredentialRequestOptions;
- * authenticate/finish verifies the assertion and returns the challengeId for use in the
- * subsequent OIDC token-issuance flow. Registration endpoints require an authenticated
- * session (anonymous callers receive 401); authentication endpoints are intentionally
- * public to support passwordless login. The RP ID and RP name are resolved from tenant
- * configuration, with a fallback to the APP_ORIGIN environment variable and the tenant
- * name respectively, so the controller works correctly in both configured and default setups.
+ * - register/begin and register/finish add a passkey to the account of the browser session open
+ *   in the tenant (its session cookie), never to a user named in the body; finish also checks
+ *   that the challenge was handed to that same user.
+ * - authenticate/begin hands out a login challenge. The signed answer is not posted here but to
+ *   the authorize form (step webauthn-login), where WebAuthnLoginForm checks it and opens the
+ *   session: no endpoint leaves a "verified" challenge behind to be redeemed later.
+ *
+ * Rp id, rp name and the expected origin come from WebAuthnRelyingParty (the public URL of the
+ * server), not from the Origin header. Bodies must be JSON, so a cross-site form cannot post
+ * them; any rejected ceremony answers 400 without detail.
  */
 final class WebAuthnController
 {
+    use LoggerAwareTrait;
+
     public function __construct(
         private readonly Context $context,
-        private readonly TenantQueryRepositoryGateway $tenants,
-        private readonly TenantConfigQueryRepositoryGateway $tenantConfigs,
+        private readonly SessionManager $sessions,
+        private readonly WebAuthnRelyingParty $relyingParty,
         private readonly BeginRegistrationUsecase $beginRegistration,
         private readonly FinishRegistrationUsecase $finishRegistration,
         private readonly BeginAuthenticationUsecase $beginAuthentication,
-        private readonly FinishAuthenticationUsecase $finishAuthentication,
+        private readonly ProfileReauthentication $reauth,
     ) {
     }
 
     #[OA\Post(
         path: '/oauth/openid/{tenant}/webauthn/register/begin',
-        summary: 'Begin WebAuthn credential registration',
+        summary: 'Begin adding a passkey to the account of the browser session',
         tags: ['WebAuthn'],
         parameters: [
             new OA\Parameter(name: 'tenant', in: 'path', required: true, schema: new OA\Schema(type: 'string')),
         ],
         responses: [
             new OA\Response(response: 200, description: 'PublicKeyCredentialCreationOptions'),
-            new OA\Response(response: 401, description: 'Unauthenticated'),
+            new OA\Response(response: 400, description: 'Rejected'),
+            new OA\Response(response: 401, description: 'No session in the tenant'),
+            new OA\Response(response: 404, description: 'Passkeys are not enabled in the tenant'),
         ]
     )]
-    /**
-     * Initiates a registration ceremony for the authenticated user.
-     * Requires a valid session; returns PublicKeyCredentialCreationOptions as JSON.
-     */
     public function registerBegin(ServerRequestInterface $request, ResponseInterface $response, array $args): ResponseInterface
     {
-        $tenant = $args['tenant'] ?? '';
-        $identity = $this->userOfTenant($tenant);
-
-        $userUid = $identity->getId() ?? '';
-        [$rpId, $rpName] = $this->resolveRp($tenant);
-
-        $options = $this->beginRegistration->begin($userUid, $tenant, $rpId, $rpName);
-
-        $response->getBody()->write(json_encode($options, JSON_UNESCAPED_SLASHES) ?: '{}');
-        return $response->withHeader('Content-Type', 'application/json');
+        $tenant = (string) ($args['tenant'] ?? '');
+        if (!$this->relyingParty->isEnabled($tenant)) {
+            return $this->json($response, 404, ['error' => 'webauthn_disabled']);
+        }
+        $session = $this->session($request, $tenant);
+        if ($session === null) {
+            return $this->json($response, 401, ['error' => 'unauthorized']);
+        }
+        // A passkey signs in with the level of a second factor: a session that is not recent confirms
+        // with the password or a code first (OIDC-22). The finish step needs the challenge of this one.
+        try {
+            $body = $this->jsonBody($request);
+        } catch (\Throwable) {
+            $body = [];
+        }
+        if (!$this->reauth->confirmed(
+            $session,
+            $tenant,
+            is_string($body[ProfileReauthentication::PASSWORD] ?? null) ? $body[ProfileReauthentication::PASSWORD] : '',
+            is_string($body[ProfileReauthentication::OTP] ?? null) ? $body[ProfileReauthentication::OTP] : '',
+        )) {
+            return $this->json($response, 403, ['error' => 'reauthentication_required']);
+        }
+        try {
+            $rp = $this->relyingParty->resolve($tenant);
+            return $this->json($response, 200, $this->beginRegistration->begin($session->userId, $tenant, $rp['id'], $rp['name']));
+        } catch (WebAuthnException | NotFoundException | InvalidArgumentException $ex) {
+            return $this->rejected($response, $ex);
+        }
     }
 
     #[OA\Post(
         path: '/oauth/openid/{tenant}/webauthn/register/finish',
-        summary: 'Finish WebAuthn credential registration',
+        summary: 'Finish adding a passkey to the account of the browser session',
         tags: ['WebAuthn'],
         parameters: [
             new OA\Parameter(name: 'tenant', in: 'path', required: true, schema: new OA\Schema(type: 'string')),
         ],
         responses: [
-            new OA\Response(response: 200, description: 'Registration successful'),
-            new OA\Response(response: 400, description: 'Verification failed'),
-            new OA\Response(response: 401, description: 'Unauthenticated'),
+            new OA\Response(response: 200, description: 'Passkey stored'),
+            new OA\Response(response: 400, description: 'Rejected'),
+            new OA\Response(response: 401, description: 'No session in the tenant'),
+            new OA\Response(response: 404, description: 'Passkeys are not enabled in the tenant'),
         ]
     )]
-    /**
-     * Completes the registration ceremony by verifying the attestation response.
-     * Requires an authenticated session and a valid challengeId from the begin step.
-     */
     public function registerFinish(ServerRequestInterface $request, ResponseInterface $response, array $args): ResponseInterface
     {
-        $tenant = $args['tenant'] ?? '';
-        $this->userOfTenant($tenant);
-
-        $body = $this->parseJsonBody($request);
-        $challengeId = (string) ($body['challengeId'] ?? '');
-        $clientCredential = is_array($body['credential'] ?? null)
-            ? $body['credential']
-            : (array) json_decode((string) ($body['credential'] ?? '{}'), true);
-        $deviceName = (string) ($body['deviceName'] ?? '');
-
-        [$rpId] = $this->resolveRp($tenant);
-        $origin = $this->resolveOrigin($request);
-
-        $this->finishRegistration->finish(
-            $challengeId,
-            $tenant,
-            $clientCredential,
-            $origin,
-            $rpId,
-            $deviceName !== '' ? $deviceName : null,
-        );
-
-        $response->getBody()->write(json_encode(['status' => 'ok']) ?: '{}');
-        return $response->withHeader('Content-Type', 'application/json');
+        $tenant = (string) ($args['tenant'] ?? '');
+        if (!$this->relyingParty->isEnabled($tenant)) {
+            return $this->json($response, 404, ['error' => 'webauthn_disabled']);
+        }
+        $session = $this->session($request, $tenant);
+        if ($session === null) {
+            return $this->json($response, 401, ['error' => 'unauthorized']);
+        }
+        try {
+            $body = $this->jsonBody($request);
+            $credential = $body['credential'] ?? null;
+            $deviceName = trim((string) ($body['deviceName'] ?? ''));
+            $rp = $this->relyingParty->resolve($tenant);
+            $this->finishRegistration->finish(
+                (string) ($body['challengeId'] ?? ''),
+                $tenant,
+                $session->userId,
+                is_array($credential) ? $credential : [],
+                $rp['origin'],
+                $rp['id'],
+                $deviceName !== '' ? mb_substr($deviceName, 0, 100) : null,
+            );
+            return $this->json($response, 200, ['status' => 'ok']);
+        } catch (WebAuthnException | NotFoundException | InvalidArgumentException | JsonException $ex) {
+            return $this->rejected($response, $ex);
+        }
     }
 
     #[OA\Post(
         path: '/oauth/openid/{tenant}/webauthn/authenticate/begin',
-        summary: 'Begin WebAuthn authentication',
+        summary: 'Begin a passkey sign-in; the answer is posted to the authorize form',
         tags: ['WebAuthn'],
         parameters: [
             new OA\Parameter(name: 'tenant', in: 'path', required: true, schema: new OA\Schema(type: 'string')),
         ],
         responses: [
             new OA\Response(response: 200, description: 'PublicKeyCredentialRequestOptions'),
+            new OA\Response(response: 400, description: 'Rejected'),
+            new OA\Response(response: 404, description: 'Passkeys are not enabled in the tenant'),
         ]
     )]
-    /**
-     * Initiates a passwordless authentication ceremony for the tenant.
-     * No authentication is required; returns PublicKeyCredentialRequestOptions as JSON.
-     */
     public function authenticateBegin(ServerRequestInterface $request, ResponseInterface $response, array $args): ResponseInterface
     {
-        $tenant = $args['tenant'] ?? '';
-        [$rpId] = $this->resolveRp($tenant);
-
-        $options = $this->beginAuthentication->begin($tenant, $rpId);
-
-        $response->getBody()->write(json_encode($options, JSON_UNESCAPED_SLASHES) ?: '{}');
-        return $response->withHeader('Content-Type', 'application/json');
-    }
-
-    #[OA\Post(
-        path: '/oauth/openid/{tenant}/webauthn/authenticate/finish',
-        summary: 'Finish WebAuthn authentication',
-        tags: ['WebAuthn'],
-        parameters: [
-            new OA\Parameter(name: 'tenant', in: 'path', required: true, schema: new OA\Schema(type: 'string')),
-        ],
-        responses: [
-            new OA\Response(response: 200, description: 'Authentication successful, returns challengeId for OIDC flow'),
-            new OA\Response(response: 401, description: 'Assertion verification failed'),
-        ]
-    )]
-    /**
-     * Completes the authentication ceremony by verifying the assertion response.
-     * On success returns the challengeId so the OIDC flow can exchange it for tokens.
-     */
-    public function authenticateFinish(ServerRequestInterface $request, ResponseInterface $response, array $args): ResponseInterface
-    {
-        $tenant = $args['tenant'] ?? '';
-        $body = $this->parseJsonBody($request);
-        $challengeId = (string) ($body['challengeId'] ?? '');
-        $clientCredential = is_array($body['credential'] ?? null)
-            ? $body['credential']
-            : (array) json_decode((string) ($body['credential'] ?? '{}'), true);
-
-        [$rpId] = $this->resolveRp($tenant);
-        $origin = $this->resolveOrigin($request);
-
-        $result = $this->finishAuthentication->finish(
-            $challengeId,
-            $tenant,
-            $clientCredential,
-            $origin,
-            $rpId,
-        );
-
-        $response->getBody()->write(json_encode([
-            'status' => 'ok',
-            'challengeId' => $challengeId,
-        ], JSON_UNESCAPED_SLASHES) ?: '{}');
-        return $response->withHeader('Content-Type', 'application/json');
-    }
-
-    private function resolveRp(string $tenant): array
-    {
-        $tenantObj = $this->tenants->findOneByName($tenant);
-        $config = $tenantObj ? $this->tenantConfigs->findOneByTenant($tenantObj) : null;
-        $rpId = ($config?->getWebauthnRpId()) ?? parse_url($this->resolveOriginFromEnv(), PHP_URL_HOST) ?? $tenant;
-        $rpName = ($config?->getWebauthnRpName()) ?? $tenant;
-        return [$rpId, $rpName];
-    }
-
-    private function resolveOrigin(ServerRequestInterface $request): string
-    {
-        $origin = $request->getHeaderLine('Origin');
-        if ($origin !== '') {
-            return $origin;
+        $tenant = (string) ($args['tenant'] ?? '');
+        if (!$this->relyingParty->isEnabled($tenant)) {
+            return $this->json($response, 404, ['error' => 'webauthn_disabled']);
         }
-        return $this->resolveOriginFromEnv();
-    }
-
-    private function resolveOriginFromEnv(): string
-    {
-        return (string) ($_ENV['APP_ORIGIN'] ?? $_SERVER['APP_ORIGIN'] ?? 'https://localhost');
-    }
-
-    private function parseJsonBody(ServerRequestInterface $request): array
-    {
-        $parsed = $request->getParsedBody();
-        if (is_array($parsed) && !empty($parsed)) {
-            return $parsed;
+        try {
+            return $this->json($response, 200, $this->beginAuthentication->begin($tenant, $this->relyingParty->resolve($tenant)['id']));
+        } catch (WebAuthnException | NotFoundException | InvalidArgumentException $ex) {
+            return $this->rejected($response, $ex);
         }
-        $raw = (string) $request->getBody();
-        if ($raw !== '') {
-            $decoded = json_decode($raw, true);
-            if (is_array($decoded)) {
-                return $decoded;
-            }
-        }
-        return [];
     }
 
     /**
-     * The authenticated user, whose token must come from this tenant's own issuer: the JWT
-     * middleware accepts any trusted issuer and does not look at the tenant of the route.
+     * The browser session open in this tenant, from its own session cookie and issuer.
      */
-    private function userOfTenant(string $tenant): Identity
+    private function session(ServerRequestInterface $request, string $tenant): ?SessionInfo
     {
-        $identity = $this->context->getIdentity();
-        if ($identity->isAnonymous() || $identity->getIssuer() !== $this->context->getIssuer($tenant)) {
-            throw new UnauthorizedException('Authentication required for WebAuthn registration');
+        $sessionId = $request->getCookieParams()['AUTH_SESSION_ID_' . strtoupper($tenant)] ?? null;
+        if (!is_string($sessionId) || $sessionId === '') {
+            return null;
         }
-        return $identity;
+        $session = $this->sessions->loadSession($sessionId, '', '');
+        return $session !== null && $session->issuer === $this->context->getIssuer($tenant) && $session->userId !== ''
+            ? $session
+            : null;
+    }
+
+    /**
+     * @return array<string, mixed>
+     * @throws JsonException
+     */
+    private function jsonBody(ServerRequestInterface $request): array
+    {
+        if (!str_starts_with(strtolower($request->getHeaderLine('Content-Type')), 'application/json')) {
+            throw new InvalidArgumentException('JSON body expected');
+        }
+        $decoded = json_decode((string) $request->getBody(), true, 64, JSON_THROW_ON_ERROR);
+        return is_array($decoded) ? $decoded : [];
+    }
+
+    private function rejected(ResponseInterface $response, \Throwable $ex): ResponseInterface
+    {
+        $this->logWarning('WebAuthn ceremony rejected', ['error' => $ex->getMessage()]);
+        return $this->json($response, 400, ['error' => 'webauthn_failed']);
+    }
+
+    /**
+     * @param array<string, mixed> $body
+     */
+    private function json(ResponseInterface $response, int $status, array $body): ResponseInterface
+    {
+        $response->getBody()->write(json_encode($body, JSON_UNESCAPED_SLASHES) ?: '{}');
+        return $response->withStatus($status)
+            ->withHeader('Content-Type', 'application/json')
+            ->withHeader('Cache-Control', 'no-store');
     }
 }

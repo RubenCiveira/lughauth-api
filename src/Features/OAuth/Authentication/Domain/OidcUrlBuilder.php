@@ -21,6 +21,9 @@ use Civi\Lughauth\Shared\Context;
  */
 final class OidcUrlBuilder
 {
+    /** The query parameter of the raw token in a magic link. */
+    public const string MAGIC_LINK_TOKEN = 'magic_token';
+
     private readonly string $baseUrl;
 
     public function __construct(Context $context)
@@ -113,6 +116,27 @@ final class OidcUrlBuilder
             $nonce,
             array_merge(['step' => StepName::RECOVER_PASS->value, 'recover_send' => 'true'], $extra),
             $suffix
+        );
+    }
+
+    /**
+     * The link of a magic-link email without its token: the authorization request on the step
+     * that confirms the link, ending in the parameter the raw token is appended to (OIDC-29).
+     */
+    public function magicLinkUrl(
+        AuthenticationRequest $client,
+        string $tenant,
+        string $state,
+        string $nonce,
+        array $extra = []
+    ): string {
+        return $this->authorizeUrl(
+            $client,
+            $tenant,
+            $state,
+            $nonce,
+            array_merge($extra, ['step' => StepName::MAGIC_LINK_VERIFY->value]),
+            '&' . self::MAGIC_LINK_TOKEN . '='
         );
     }
 

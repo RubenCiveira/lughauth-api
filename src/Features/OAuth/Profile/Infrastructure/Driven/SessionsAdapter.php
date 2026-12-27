@@ -81,4 +81,14 @@ class SessionsAdapter implements SessionsGateway
         $stmt->bindValue('user_uid', $userUid, PDO::PARAM_STR);
         $stmt->execute();
     }
+
+    #[Override]
+    public function revokeAllBut(string $userUid, ?string $keepSid): int
+    {
+        $stmt = $this->pdo->prepare('DELETE FROM _oauth_session WHERE user_uid = :user_uid AND sid <> :keep');
+        $stmt->bindValue('user_uid', $userUid, PDO::PARAM_STR);
+        $stmt->bindValue('keep', $keepSid ?? '', PDO::PARAM_STR);
+        $stmt->execute();
+        return $stmt->rowCount();
+    }
 }

@@ -16,6 +16,7 @@ use Civi\Lughauth\Features\OAuth\Authentication\Infrastructure\Driver\Html\Servi
 use Civi\Lughauth\Features\OAuth\Authentication\Infrastructure\Driver\Html\Services\PublicMfa;
 use Civi\Lughauth\Features\OAuth\User\Domain\PublicLoginAuthResponse;
 use Civi\Lughauth\Shared\Infrastructure\Translation\MessageProvider;
+use Civi\Lughauth\Shared\Security\KeyRingSecretStorage;
 
 /**
  * Unit tests for {@see NewMfaForm} step integration.
@@ -32,7 +33,8 @@ final class NewMfaFormStepUnitTest extends FormsTestCase
             $this->createMock(AuthenticateUser::class),
             $publicMfa,
             $this->createMock(DecorateHtml::class),
-            $this->createMock(HtmlSecurer::class)
+            $this->createMock(HtmlSecurer::class),
+            self::secrets()
         );
 
         $this->expectException(\Civi\Lughauth\Features\OAuth\Authentication\Domain\Exception\LoginException::class);
@@ -52,15 +54,13 @@ final class NewMfaFormStepUnitTest extends FormsTestCase
         $authenticator = $this->createMock(AuthenticateUser::class);
         $authenticator->method('mfaEnrolmentPending')->willReturn(false);
         $authenticator->expects($this->never())->method('preAuthenticate');
-        $securer = $this->createMock(HtmlSecurer::class);
-        $securer->method('decrypt')->willReturn('attacker-seed');
-        $form = new NewMfaForm($this->createMock(MessageProvider::class), $authenticator, $publicMfa, $this->createMock(DecorateHtml::class), $securer);
+        $form = new NewMfaForm($this->createMock(MessageProvider::class), $authenticator, $publicMfa, $this->createMock(DecorateHtml::class), $this->createMock(HtmlSecurer::class), self::secrets());
         $identified = new ChallengesState(username: 'user-1', identifiedBy: IdentificationMethod::PASSWORD);
 
         $refused = 0;
         foreach ([
             fn () => $form->render($this->buildInput([], $identified), new \Slim\Psr7\Response(), null),
-            fn () => $form->authenticate($this->buildInput(['seed' => 'enc-seed', 'mfa_code' => '123456'], $identified)),
+            fn () => $form->authenticate($this->buildInput(['seed' => self::sealed('attacker-seed'), 'mfa_code' => '123456'], $identified)),
         ] as $attempt) {
             try {
                 $attempt();
@@ -74,14 +74,8 @@ final class NewMfaFormStepUnitTest extends FormsTestCase
 
     public function testAuthenticateStoresNewMfaAndProceeds(): void
     {
-        $input = $this->buildInput(['seed' => 'enc-seed', 'mfa_code' => '123456'], new ChallengesState(username: 'user-1', identifiedBy: IdentificationMethod::PASSWORD));
+        $input = $this->buildInput(['seed' => self::sealed('seed'), 'mfa_code' => '123456'], new ChallengesState(username: 'user-1', identifiedBy: IdentificationMethod::PASSWORD));
         $authResponse = $this->createMock(PublicLoginAuthResponse::class);
-
-        $securer = $this->createMock(HtmlSecurer::class);
-        $securer->expects($this->once())
-            ->method('decrypt')
-            ->with('enc-seed')
-            ->willReturn('seed');
 
         $publicMfa = $this->createMock(PublicMfa::class);
         $publicMfa->expects($this->once())
@@ -100,7 +94,8 @@ final class NewMfaFormStepUnitTest extends FormsTestCase
             $authenticator,
             $publicMfa,
             $this->createMock(DecorateHtml::class),
-            $securer
+            $this->createMock(HtmlSecurer::class),
+            self::secrets()
         );
 
         $result = $form->authenticate($input);
@@ -127,7 +122,8 @@ final class NewMfaFormStepUnitTest extends FormsTestCase
             $authenticator,
             $this->createMock(PublicMfa::class),
             $this->createMock(DecorateHtml::class),
-            $this->createMock(HtmlSecurer::class)
+            $this->createMock(HtmlSecurer::class),
+            self::secrets()
         );
 
         $this->expectException(\Civi\Lughauth\Features\OAuth\Authentication\Domain\Exception\LoginException::class);
@@ -137,5 +133,45 @@ final class NewMfaFormStepUnitTest extends FormsTestCase
             new ChallengesState(username: 'user-1', identifiedBy: IdentificationMethod::SESSION),
             ['acr_values' => 'urn:lugh:acr:mfa']
         ));
+    }
+
+    /**
+     * The seed of the hidden field is only the one the server sealed, for this tenant and user and
+     * still in time: one the browser makes up, ciphered as the page used to (with a key it
+     * publishes), another user's or an expired one never reaches verifyNewOpt (OIDC-05).
+     */
+    public function testOnlyASeedSealedByTheServerForThisUserIsVerified(): void
+    {
+        $publicMfa = $this->createMock(PublicMfa::class);
+        $publicMfa->expects($this->never())->method('verifyNewOpt');
+        $authenticator = $this->createMock(AuthenticateUser::class);
+        $authenticator->method('mfaEnrolmentPending')->willReturn(true);
+        $form = new NewMfaForm($this->createMock(MessageProvider::class), $authenticator, $publicMfa, $this->createMock(DecorateHtml::class), $this->createMock(HtmlSecurer::class), self::secrets());
+        $state = new ChallengesState(username: 'user-1', identifiedBy: IdentificationMethod::PASSWORD);
+
+        foreach ([
+            'made up' => 'chosen-seed',
+            'other user' => self::sealed('seed', user: 'user-2'),
+            'other tenant' => self::sealed('seed', tenant: 'tenant2'),
+            'expired' => self::sealed('seed', exp: time() - 1),
+            'other server key' => (new KeyRingSecretStorage(['k9' => 'elsewhere'], 'k9'))->seal((string) json_encode(['seed' => 'seed', 'exp' => time() + 60]), 'mfa-enrolment|tenant1|user-1'),
+        ] as $case => $seed) {
+            try {
+                $form->authenticate($this->buildInput(['seed' => $seed, 'mfa_code' => '123456'], $state));
+                $this->fail("accepted a {$case} seed");
+            } catch (\Civi\Lughauth\Features\OAuth\Authentication\Domain\Exception\LoginException) {
+                $this->addToAssertionCount(1);
+            }
+        }
+    }
+
+    private static function secrets(): KeyRingSecretStorage
+    {
+        return new KeyRingSecretStorage(['k1' => 'server-only'], 'k1');
+    }
+
+    private static function sealed(string $seed, string $tenant = 'tenant1', string $user = 'user-1', ?int $exp = null): string
+    {
+        return self::secrets()->seal((string) json_encode(['seed' => $seed, 'exp' => $exp ?? time() + 600]), "mfa-enrolment|{$tenant}|{$user}");
     }
 }

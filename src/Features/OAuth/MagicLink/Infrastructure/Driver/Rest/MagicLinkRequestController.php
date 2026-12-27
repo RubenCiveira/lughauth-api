@@ -7,7 +7,10 @@ namespace Civi\Lughauth\Features\OAuth\MagicLink\Infrastructure\Driver\Rest;
 
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
+use Civi\Lughauth\Features\OAuth\Authentication\Domain\OidcUrlBuilder;
+use Civi\Lughauth\Features\OAuth\Authentication\Domain\StepName;
 use Civi\Lughauth\Features\OAuth\MagicLink\Application\Usecase\RequestMagicLink\RequestMagicLinkUsecase;
+use Civi\Lughauth\Shared\Context;
 
 /**
  * REST driver controller that exposes the magic-link request endpoint to API consumers.
@@ -19,11 +22,21 @@ use Civi\Lughauth\Features\OAuth\MagicLink\Application\Usecase\RequestMagicLink\
  * discovering valid email addresses or enabled tenants by observing response codes.
  * Requests with a missing email, client_id, or redirect_uri are silently discarded before
  * reaching the use case.
+ *
+ * The form is the authorization request (client_id, redirect_uri, response_type, scope, state,
+ * nonce, code_challenge...) with the email. The link leads to the login page of that request on
+ * the step that confirms the link (MagicLinkVerifyForm), which checks the request whole when the
+ * link is spent: the code that comes out requires the PKCE of the application (OIDC-29).
  */
 class MagicLinkRequestController
 {
+    /** The fields of the form that are not part of the request and never go in the link. */
+    private const array NOT_IN_LINK = ['email', 'token', 'step', 'csid', '_csrf', OidcUrlBuilder::MAGIC_LINK_TOKEN,
+        'client_secret', 'client_assertion', 'client_assertion_type'];
+
     public function __construct(
         private readonly RequestMagicLinkUsecase $usecase,
+        private readonly Context $context,
     ) {
     }
 
@@ -48,12 +61,33 @@ class MagicLinkRequestController
                 clientId: $clientId,
                 redirectUri: $redirectUri,
                 tenantName: $tenant,
+                linkBase: $this->linkBase($tenant, $body),
                 scope: $scope,
                 state: $state,
+                nonce: (string) ($body['nonce'] ?? ''),
             );
         }
 
         // Always 202 — anti-enumeration: never reveal whether the email exists.
         return $response->withStatus(202);
+    }
+
+    /**
+     * The login page of the submitted request on the step that confirms the link, ending where
+     * the token goes.
+     *
+     * @param array<string, mixed> $body
+     */
+    private function linkBase(string $tenant, array $body): string
+    {
+        $params = [];
+        foreach ($body as $name => $value) {
+            if (is_string($name) && is_scalar($value) && !in_array($name, self::NOT_IN_LINK, true)) {
+                $params[$name] = (string) $value;
+            }
+        }
+        $params['step'] = StepName::MAGIC_LINK_VERIFY->value;
+        return rtrim($this->context->getBaseUrl(), '/') . '/oauth/openid/' . rawurlencode($tenant) . '/authorize?'
+            . http_build_query($params, '', '&', PHP_QUERY_RFC3986) . '&' . OidcUrlBuilder::MAGIC_LINK_TOKEN . '=';
     }
 }

@@ -28,6 +28,8 @@ final class DcrRegistrationRules
         public readonly array $allowedAuthMethods,
         /** Explicit tenant permission for the password grant (ROPC). */
         public readonly bool $allowPasswordGrant = false,
+        /** Whether pairwise subjects can be registered: the server has a pairwise salt. */
+        public readonly bool $pairwiseSubjects = false,
     ) {
     }
 
@@ -49,6 +51,6 @@ final class DcrRegistrationRules
     {
         return $grantTypes === null
             ? $this
-            : new self($this->policy, $grantTypes, $this->allowedAuthMethods, $this->allowPasswordGrant);
+            : new self($this->policy, $grantTypes, $this->allowedAuthMethods, $this->allowPasswordGrant, $this->pairwiseSubjects);
     }
 }

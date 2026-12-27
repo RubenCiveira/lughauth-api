@@ -68,7 +68,7 @@ class AuthenticateUser
         string $state,
         string $nonce
     ): PublicLoginAuthResponse {
-        $this->logDebug('OIDC session-authenticated start', ['tenant' => $tenant, 'sessionId' => $sessionId]);
+        $this->logDebug('OIDC session-authenticated start', ['tenant' => $tenant]);
         $span = $this->startSpan('oidc.session_authenticated', ['tenant' => $tenant]);
         try {
             $result = $this->saveIt(
@@ -226,11 +226,11 @@ class AuthenticateUser
             // would miss its logout, so the authorization must not carry that sid.
             $active = $this->sessionStore->findActiveSession($activeSessionId, $issuer);
             if ($active === null) {
-                $this->logWarning('OIDC saveIt rejected session of another issuer', ['sessionId' => $activeSessionId]);
+                $this->logWarning('OIDC saveIt rejected session of another issuer', ['issuer' => $issuer]);
                 throw new UnauthorizedException();
             }
             $this->requireAcr($tenant, $request, $active->amr, $challenges);
-            $this->logDebug('OIDC saveIt reusing active session', ['sessionId' => $activeSessionId]);
+            $this->logDebug('OIDC saveIt reusing active session', ['issuer' => $issuer]);
             $this->sessionStore->addSessionClient($activeSessionId, $issuer, $request->client->id);
             return $this->buildResponse($validation, $request, $issuer, $activeSessionId);
         }
@@ -255,19 +255,21 @@ class AuthenticateUser
         }
 
         if (!$challenges->session) {
-            $existingSessionId = $this->sessionStore->findActiveSessionIdByCsid($csid, $issuer);
-            $existing = $existingSessionId !== null && $existingSessionId !== ''
-                ? $this->sessionStore->findActiveSession($existingSessionId, $issuer)
-                : null;
+            $existing = $this->sessionStore->findActiveSessionByCsid($csid, $issuer);
             // Only the same user's session: another account signing in on this browser
             // (prompt=login or select_account) gets a session of its own.
             if ($existing !== null && $existing->userId === $validation->id) {
-                $this->logDebug('OIDC saveIt reusing csid session', ['existingSessionId' => $existingSessionId]);
+                $this->logDebug('OIDC saveIt reusing csid session', ['sid' => $existing->publicSid]);
                 $this->requireAcr($tenant, $request, $amr, $challenges);
-                // The user has just authenticated in this flow, so max_age and the SSO lifetime count from now.
-                $this->sessionStore->renewAuthentication((string) $existingSessionId, $issuer, $amr);
-                $this->sessionStore->addSessionClient((string) $existingSessionId, $issuer, $request->client->id);
-                return $this->buildResponse($validation, $request, $issuer, (string) $existingSessionId);
+                // The browser gets a new cookie value for it, only once nothing else can fail: the
+                // store keeps only the key of the cookie, so the old value cannot be given back (OIDC-24).
+                $existingSessionId = $this->sessionStore->reissueSessionBySid($existing->publicSid, $issuer);
+                if ($existingSessionId !== null) {
+                    // The user has just authenticated in this flow, so max_age and the SSO lifetime count from now.
+                    $this->sessionStore->renewAuthentication($existingSessionId, $issuer, $amr);
+                    $this->sessionStore->addSessionClient($existingSessionId, $issuer, $request->client->id);
+                    return $this->buildResponse($validation, $request, $issuer, $existingSessionId);
+                }
             }
         }
         $this->requireAcr($tenant, $request, $amr, $challenges);
@@ -280,7 +282,7 @@ class AuthenticateUser
         $sessionId = Uuid::uuid4()->toString();
         $sessionExpiration = new DateInterval("P15D");
 
-        $this->logDebug('OIDC saveIt creating new session', ['sessionId' => $sessionId, 'userId' => $validation->id ?? '']);
+        $this->logDebug('OIDC saveIt creating new session', ['userId' => $validation->id ?? '']);
         $this->sessionStore->saveSession($sessionId, $request->client, $issuer, $challenges, $validation, $csid, $sessionExpiration, $amr);
 
         return $this->buildResponse($validation, $request, $issuer, $sessionId);
@@ -303,15 +305,21 @@ class AuthenticateUser
         array $amr
     ): PublicLoginAuthResponse {
         $sid = $challenges->extra[self::STEP_UP_SID] ?? null;
-        $sessionId = is_string($sid) && $sid !== '' ? $this->sessionStore->findActiveSessionIdBySid($sid, $issuer) : null;
-        $origin = $sessionId !== null ? $this->sessionStore->findActiveSession($sessionId, $issuer) : null;
-        if ($sessionId === null || $origin === null || $origin->userId !== $validation->id) {
+        $origin = is_string($sid) && $sid !== '' ? $this->sessionStore->findActiveSessionBySid($sid, $issuer) : null;
+        if ($origin === null || $origin->userId !== $validation->id) {
             $this->logWarning('OIDC step-up session no longer active', ['tenant' => $tenant, 'userId' => $validation->id ?? '']);
             throw new UnauthorizedException();
         }
         $amr = array_values(array_unique([...$origin->amr, ...$amr]));
         $this->requireAcr($tenant, $request, $amr, $challenges);
-        $this->logDebug('OIDC saveIt elevating the step-up session', ['sessionId' => $sessionId]);
+        // The browser gets a new cookie value for the session it elevates, only once nothing else
+        // can fail: the store keeps only the key of the cookie (OIDC-24).
+        $sessionId = $this->sessionStore->reissueSessionBySid($origin->publicSid, $issuer);
+        if ($sessionId === null) {
+            $this->logWarning('OIDC step-up session no longer active', ['tenant' => $tenant, 'userId' => $validation->id ?? '']);
+            throw new UnauthorizedException();
+        }
+        $this->logDebug('OIDC saveIt elevating the step-up session', ['sid' => $origin->publicSid]);
         $this->sessionStore->renewAuthentication($sessionId, $issuer, $amr);
         $this->sessionStore->addSessionClient($sessionId, $issuer, $request->client->id);
         return $this->buildResponse($validation, $request, $issuer, $sessionId);

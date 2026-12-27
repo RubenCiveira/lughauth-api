@@ -74,7 +74,7 @@ final class ResolversUnitTest extends TestCase
 
     public function test_password_can_handle_correct_grant(): void
     {
-        $r = new ResolverForPassword($this->makeLoginUsecase());
+        $r = new ResolverForPassword($this->makeLoginUsecase(), $this->createStub(\Civi\Lughauth\Features\OAuth\Common\Application\FailedAttemptsByIp::class));
         $this->assertTrue($r->canHandle('password', []));
         $this->assertFalse($r->canHandle('client_credentials', []));
     }
@@ -83,13 +83,63 @@ final class ResolversUnitTest extends TestCase
     {
         $authResult = new AuthenticationResult(valid: true, id: 'user-1', tenant: 'tenant');
         $login = $this->makeLoginUsecase(result: $authResult);
-        $resolver = new ResolverForPassword($login);
+        $resolver = new ResolverForPassword($login, $this->createStub(\Civi\Lughauth\Features\OAuth\Common\Application\FailedAttemptsByIp::class));
         $client = new ClientData('c', ['password'], true);
         $req = new AuthenticationRequest($client, '', '');
 
         $result = $resolver->authenticate('tenant', $req, ['username' => 'alice', 'password' => 'pass']);
 
         $this->assertSame('user-1', $result->id);
+    }
+
+    public function test_password_wrong_credentials_thrown_by_the_login_count_for_the_ip_limit(): void
+    {
+        $attempts = $this->createMock(\Civi\Lughauth\Features\OAuth\Common\Application\FailedAttemptsByIp::class);
+        $attempts->method('exhausted')->willReturn(false);
+        $attempts->expects($this->once())->method('failed')->with('tenant');
+        $resolver = new ResolverForPassword(
+            $this->throwingLoginUsecase(AuthenticationResult::wrongCredentials('tenant', 'alice')),
+            $attempts
+        );
+        $req = new AuthenticationRequest(new ClientData('c', ['password'], true), '', '');
+
+        $result = $resolver->authenticate('tenant', $req, ['username' => 'alice', 'password' => 'bad']);
+
+        $this->assertFalse($result->valid);
+        $this->assertSame(AuthenticationResult::ERR_WRONG_CREDENTIAL, $result->error);
+    }
+
+    public function test_password_unknown_user_answers_like_a_wrong_password(): void
+    {
+        $attempts = $this->createStub(\Civi\Lughauth\Features\OAuth\Common\Application\FailedAttemptsByIp::class);
+        $attempts->method('exhausted')->willReturn(false);
+        $req = new AuthenticationRequest(new ClientData('c', ['password'], true), '', '');
+        $wrong = (new ResolverForPassword(
+            $this->throwingLoginUsecase(AuthenticationResult::wrongCredentials('tenant', 'alice')),
+            $attempts
+        ))->authenticate('tenant', $req, ['username' => 'alice', 'password' => 'bad']);
+        $unknown = (new ResolverForPassword(
+            $this->throwingLoginUsecase(AuthenticationResult::unknowUser('tenant', 'nobody')),
+            $attempts
+        ))->authenticate('tenant', $req, ['username' => 'nobody', 'password' => 'bad']);
+
+        $this->assertFalse($unknown->valid);
+        $this->assertSame($wrong->error, $unknown->error);
+        $this->assertSame($wrong->errorMessage, $unknown->errorMessage);
+    }
+
+    public function test_password_with_a_second_factor_is_not_valid(): void
+    {
+        $attempts = $this->createMock(\Civi\Lughauth\Features\OAuth\Common\Application\FailedAttemptsByIp::class);
+        $attempts->method('exhausted')->willReturn(false);
+        $attempts->expects($this->never())->method('failed');
+        $resolver = new ResolverForPassword($this->makeLoginUsecase(result: AuthenticationResult::mfaRequired()), $attempts);
+        $req = new AuthenticationRequest(new ClientData('c', ['password'], true), '', '');
+
+        $result = $resolver->authenticate('tenant', $req, ['username' => 'alice', 'password' => 'good']);
+
+        $this->assertFalse($result->valid);
+        $this->assertSame(AuthenticationResult::ERR_MFA_REQUIRED, $result->error);
     }
 
     // --- ResolverForRefresh ---
@@ -283,6 +333,20 @@ final class ResolversUnitTest extends TestCase
     }
 
     // --- helpers ---
+
+    /** A login that rejects the credentials by throwing, as the real LoginAdapter does. */
+    private function throwingLoginUsecase(AuthenticationResult $failure): LoginUsecase
+    {
+        return new class ($failure) extends LoginUsecase {
+            public function __construct(private AuthenticationResult $failure)
+            {
+            }
+            public function validatedUserData(string $t, string $u, string $p, AuthenticationRequest $r): AuthenticationResult
+            {
+                throw new \Civi\Lughauth\Features\OAuth\Authentication\Domain\Exception\LoginException(auth: $this->failure);
+            }
+        };
+    }
 
     private function makeLoginUsecase(?AuthenticationResult $result = null): LoginUsecase
     {

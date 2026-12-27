@@ -6,7 +6,7 @@ declare(strict_types=1);
 namespace Civi\Lughauth\Features\Notification\SmtpOutboundConfig\Application\Policy\Formula;
 
 use Throwable;
-use Civi\Lughauth\Features\Access\Tenant\Domain\TenantRef;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
 use Civi\Lughauth\Features\Notification\SmtpOutboundConfig\Application\Service\Visibility\SmtpOutboundConfigEnrichForUpdate;
 use Civi\Lughauth\Shared\Context;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;

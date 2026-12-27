@@ -58,6 +58,12 @@ interface MfaGateway
     public function disable(string $userUid, string $tenant, string $code): void;
 
     /**
+     * Whether the code of the authenticator app is valid for the second factor of the user, to
+     * confirm a sensitive operation of the profile (OIDC-22). False without a second factor.
+     */
+    public function verify(string $userUid, string $tenant, string $code): bool;
+
+    /**
      * Replaces all existing recovery codes for the user with a fresh set.
      *
      * Deletes every previously stored code (used or not) and generates a new batch of

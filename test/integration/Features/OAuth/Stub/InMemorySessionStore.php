@@ -35,17 +35,23 @@ class InMemorySessionStore implements SessionStoreGateway
         return $state !== null ? $this->findActiveSession($state, $issuer) : null;
     }
 
-    public function findActiveSessionIdBySid(string $sid, string $issuer): ?string
+    /** As the sql store: a new cookie value for the session, and the old one stops opening it. */
+    public function reissueSessionBySid(string $sid, string $issuer): ?string
     {
         $state = $this->stateOf($sid);
-        return $state !== null && $this->findActiveSession($state, $issuer) !== null ? $state : null;
+        if ($state === null || $this->findActiveSession($state, $issuer) === null) {
+            return null;
+        }
+        $cookie = bin2hex(random_bytes(16));
+        $this->updateSession($cookie, $state);
+        return $cookie;
     }
 
-    public function findActiveSessionIdByCsid(string $csid, string $issuer): ?string
+    public function findActiveSessionByCsid(string $csid, string $issuer): ?SessionInfo
     {
-        foreach ($this->sessions as $state => $session) {
+        foreach ($this->sessions as $session) {
             if ($session->csid === $csid && $session->issuer === $issuer) {
-                return $state;
+                return $session;
             }
         }
         return null;

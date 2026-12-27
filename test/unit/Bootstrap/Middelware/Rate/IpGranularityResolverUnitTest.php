@@ -7,6 +7,7 @@ use PHPUnit\Framework\TestCase;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use Psr\Http\Message\ServerRequestInterface;
 use Civi\Lughauth\Bootstrap\Middleware\Rate\IpGranularityResolver;
+use Civi\Lughauth\Shared\AppConfig;
 
 /**
  * Unit tests for IpGranularityResolver.
@@ -22,7 +23,7 @@ final class IpGranularityResolverUnitTest extends TestCase
         /*
          * Arrange: create a request with a REMOTE_ADDR parameter.
          */
-        $resolver = new IpGranularityResolver();
+        $resolver = new IpGranularityResolver($this->createStub(AppConfig::class));
         $request = $this->createMock(ServerRequestInterface::class);
         $request->method('getServerParams')->willReturn(['REMOTE_ADDR' => '127.0.0.1']);
 
@@ -45,7 +46,7 @@ final class IpGranularityResolverUnitTest extends TestCase
         /*
          * Arrange: create a request without server params.
          */
-        $resolver = new IpGranularityResolver();
+        $resolver = new IpGranularityResolver($this->createStub(AppConfig::class));
         $request = $this->createMock(ServerRequestInterface::class);
         $request->method('getServerParams')->willReturn([]);
 
@@ -58,5 +59,24 @@ final class IpGranularityResolverUnitTest extends TestCase
          * Assert: verify the wildcard fallback is returned.
          */
         $this->assertSame('*', $result);
+    }
+
+    /**
+     * Behind a trusted proxy, the client the proxy forwarded: not the proxy's own address.
+     */
+    public function testResolveUsesTheClientBehindATrustedProxy(): void
+    {
+        $config = $this->createStub(AppConfig::class);
+        $config->method('get')->willReturnCallback(
+            static fn (string $name, mixed $default = null): mixed => match ($name) {
+                'app.http.proxy.allow-forwarded' => 'true',
+                'app.http.proxy.trusted' => '10.0.0.0/8',
+                default => $default,
+            }
+        );
+        $request = $this->createStub(ServerRequestInterface::class);
+        $request->method('getServerParams')->willReturn(['REMOTE_ADDR' => '10.0.0.1', 'HTTP_X_FORWARDED_FOR' => '1.2.3.4, 203.0.113.7']);
+
+        $this->assertSame('203.0.113.7', (new IpGranularityResolver($config))->resolve($request));
     }
 }

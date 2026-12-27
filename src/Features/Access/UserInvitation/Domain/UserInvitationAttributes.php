@@ -14,7 +14,7 @@ use Civi\Lughauth\Features\Access\UserInvitation\Domain\ValueObject\Holder\UserI
 use Civi\Lughauth\Features\Access\UserInvitation\Domain\ValueObject\Holder\UserInvitationMetadataJsonAttributeHolder;
 use Civi\Lughauth\Features\Access\UserInvitation\Domain\ValueObject\Holder\UserInvitationStatusAttributeHolder;
 use Civi\Lughauth\Features\Access\UserInvitation\Domain\ValueObject\Holder\UserInvitationCreatedAtAttributeHolder;
-use Civi\Lughauth\Features\Access\UserInvitation\Domain\ValueObject\Holder\UserInvitationExpiredAtAttributeHolder;
+use Civi\Lughauth\Features\Access\UserInvitation\Domain\ValueObject\Holder\UserInvitationExpiresAtAttributeHolder;
 use Civi\Lughauth\Features\Access\UserInvitation\Domain\ValueObject\Holder\UserInvitationAcceptedAtAttributeHolder;
 use Civi\Lughauth\Features\Access\UserInvitation\Domain\ValueObject\Holder\UserInvitationAcceptedByAttributeHolder;
 use Civi\Lughauth\Features\Access\UserInvitation\Domain\ValueObject\Holder\UserInvitationVersionAttributeHolder;
@@ -31,7 +31,7 @@ class UserInvitationAttributes
     use UserInvitationMetadataJsonAttributeHolder;
     use UserInvitationStatusAttributeHolder;
     use UserInvitationCreatedAtAttributeHolder;
-    use UserInvitationExpiredAtAttributeHolder;
+    use UserInvitationExpiresAtAttributeHolder;
     use UserInvitationAcceptedAtAttributeHolder;
     use UserInvitationAcceptedByAttributeHolder;
     use UserInvitationVersionAttributeHolder;
@@ -46,7 +46,7 @@ class UserInvitationAttributes
       'metadataJson' => 'unsetMetadataJson',
       'status' => 'unsetStatus',
       'createdAt' => 'unsetCreatedAt',
-      'expiredAt' => 'unsetExpiredAt',
+      'expiresAt' => 'unsetExpiresAt',
       'acceptedAt' => 'unsetAcceptedAt',
       'acceptedBy' => 'unsetAcceptedBy',
       'version' => 'unsetVersion',
@@ -64,7 +64,7 @@ class UserInvitationAttributes
         $metadataJson = $this->metadataJsonTryBuildInitial($errors);
         $status = $this->statusTryBuildInitial($errors);
         $createdAt = $this->createdAtTryBuildInitial($errors);
-        $expiredAt = $this->expiredAtTryBuildInitial($errors);
+        $expiresAt = $this->expiresAtTryBuildInitial($errors);
         $acceptedAt = $this->acceptedAtTryBuildInitial($errors);
         $acceptedBy = $this->acceptedByTryBuildInitial($errors);
         $version = $this->versionTryBuildInitial($errors);
@@ -77,7 +77,7 @@ class UserInvitationAttributes
         \assert($invitedBy !== null);
         \assert($tokenHash !== null);
         \assert($createdAt !== null);
-        \assert($expiredAt !== null);
+        \assert($expiresAt !== null);
         return new UserInvitation(
             uid: $uid,
             tenant: $tenant,
@@ -88,7 +88,7 @@ class UserInvitationAttributes
             metadataJson: $metadataJson,
             status: $status,
             createdAt: $createdAt,
-            expiredAt: $expiredAt,
+            expiresAt: $expiresAt,
             acceptedAt: $acceptedAt,
             acceptedBy: $acceptedBy,
             version: $version,
@@ -107,7 +107,7 @@ class UserInvitationAttributes
         $this->withAssertedMetadataJsonRules($value, $errorsList);
         $this->withAssertedStatusRules($value, $errorsList);
         $this->withAssertedCreatedAtRules($value, $errorsList);
-        $this->withAssertedExpiredAtRules($value, $errorsList);
+        $this->withAssertedExpiresAtRules($value, $errorsList);
         $this->withAssertedAcceptedAtRules($value, $errorsList);
         $this->withAssertedAcceptedByRules($value, $errorsList);
         $this->withAssertedVersionRules($value, $errorsList);
@@ -133,7 +133,7 @@ class UserInvitationAttributes
         $this->withDefaultMetadataJson();
         $this->withDefaultStatus();
         $this->withDefaultCreatedAt();
-        $this->withDefaultExpiredAt();
+        $this->withDefaultExpiresAt();
         $this->withDefaultAcceptedAt();
         $this->withDefaultAcceptedBy();
         $this->withDefaultVersion();

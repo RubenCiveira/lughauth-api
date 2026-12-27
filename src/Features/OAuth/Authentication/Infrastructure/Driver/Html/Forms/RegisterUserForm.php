@@ -26,7 +26,7 @@ use Civi\Lughauth\Features\OAuth\User\Application\Usecase\RegisterUserUsecase;
  * Login step form that handles self-service user registration during the OIDC login flow.
  *
  * The registration flow has three sequential pages. The first page collects email and password
- * together with optional terms-of-use acceptance; the password is encrypted in-browser.
+ * together with optional terms-of-use acceptance; the password is a plain form field, protected by TLS (OIDC-05).
  * On submission a registration link is generated via OidcUrlBuilder and dispatched by
  * RegisterUserUsecase, then a LoginException puts the flow into a waiting state. The second
  * page is an informational waiting page that may include a direct link to the verification
@@ -68,7 +68,7 @@ class RegisterUserForm implements StepForm
         if (isset($body['user'])) {
             $user = $body['user'] ?? '';
             $accept = $body['accept'] ?? false;
-            $pass  = $this->securer->decrypt($body["pass"] ?? '') ?? '';
+            $pass  = (string) ($body['pass'] ?? '');
             if ($accept !== 'accept') {
                 throw new LoginException(AuthenticationResult::unknowUser($input->context->tenant, $user, 'conditions_requierd'));
             }
@@ -89,7 +89,7 @@ class RegisterUserForm implements StepForm
             throw new LoginException(AuthenticationResult::waitNewuserVerify($url));
         }
 
-        $code = $this->securer->decrypt($body["code"]) ?? '';
+        $code = (string) ($body['code'] ?? '');
         $csid = (string) ($body['csid'] ?? '');
         $user = $this->registerUser->verifyRegister($input->context->tenant, $code);
         if ($user !== null && $user !== '') {
@@ -141,7 +141,6 @@ class RegisterUserForm implements StepForm
         $js = $this->securer->configureScripts([
             $this->securer->addSign("sign"),
             $this->securer->focusOn("user"),
-            $this->securer->cypher([['from' => 'type_pass', 'to' => 'pass']], 'regform'),
         ]);
         $translator = $this->messages->messages('forms', $locale, __DIR__ . '/../../Translations');
 
@@ -183,9 +182,8 @@ class RegisterUserForm implements StepForm
                             <input type="text" name="user" id="user" value="" />
                         </label>
                         <label>{$pass}
-                            <input type="password" id="type_pass" value="" />
+                            <input type="password" id="type_pass" name="pass" autocomplete="new-password" value="" />
                         </label>
-                        <input type="hidden" name="pass" id="pass" value="" />
                         {$accept}
                         <input class="primary-button" type="submit" value="{$send}" />
                     </form>
@@ -207,7 +205,6 @@ class RegisterUserForm implements StepForm
         $js = $this->securer->configureScripts([
             $this->securer->addSign("sign"),
             $this->securer->focusOn("type_code"),
-            $this->securer->cypher([['from' => 'type_code', 'to' => 'code'] ], 'recform'),
         ]);
         $translator = $this->messages->messages('forms', $locale, __DIR__ . '/../../Translations');
 
@@ -239,9 +236,8 @@ class RegisterUserForm implements StepForm
                     <form id="recform" method="POST">
                         <input type="hidden" name="csid" id="sign" />
                         <input type="hidden" name="step" value="{$step}" />
-                        <input type="hidden" name="code" id="code" value="" />
                         <label>{$code}
-                            <input type="text" id="type_code" value="{$defaultCode}" />
+                            <input type="text" id="type_code" name="code" autocomplete="one-time-code" value="{$defaultCode}" />
                         </label>
                         <input class="primary-button" type="submit" value="{$send}" />
                     </form>
@@ -262,8 +258,6 @@ class RegisterUserForm implements StepForm
         $js = $this->securer->configureScripts([
             $this->securer->addSign("sign"),
             $this->securer->focusOn("type_code"),
-            $this->securer->cypher([['from' => 'type_code', 'to' => 'code'],
-                ['from' => 'type_new_pass', 'to' => 'new_pass']], 'recform'),
         ]);
         $translator = $this->messages->messages('forms', $locale, __DIR__ . '/../../Translations');
 

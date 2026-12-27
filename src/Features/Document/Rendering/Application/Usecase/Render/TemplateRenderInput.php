@@ -5,9 +5,9 @@ declare(strict_types=1);
 
 namespace Civi\Lughauth\Features\Document\Rendering\Application\Usecase\Render;
 
-use Civi\Lughauth\Features\Access\Tenant\Domain\TenantRef;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
 use Civi\Lughauth\Features\Document\Rendering\Domain\TemplateOutputFormat;
-use Civi\Lughauth\Features\Document\Template\Domain\TemplateChannelOptions;
+use Civi\Lughauth\Features\Template\Template\Domain\TemplateChannelOptions;
 
 /**
  * Input for the template render use case.

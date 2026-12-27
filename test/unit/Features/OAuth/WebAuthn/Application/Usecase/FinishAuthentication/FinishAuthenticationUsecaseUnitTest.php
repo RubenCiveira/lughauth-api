@@ -6,8 +6,11 @@ declare(strict_types=1);
 use PHPUnit\Framework\TestCase;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use PHPUnit\Framework\MockObject\MockObject;
-use Civi\Lughauth\Features\Access\Tenant\Domain\Tenant;
-use Civi\Lughauth\Features\Access\Tenant\Domain\Gateway\TenantQueryRepositoryGateway;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\Tenant;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\Gateway\TenantQueryRepositoryGateway;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
+use Civi\Lughauth\Features\Identity\User\Domain\Gateway\UserQueryRepositoryGateway;
+use Civi\Lughauth\Features\Identity\User\Domain\User;
 use Civi\Lughauth\Features\OAuth\WebAuthn\Domain\WebAuthnChallenge;
 use Civi\Lughauth\Features\OAuth\WebAuthn\Domain\WebAuthnCredential;
 use Civi\Lughauth\Features\OAuth\WebAuthn\Domain\Gateway\WebAuthnChallengeGateway;
@@ -24,7 +27,10 @@ final class FinishAuthenticationUsecaseUnitTest extends TestCase
     private WebAuthnChallengeGateway&MockObject $challengeGateway;
     private WebAuthnCredentialGateway&MockObject $credentialGateway;
     private WebAuthnVerifier&MockObject $verifier;
+    private UserQueryRepositoryGateway&MockObject $users;
     private FinishAuthenticationUsecase $usecase;
+    /** Tenant of the users the repository returns: the last tenant built, unless a test moves them. */
+    private ?string $userTenant = null;
 
     protected function setUp(): void
     {
@@ -32,12 +38,21 @@ final class FinishAuthenticationUsecaseUnitTest extends TestCase
         $this->challengeGateway = $this->createMock(WebAuthnChallengeGateway::class);
         $this->credentialGateway = $this->createMock(WebAuthnCredentialGateway::class);
         $this->verifier = $this->createMock(WebAuthnVerifier::class);
+        $this->users = $this->createMock(UserQueryRepositoryGateway::class);
+        $this->users->method('findOneByUid')->willReturnCallback(function (string $uid): User {
+            $user = $this->createStub(User::class);
+            $user->method('getName')->willReturn('name-of-' . $uid);
+            $user->method('getTenant')->willReturn(new TenantRef((string) $this->userTenant));
+            return $user;
+        });
+        $this->challengeGateway->method('markVerified')->willReturn(true);
 
         $this->usecase = new FinishAuthenticationUsecase(
             $this->tenants,
             $this->challengeGateway,
             $this->credentialGateway,
             $this->verifier,
+            $this->users,
         );
     }
 
@@ -54,7 +69,6 @@ final class FinishAuthenticationUsecaseUnitTest extends TestCase
 
         $this->credentialGateway->expects($this->once())->method('updateSignCount')
             ->with('cred-id', 'tenant-uid', 6, $this->anything());
-        $this->challengeGateway->expects($this->once())->method('markVerified');
 
         $result = $this->usecase->finish(
             'challenge-id',
@@ -65,7 +79,54 @@ final class FinishAuthenticationUsecaseUnitTest extends TestCase
         );
 
         $this->assertSame('user-uid', $result['userUid']);
-        $this->assertSame('alice@acme.com', $result['username']);
+        $this->assertSame('name-of-user-uid', $result['username'], 'The login name of today, not the one kept with the passkey');
+    }
+
+    public function test_a_used_challenge_is_rejected(): void
+    {
+        $this->tenants->method('findOneByName')->willReturn($this->buildTenant('tid', 'acme'));
+        $this->challengeGateway->method('findById')->willReturn($this->buildChallenge('+5 minutes', true));
+        $this->verifier->expects($this->never())->method('verifyAssertion');
+
+        $this->expectExceptionMessage('already used');
+        $this->usecase->finish('cid', 'acme', ['id' => 'c'], 'https://x.com', 'x.com');
+    }
+
+    public function test_a_challenge_claimed_meanwhile_is_rejected_and_the_count_kept(): void
+    {
+        $challengeGateway = $this->createMock(WebAuthnChallengeGateway::class);
+        $challengeGateway->method('findById')->willReturn($this->buildChallenge('+5 minutes', false));
+        $challengeGateway->method('markVerified')->willReturn(false);
+        $usecase = new FinishAuthenticationUsecase($this->tenants, $challengeGateway, $this->credentialGateway, $this->verifier, $this->users);
+        $this->tenants->method('findOneByName')->willReturn($this->buildTenant('tid', 'acme'));
+        $this->credentialGateway->method('findByCredentialId')->willReturn($this->buildCredential('c', 'u', 'u@x.com', signCount: 1));
+        $this->verifier->method('verifyAssertion')->willReturn(2);
+        $this->credentialGateway->expects($this->never())->method('updateSignCount');
+
+        $this->expectExceptionMessage('already used');
+        $usecase->finish('cid', 'acme', ['id' => 'c', 'response' => []], 'https://x.com', 'x.com');
+    }
+
+    public function test_a_passkey_whose_user_is_of_another_tenant_is_rejected(): void
+    {
+        $this->tenants->method('findOneByName')->willReturn($this->buildTenant('tid', 'acme'));
+        $this->userTenant = 'other-tenant';
+        $this->challengeGateway->method('findById')->willReturn($this->buildChallenge('+5 minutes', false));
+        $this->credentialGateway->method('findByCredentialId')->willReturn($this->buildCredential('c', 'u', 'u@x.com', signCount: 1));
+        $this->verifier->expects($this->never())->method('verifyAssertion');
+
+        $this->expectException(WebAuthnException::class);
+        $this->usecase->finish('cid', 'acme', ['id' => 'c'], 'https://x.com', 'x.com');
+    }
+
+    public function test_a_credential_without_id_is_rejected(): void
+    {
+        $this->tenants->method('findOneByName')->willReturn($this->buildTenant('tid', 'acme'));
+        $this->challengeGateway->method('findById')->willReturn($this->buildChallenge('+5 minutes', false));
+        $this->credentialGateway->expects($this->never())->method('findByCredentialId');
+
+        $this->expectException(WebAuthnException::class);
+        $this->usecase->finish('cid', 'acme', ['id' => ['not', 'a', 'string']], 'https://x.com', 'x.com');
     }
 
     public function test_throws_when_challenge_not_found(): void
@@ -118,7 +179,6 @@ final class FinishAuthenticationUsecaseUnitTest extends TestCase
 
         $this->credentialGateway->expects($this->once())->method('updateSignCount')
             ->with('c', 'tid', 11, $this->anything());
-        $this->challengeGateway->method('markVerified');
 
         $this->usecase->finish('cid', 'acme', ['id' => 'c', 'response' => []], 'https://x.com', 'x.com');
     }
@@ -159,6 +219,7 @@ final class FinishAuthenticationUsecaseUnitTest extends TestCase
         $tenant = $this->createMock(Tenant::class);
         $tenant->method('uid')->willReturn($uid);
         $tenant->method('getName')->willReturn($name);
+        $this->userTenant ??= $uid;
         return $tenant;
     }
 

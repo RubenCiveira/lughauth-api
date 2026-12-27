@@ -7,7 +7,7 @@ namespace Civi\Lughauth\Features\Access\Role\Infrastructure\Driver\Rest;
 
 use OpenApi\Attributes as OA;
 
-#[OA\Schema(title: "Role", description: "role")]
+#[OA\Schema(title: "Role", description: "Role that can be assigned to users, optionally limited to a resource server.")]
 class RoleApiListDTO
 {
     #[OA\Property(

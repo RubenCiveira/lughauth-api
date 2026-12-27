@@ -7,8 +7,8 @@ namespace Civi\Lughauth\Features\Access\UserGroupMembership\Application\Usecase\
 
 use Civi\Lughauth\Features\Access\UserGroupMembership\Domain\ValueObject\Holder\UserGroupMembershipUidAttributeHolder;
 use Civi\Lughauth\Features\Access\UserGroupMembership\Domain\ValueObject\Holder\UserGroupMembershipUserAttributeHolder;
-use Civi\Lughauth\Features\Access\UserGroupMembership\Domain\ValueObject\Holder\UserGroupMembershipRelyingPartyAttributeHolder;
-use Civi\Lughauth\Features\Access\UserGroupMembership\Domain\ValueObject\Holder\UserGroupMembershipTrustedClientAttributeHolder;
+use Civi\Lughauth\Features\Access\UserGroupMembership\Domain\ValueObject\Holder\UserGroupMembershipResourceServerAttributeHolder;
+use Civi\Lughauth\Features\Access\UserGroupMembership\Domain\ValueObject\Holder\UserGroupMembershipOauthClientAttributeHolder;
 use Civi\Lughauth\Features\Access\UserGroupMembership\Domain\ValueObject\Holder\UserGroupMembershipGroupsAttributeHolder;
 use Civi\Lughauth\Features\Access\UserGroupMembership\Domain\ValueObject\Holder\UserGroupMembershipVersionAttributeHolder;
 use Civi\Lughauth\Features\Access\UserGroupMembership\Domain\UserGroupMembershipAttributes;
@@ -17,16 +17,16 @@ class UserGroupMembershipRetrieveResult
 {
     use UserGroupMembershipUidAttributeHolder;
     use UserGroupMembershipUserAttributeHolder;
-    use UserGroupMembershipRelyingPartyAttributeHolder;
-    use UserGroupMembershipTrustedClientAttributeHolder;
+    use UserGroupMembershipResourceServerAttributeHolder;
+    use UserGroupMembershipOauthClientAttributeHolder;
     use UserGroupMembershipGroupsAttributeHolder;
     use UserGroupMembershipVersionAttributeHolder;
 
     private const array UNSETS = [
       'uid' => 'unsetUid',
       'user' => 'unsetUser',
-      'relyingParty' => 'unsetRelyingParty',
-      'trustedClient' => 'unsetTrustedClient',
+      'resourceServer' => 'unsetResourceServer',
+      'oauthClient' => 'unsetOauthClient',
       'groups' => 'unsetGroups',
       'version' => 'unsetVersion',
     ];
@@ -36,8 +36,8 @@ class UserGroupMembershipRetrieveResult
         if ($att) {
             $this->readUidFrom($att);
             $this->readUserFrom($att);
-            $this->readRelyingPartyFrom($att);
-            $this->readTrustedClientFrom($att);
+            $this->readResourceServerFrom($att);
+            $this->readOauthClientFrom($att);
             $this->readGroupsFrom($att);
             $this->readVersionFrom($att);
         }
@@ -47,8 +47,8 @@ class UserGroupMembershipRetrieveResult
         $att = new UserGroupMembershipAttributes();
         $this->writeUidTo($att);
         $this->writeUserTo($att);
-        $this->writeRelyingPartyTo($att);
-        $this->writeTrustedClientTo($att);
+        $this->writeResourceServerTo($att);
+        $this->writeOauthClientTo($att);
         $this->writeGroupsTo($att);
         $this->writeVersionTo($att);
         return $att;
@@ -63,8 +63,8 @@ class UserGroupMembershipRetrieveResult
     {
         $this->withDefaultUid();
         $this->withDefaultUser();
-        $this->withDefaultRelyingParty();
-        $this->withDefaultTrustedClient();
+        $this->withDefaultResourceServer();
+        $this->withDefaultOauthClient();
         $this->withDefaultGroups();
         $this->withDefaultVersion();
         return $this;

@@ -7,37 +7,37 @@ namespace Civi\Lughauth\Features\Access\Role\Infrastructure\Driver\Rest;
 
 use OpenApi\Attributes as OA;
 
-#[OA\Schema(title: "Role", description: "role")]
+#[OA\Schema(title: "Role", description: "Role that can be assigned to users, optionally limited to a resource server.")]
 class RoleApiDTO
 {
     #[OA\Property(
         property: "uid",
         title: "uid",
-        description:"A uid string to identify the entity",
+        description: 'Unique identifier of the role.',
         type: "string"
     )]
     public ?string $uid = null;
     #[OA\Property(
         property: "name",
         title: "name",
-        description:"The user name to identify on the login screen",
+        description: 'Name of the role, sent in the tokens of the users that hold it.',
         type: "string"
     )]
     public ?string $name = null;
     #[OA\Property(
-        property: "relyingParty",
-        title: "relying party",
-        description:"Domains without a tenant could be used only for admins",
+        property: "resourceServer",
+        title: "resource server",
+        description: 'Resource server the role belongs to. Empty for global roles, usable only by administrators.',
         type: "object",
         properties: [
           new OA\Property(property: "\$ref", type: "string")
     ]
     )]
-    public ?array $relyingParty = null;
+    public ?array $resourceServer = null;
     #[OA\Property(
         property: "version",
         title: "version",
-        description:"Campo con el número de version de role para controlar bloqueos optimistas",
+        description: 'Campo con el número de version de role para controlar bloqueos optimistas',
         type: "string"
     )]
     public ?int $version = null;

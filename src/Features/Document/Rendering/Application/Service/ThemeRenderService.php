@@ -5,16 +5,16 @@ declare(strict_types=1);
 
 namespace Civi\Lughauth\Features\Document\Rendering\Application\Service;
 
-use Civi\Lughauth\Features\Access\Tenant\Domain\TenantRef;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
 use Civi\Lughauth\Features\Document\Rendering\Domain\TemplateOutputFormat;
 use Civi\Lughauth\Features\Document\Rendering\Domain\TemplateRenderRequest;
 use Civi\Lughauth\Features\Document\Rendering\Domain\Gateway\TemplateRenderGateway;
-use Civi\Lughauth\Features\Document\Theme\Domain\Theme;
-use Civi\Lughauth\Features\Document\Theme\Domain\Gateway\ThemeQueryRepositoryGateway;
-use Civi\Lughauth\Features\Document\ThemeVersion\Domain\ThemeVersion;
-use Civi\Lughauth\Features\Document\ThemeVersion\Domain\ThemeVersionChannelOptions;
-use Civi\Lughauth\Features\Document\ThemeVersion\Domain\Gateway\ThemeVersionFilter;
-use Civi\Lughauth\Features\Document\ThemeVersion\Domain\Gateway\ThemeVersionQueryRepositoryGateway;
+use Civi\Lughauth\Features\Template\Theme\Domain\Theme;
+use Civi\Lughauth\Features\Template\Theme\Domain\Gateway\ThemeQueryRepositoryGateway;
+use Civi\Lughauth\Features\Template\ThemeVersion\Domain\ThemeVersion;
+use Civi\Lughauth\Features\Template\ThemeVersion\Domain\ThemeVersionChannelOptions;
+use Civi\Lughauth\Features\Template\ThemeVersion\Domain\Gateway\ThemeVersionFilter;
+use Civi\Lughauth\Features\Template\ThemeVersion\Domain\Gateway\ThemeVersionQueryRepositoryGateway;
 
 class ThemeRenderService
 {

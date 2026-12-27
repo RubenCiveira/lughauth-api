@@ -14,6 +14,10 @@ namespace {
     use Civi\Lughauth\Shared\Exception\ConstraintException;
     use Civi\Lughauth\Shared\Exception\UnauthorizedException;
     use Civi\Lughauth\Shared\Exception\InsufficientUserAuthenticationException;
+    use Civi\Lughauth\Shared\Exception\NotEmptyChildsException;
+    use Civi\Lughauth\Shared\Exception\NotFoundException;
+    use Civi\Lughauth\Shared\Exception\NotUniqueException;
+    use Civi\Lughauth\Shared\Exception\OptimistLockException;
 
     /**
      * Unit tests for {@see ErrorsPlugin}.
@@ -89,6 +93,39 @@ namespace {
                 'insufficient_user_authentication',
                 $handlers[UnauthorizedException::class]($request, new UnauthorizedException('nope'))->getHeaderLine('WWW-Authenticate')
             );
+        }
+
+        /**
+         * Not found, stale versions and the database rejections get their own status, and the
+         * database error text never reaches the response.
+         */
+        public function testPersistenceExceptionsAreMapped(): void
+        {
+            $handlers = [];
+            $errorMiddleware = $this->createMock(ErrorMiddleware::class);
+            $errorMiddleware->method('setErrorHandler')
+                ->willReturnCallback(function (string $type, callable $handler) use (&$handlers, $errorMiddleware) {
+                    $handlers[$type] = $handler;
+                    return $errorMiddleware;
+                });
+            (new ErrorsPlugin())->registerErrorHandler($errorMiddleware);
+            $request = $this->createMock(ServerRequestInterface::class);
+            $request->method('getUri')->willReturn(new \Slim\Psr7\Uri('https', 'api.example', null, '/items/1'));
+            $sqlError = new \PDOException('SQLSTATE[23000]: Integrity constraint violation: secret_table');
+
+            $notFound = $handlers[NotFoundException::class]($request, new NotFoundException('1'));
+            $stale = $handlers[OptimistLockException::class]($request, new OptimistLockException('1', '3'));
+            $duplicated = $handlers[NotUniqueException::class]($request, new NotUniqueException($sqlError));
+            $withChilds = $handlers[NotEmptyChildsException::class]($request, new NotEmptyChildsException($sqlError));
+
+            $this->assertJsonMessageResponse($notFound, 404, 'Not found');
+            $this->assertJsonMessageResponse($stale, 412, 'The record was modified since it was read');
+            $this->assertSame(422, $duplicated->getStatusCode());
+            $this->assertSame('not-unique', json_decode((string) $duplicated->getBody(), true)['code']);
+            $this->assertSame(422, $withChilds->getStatusCode());
+            $this->assertSame('not-empty-childs', json_decode((string) $withChilds->getBody(), true)['code']);
+            $this->assertStringNotContainsString('secret_table', (string) $duplicated->getBody());
+            $this->assertStringNotContainsString('secret_table', (string) $withChilds->getBody());
         }
 
         private function assertConstraintResponse(ResponseInterface $response): void

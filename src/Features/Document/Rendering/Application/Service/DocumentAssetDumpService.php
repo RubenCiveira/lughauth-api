@@ -7,14 +7,14 @@ namespace Civi\Lughauth\Features\Document\Rendering\Application\Service;
 
 use Civi\Lughauth\Shared\AppConfig;
 use Civi\Lughauth\Shared\Context;
-use Civi\Lughauth\Features\Document\Theme\Domain\ThemeRef;
-use Civi\Lughauth\Features\Document\ThemeAsset\Domain\ThemeAsset;
-use Civi\Lughauth\Features\Document\ThemeAsset\Domain\Gateway\ThemeAssetFilter;
-use Civi\Lughauth\Features\Document\ThemeAsset\Domain\Gateway\ThemeAssetQueryRepositoryGateway;
-use Civi\Lughauth\Features\Document\TemplateAsset\Domain\TemplateAsset;
-use Civi\Lughauth\Features\Document\TemplateAsset\Domain\Gateway\TemplateAssetQueryRepositoryGateway;
-use Civi\Lughauth\Features\Document\SnippetAsset\Domain\SnippetAsset;
-use Civi\Lughauth\Features\Document\SnippetAsset\Domain\Gateway\SnippetAssetQueryRepositoryGateway;
+use Civi\Lughauth\Features\Template\Theme\Domain\ThemeRef;
+use Civi\Lughauth\Features\Template\ThemeAsset\Domain\ThemeAsset;
+use Civi\Lughauth\Features\Template\ThemeAsset\Domain\Gateway\ThemeAssetFilter;
+use Civi\Lughauth\Features\Template\ThemeAsset\Domain\Gateway\ThemeAssetQueryRepositoryGateway;
+use Civi\Lughauth\Features\Template\TemplateAsset\Domain\TemplateAsset;
+use Civi\Lughauth\Features\Template\TemplateAsset\Domain\Gateway\TemplateAssetQueryRepositoryGateway;
+use Civi\Lughauth\Features\Template\SnippetAsset\Domain\SnippetAsset;
+use Civi\Lughauth\Features\Template\SnippetAsset\Domain\Gateway\SnippetAssetQueryRepositoryGateway;
 
 /**
  * Computes public URL paths for asset directories and keeps the local

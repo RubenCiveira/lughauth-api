@@ -7,7 +7,7 @@ namespace Civi\Lughauth\Features\OAuth\WebAuthn\Application\Usecase\BeginAuthent
 
 use DateTimeImmutable;
 use Ramsey\Uuid\Uuid;
-use Civi\Lughauth\Features\Access\Tenant\Domain\Gateway\TenantQueryRepositoryGateway;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\Gateway\TenantQueryRepositoryGateway;
 use Civi\Lughauth\Features\OAuth\WebAuthn\Domain\WebAuthnChallenge;
 use Civi\Lughauth\Features\OAuth\WebAuthn\Domain\Gateway\WebAuthnChallengeGateway;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
@@ -67,7 +67,7 @@ final class BeginAuthenticationUsecase
             'challenge' => $challenge,
             'timeout' => 60000,
             'rpId' => $rpId,
-            'userVerification' => 'preferred',
+            'userVerification' => 'required',
             'allowCredentials' => [],
         ];
     }

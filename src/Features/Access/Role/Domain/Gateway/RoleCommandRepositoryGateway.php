@@ -6,7 +6,7 @@ declare(strict_types=1);
 namespace Civi\Lughauth\Features\Access\Role\Domain\Gateway;
 
 use Closure;
-use Civi\Lughauth\Features\Access\RelyingParty\Domain\RelyingPartyRef;
+use Civi\Lughauth\Features\Access\ResourceServer\Domain\ResourceServerRef;
 use Civi\Lughauth\Features\Access\Role\Domain\Role;
 use Civi\Lughauth\Features\Access\Role\Domain\RoleRef;
 
@@ -21,12 +21,12 @@ interface RoleCommandRepositoryGateway
     public function existsForUpdate(RoleFilter $filter): bool;
     public function countForUpdate(?RoleFilter $filter = null): int;
     public function findOneForUpdateByUid(string $uid): ?Role;
-    public function findOneForUpdateByRelyingPartyAndName(?RelyingPartyRef $relyingParty, string $name): ?Role;
+    public function findOneForUpdateByResourceServerAndName(?ResourceServerRef $resourceServer, string $name): ?Role;
     public function resolve(RoleRef $ref): ?Role;
     public function list(?RoleFilter $filter = null, ?RoleCursor $cursor = null): RoleSlide;
     public function retrieve(RoleFilter $filter): ?Role;
     public function exists(RoleFilter $filter): bool;
     public function count(?RoleFilter $filter = null): int;
     public function findOneByUid(string $uid): ?Role;
-    public function findOneByRelyingPartyAndName(?RelyingPartyRef $relyingParty, string $name): ?Role;
+    public function findOneByResourceServerAndName(?ResourceServerRef $resourceServer, string $name): ?Role;
 }

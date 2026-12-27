@@ -12,23 +12,37 @@ use Civi\Lughauth\Features\OAuth\Client\Domain\Exception\DynamicClientException;
  * Domain service that checks the metadata of a dynamic registration or update (RFC 7591/7592)
  * against the tenant rules before anything is persisted (task 024).
  *
- * - Redirect URIs must have a scheme and never a script-capable one.
+ * - redirect_uris and post_logout_redirect_uris are absolute, without fragment or wildcard,
+ *   HTTPS, HTTP only on loopback, or a private-use scheme of a native app (RFC 8252 §7.1).
+ * - Logout and information URIs are absolute HTTPS (HTTP only on loopback).
  * - Every grant type must be allowed by the rules (or the initial access token); the password
  *   grant also needs the explicit tenant permission.
  * - Every response type must be one the authorization endpoint issues (ResponseType::SUPPORTED,
  *   so no implicit) and be backed by a registered grant type.
  * - The token endpoint auth method must be supported by the server and allowed by the rules; a
  *   public client ("none") cannot use client_credentials or password.
+ * - The client keys come either inline (jwks) or by reference (jwks_uri, HTTPS), never both
+ *   (RFC 7591 §2). An inline set holds only public RSA or EC keys, and is bounded in size.
+ *   private_key_jwt needs them; so does every encrypted response, with an RSA encryption key.
+ * - token_endpoint_auth_signing_alg, the encryption algorithms and userinfo_signed_response_alg
+ *   are the ones the server implements (JwtAssertionVerifier::ALGORITHMS, JwtAlgorithms); an
+ *   "enc" without its "alg" is refused (OIDC Registration §2).
  */
 final class DcrMetadataPolicy
 {
     /** URI schemes that are explicitly forbidden as redirect URIs for security reasons. */
-    private const array FORBIDDEN_URI_SCHEMES = ['javascript', 'data', 'vbscript'];
-    /**
-     * Token endpoint auth methods a dynamic client can use. private_key_jwt also needs the client
-     * keys (jwks or jwks_uri), which dynamic registration does not accept yet.
-     */
-    private const array SUPPORTED_AUTH_METHODS = ['client_secret_basic', 'client_secret_post', 'none'];
+    private const array FORBIDDEN_URI_SCHEMES = ['javascript', 'data', 'vbscript', 'file'];
+    /** Longest URI (and client name) the store keeps. */
+    private const int MAX_URI_LENGTH = 255;
+    /** Token endpoint auth methods a dynamic client can use; private_key_jwt also needs its keys. */
+    private const array SUPPORTED_AUTH_METHODS = ['client_secret_basic', 'client_secret_post', 'private_key_jwt', 'none'];
+    /** Largest inline JWK Set, encoded, and most keys in it. */
+    private const int MAX_JWKS_BYTES = 16 * 1024;
+    private const int MAX_JWKS_KEYS = 10;
+    /** Members of a JWK that only a private or symmetric key has. */
+    private const array PRIVATE_MEMBERS = ['d', 'p', 'q', 'dp', 'dq', 'qi', 'k', 'oth'];
+    /** Members each public key type needs. */
+    private const array PUBLIC_MEMBERS = ['RSA' => ['n', 'e'], 'EC' => ['crv', 'x', 'y']];
     /** Grant type that each response type part needs. */
     private const array RESPONSE_TYPE_GRANTS = [
         'code' => 'authorization_code',
@@ -45,10 +59,19 @@ final class DcrMetadataPolicy
     public function validate(DynamicClientRequest $request, DcrRegistrationRules $rules): void
     {
         foreach ($request->redirectUris as $uri) {
-            $scheme = is_string($uri) ? strtolower((string) parse_url($uri, PHP_URL_SCHEME)) : '';
-            if ($scheme === '' || in_array($scheme, self::FORBIDDEN_URI_SCHEMES, true)) {
-                throw DynamicClientException::invalidRedirectUri(is_string($uri) ? $uri : '');
-            }
+            self::requireRedirect($uri);
+        }
+        foreach ($request->postLogoutRedirectUris as $uri) {
+            self::requireRedirect($uri);
+        }
+        self::requireWebUri('backchannel_logout_uri', $request->backchannelLogoutUri);
+        self::requireWebUri('frontchannel_logout_uri', $request->frontchannelLogoutUri);
+        self::requireWebUri('client_uri', $request->clientUri);
+        self::requireWebUri('logo_uri', $request->logoUri);
+        self::requireWebUri('policy_uri', $request->policyUri);
+        self::requireWebUri('tos_uri', $request->tosUri);
+        if ($request->clientName !== null && strlen($request->clientName) > self::MAX_URI_LENGTH) {
+            throw DynamicClientException::invalidClientMetadata('client_name is too long');
         }
 
         $grantTypes = self::strings($request->grantTypes, 'grant_types');
@@ -70,6 +93,10 @@ final class DcrMetadataPolicy
                 if ($needed === null || !in_array($needed, $grantTypes, true)) {
                     throw DynamicClientException::invalidClientMetadata("response_type not allowed: {$responseType}");
                 }
+                // The front channel has no DPoP proof: a DPoP-bound client cannot get an access token there.
+                if ($part === 'token' && $request->dpopBoundAccessTokens) {
+                    throw DynamicClientException::invalidClientMetadata("response_type not allowed with dpop_bound_access_tokens: {$responseType}");
+                }
             }
         }
 
@@ -80,6 +107,174 @@ final class DcrMetadataPolicy
         if ($method === 'none' && array_intersect($grantTypes, self::CONFIDENTIAL_GRANTS) !== []) {
             throw DynamicClientException::invalidClientMetadata('A public client cannot use client_credentials or password');
         }
+
+        self::requireKeys($request);
+
+        if ($request->authorizationSignedResponseAlg !== null && $request->authorizationSignedResponseAlg !== 'RS256') {
+            // JARM responses are signed with the tenant key, which is RSA.
+            throw DynamicClientException::invalidClientMetadata("authorization_signed_response_alg not supported: {$request->authorizationSignedResponseAlg}");
+        }
+
+        $subjectType = $request->subjectType ?? 'public';
+        if ($subjectType !== 'public' && $subjectType !== 'pairwise') {
+            throw DynamicClientException::invalidClientMetadata("Unsupported subject_type: {$subjectType}");
+        }
+        if ($request->sectorIdentifierUri !== null) {
+            // OIDC Registration §5 needs the sector document fetched and checked: not implemented.
+            throw DynamicClientException::invalidClientMetadata('sector_identifier_uri is not supported');
+        }
+        if ($subjectType === 'pairwise') {
+            if (!$rules->pairwiseSubjects) {
+                // Without a salt the server cannot hand out the pseudonymous subject it asked for.
+                throw DynamicClientException::invalidClientMetadata('pairwise subjects are not available');
+            }
+            // Without a sector document, the sector is the only host of the redirects.
+            $hosts = array_unique(array_map(static fn (mixed $uri): string => is_string($uri) ? strtolower((string) parse_url($uri, PHP_URL_HOST)) : '', $request->redirectUris));
+            if (count($hosts) !== 1 || reset($hosts) === '') {
+                throw DynamicClientException::invalidClientMetadata('A pairwise client needs its redirect URIs on a single host');
+            }
+        }
+    }
+
+    /**
+     * jwks or jwks_uri, and the algorithms that use them: private_key_jwt needs keys, an encrypted
+     * response an RSA key the server can encrypt to (an inline set must hold one; a remote set is
+     * only read when the response is built).
+     */
+    private static function requireKeys(DynamicClientRequest $request): void
+    {
+        if ($request->jwks !== null && $request->jwksUri !== null) {
+            throw DynamicClientException::invalidClientMetadata('jwks and jwks_uri cannot both be registered');
+        }
+        if ($request->jwksUri !== null) {
+            $parts = parse_url($request->jwksUri);
+            // The server downloads it itself: HTTPS only, even on loopback.
+            if (!is_array($parts) || strtolower((string) ($parts['scheme'] ?? '')) !== 'https' || ($parts['host'] ?? '') === ''
+                || isset($parts['fragment']) || isset($parts['user']) || strlen($request->jwksUri) > self::MAX_URI_LENGTH
+            ) {
+                throw DynamicClientException::invalidClientMetadata('Invalid jwks_uri');
+            }
+        }
+        $keys = $request->jwks !== null ? self::publicKeys($request->jwks) : null;
+        $hasKeys = $keys !== null || $request->jwksUri !== null;
+
+        if ($request->tokenEndpointAuthMethod === 'private_key_jwt' && !$hasKeys) {
+            throw DynamicClientException::invalidClientMetadata('private_key_jwt needs jwks or jwks_uri');
+        }
+        $signing = $request->tokenEndpointAuthSigningAlg;
+        if ($signing !== null && !in_array($signing, JwtAssertionVerifier::ALGORITHMS, true)) {
+            throw DynamicClientException::invalidClientMetadata("token_endpoint_auth_signing_alg not supported: {$signing}");
+        }
+        if ($request->userinfoSignedResponseAlg !== null && !in_array($request->userinfoSignedResponseAlg, JwtAlgorithms::SERVER_SIGNING, true)) {
+            throw DynamicClientException::invalidClientMetadata("userinfo_signed_response_alg not supported: {$request->userinfoSignedResponseAlg}");
+        }
+        foreach ([
+            'id_token' => [$request->idTokenEncryptedResponseAlg, $request->idTokenEncryptedResponseEnc],
+            'userinfo' => [$request->userinfoEncryptedResponseAlg, $request->userinfoEncryptedResponseEnc],
+        ] as $response => [$alg, $enc]) {
+            if ($alg === null) {
+                if ($enc !== null) {
+                    throw DynamicClientException::invalidClientMetadata("{$response}_encrypted_response_enc needs {$response}_encrypted_response_alg");
+                }
+                continue;
+            }
+            if (!in_array($alg, JwtAlgorithms::KEY_ENCRYPTION, true)) {
+                throw DynamicClientException::invalidClientMetadata("{$response}_encrypted_response_alg not supported: {$alg}");
+            }
+            if ($enc !== null && !in_array($enc, JwtAlgorithms::CONTENT_ENCRYPTION, true)) {
+                throw DynamicClientException::invalidClientMetadata("{$response}_encrypted_response_enc not supported: {$enc}");
+            }
+            $encryptable = $request->jwksUri !== null || array_filter(
+                $keys ?? [],
+                static fn (array $key): bool => $key['kty'] === 'RSA' && ($key['use'] ?? 'enc') === 'enc',
+            ) !== [];
+            if (!$encryptable) {
+                throw DynamicClientException::invalidClientMetadata("{$response}_encrypted_response_alg needs an RSA encryption key in jwks or a jwks_uri");
+            }
+        }
+    }
+
+    /**
+     * The keys of an inline JWK Set: a non-empty list of public RSA or EC keys, without a private
+     * or symmetric member, within the size the store keeps.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private static function publicKeys(array $jwks): array
+    {
+        $encoded = json_encode($jwks);
+        $keys = $jwks['keys'] ?? null;
+        if ($encoded === false || strlen($encoded) > self::MAX_JWKS_BYTES || !is_array($keys) || !array_is_list($keys)
+            || $keys === [] || count($keys) > self::MAX_JWKS_KEYS
+        ) {
+            throw DynamicClientException::invalidClientMetadata('jwks must be a JWK Set with 1 to ' . self::MAX_JWKS_KEYS . ' keys');
+        }
+        foreach ($keys as $key) {
+            $needed = is_array($key) ? (self::PUBLIC_MEMBERS[$key['kty'] ?? ''] ?? null) : null;
+            if ($needed === null) {
+                throw DynamicClientException::invalidClientMetadata('jwks only accepts RSA and EC keys');
+            }
+            if (array_intersect_key($key, array_flip(self::PRIVATE_MEMBERS)) !== []) {
+                throw DynamicClientException::invalidClientMetadata('jwks must not contain private key material');
+            }
+            foreach ($needed as $member) {
+                if (!is_string($key[$member] ?? null) || $key[$member] === '') {
+                    throw DynamicClientException::invalidClientMetadata("jwks key without {$member}");
+                }
+            }
+            if (isset($key['use']) && !in_array($key['use'], ['sig', 'enc'], true)) {
+                throw DynamicClientException::invalidClientMetadata('jwks key with an unknown use');
+            }
+        }
+        return $keys;
+    }
+
+    /**
+     * redirect_uris and post_logout_redirect_uris: absolute, without fragment or wildcard, HTTPS,
+     * HTTP only on loopback, or a private-use scheme of a native app (RFC 8252 §7.1).
+     */
+    private static function requireRedirect(mixed $uri): void
+    {
+        $value = is_string($uri) ? $uri : '';
+        $parts = $value !== '' ? parse_url($value) : false;
+        $scheme = is_array($parts) ? strtolower((string) ($parts['scheme'] ?? '')) : '';
+        $host = is_array($parts) ? (string) ($parts['host'] ?? '') : '';
+        $allowed = match (true) {
+            $scheme === '' => false,
+            $scheme === 'https' => $host !== '',
+            $scheme === 'http' => self::isLoopback($host),
+            in_array($scheme, self::FORBIDDEN_URI_SCHEMES, true) => false,
+            // Private-use scheme of a native app: reverse domain name.
+            default => str_contains($scheme, '.'),
+        };
+        if (!$allowed || str_contains($value, '*') || isset($parts['fragment']) || str_contains($value, '#')
+            || strlen($value) > self::MAX_URI_LENGTH
+        ) {
+            throw DynamicClientException::invalidRedirectUri($value);
+        }
+    }
+
+    /**
+     * Logout and information URIs: absolute HTTPS (HTTP only on loopback), without fragment.
+     */
+    private static function requireWebUri(string $field, ?string $value): void
+    {
+        if ($value === null) {
+            return;
+        }
+        $parts = parse_url($value);
+        $scheme = is_array($parts) ? strtolower((string) ($parts['scheme'] ?? '')) : '';
+        $host = is_array($parts) ? (string) ($parts['host'] ?? '') : '';
+        $allowed = $host !== '' && !str_contains($value, '#')
+            && ($scheme === 'https' || ($scheme === 'http' && self::isLoopback($host)));
+        if (!$allowed || strlen($value) > self::MAX_URI_LENGTH) {
+            throw DynamicClientException::invalidClientMetadata("Invalid {$field}");
+        }
+    }
+
+    private static function isLoopback(string $host): bool
+    {
+        return strtolower($host) === 'localhost' || $host === '127.0.0.1' || $host === '[::1]';
     }
 
     /**

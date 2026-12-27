@@ -46,8 +46,14 @@ class AuthenticationResult
     /** Signals that the user exists but is not permitted to access this client or tenant. */
     public const string ERR_NOT_ALLOWED_ACCESS = 'NOT_ALLOWED_ACCESS';
 
+    /** Signals that a passkey answer was rejected (unknown passkey, used or expired challenge, bad signature). */
+    public const string ERR_PASSKEY_FAILED = 'PASSKEY_FAILED';
+
     /** Signals that a magic-link email has been dispatched and the flow is awaiting user action. */
     public const string ERR_MAGIC_LINK_SENT = 'MAGIC_LINK_SENT';
+
+    /** Signals that a magic link was unknown, expired, already used or for another request. */
+    public const string ERR_MAGIC_LINK_INVALID = 'MAGIC_LINK_INVALID';
 
     /**
      * Creates a result indicating that a magic-link email was sent and no further action is needed at this step.
@@ -56,6 +62,15 @@ class AuthenticationResult
     public static function waitMagicLink(): AuthenticationResult
     {
         return new AuthenticationResult(valid: false, error: self::ERR_MAGIC_LINK_SENT);
+    }
+
+    /**
+     * Creates a result for a magic link that does not sign in: the login page shows it as an error,
+     * the same whatever the reason.
+     */
+    public static function invalidMagicLink(): AuthenticationResult
+    {
+        return new AuthenticationResult(valid: false, error: self::ERR_MAGIC_LINK_INVALID);
     }
 
     /**
@@ -137,6 +152,14 @@ class AuthenticationResult
     public static function wrongCredentials(string $tenant, string $username, ?string $detail = null): AuthenticationResult
     {
         return new AuthenticationResult(valid: false, error: self::ERR_WRONG_CREDENTIAL, errorMessage: $detail ?? self::ERR_WRONG_CREDENTIAL);
+    }
+
+    /**
+     * Creates a result for a passkey sign-in that could not be verified; the login form shows it.
+     */
+    public static function passkeyFailed(?string $detail = null): AuthenticationResult
+    {
+        return new AuthenticationResult(valid: false, error: self::ERR_PASSKEY_FAILED, errorMessage: $detail ?? self::ERR_PASSKEY_FAILED);
     }
 
     /**

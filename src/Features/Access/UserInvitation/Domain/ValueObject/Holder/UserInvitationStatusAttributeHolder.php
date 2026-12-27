@@ -20,7 +20,7 @@ trait UserInvitationStatusAttributeHolder
     }
     public function statusTryBuildInitial(ConstraintFailList $error): ?UserInvitationStatusVO
     {
-        return  UserInvitationStatusVO::tryFrom($this->statusAssigned ? $this->status : null, $error);
+        return  UserInvitationStatusVO::tryFrom($this->statusAssigned ? $this->status : UserInvitationStatusOptions::PENDING, $error);
     }
     public function status(UserInvitationStatusVO|UserInvitationStatusOptions|null $status): static
     {
@@ -56,6 +56,9 @@ trait UserInvitationStatusAttributeHolder
     }
     protected function withDefaultStatus(): void
     {
+        if ($this->status === null) {
+            $this->status = UserInvitationStatusOptions::PENDING;
+        }
     }
     protected function withAssertedStatusRules(self $value, ConstraintFailList $errorsList): void
     {

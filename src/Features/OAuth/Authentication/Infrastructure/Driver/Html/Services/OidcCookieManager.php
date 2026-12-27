@@ -22,7 +22,10 @@ use Civi\Lughauth\Shared\Infrastructure\Http\Cookie;
  * phase. It is issued by storePreSession() and read back by loadPreSessionChallenges().
  *
  * The AUTH_SESSION_ID_{TENANT} cookie is the persistent authenticated session cookie written
- * after the user has successfully completed all authentication challenges. Its path is scoped
+ * after the user has successfully completed all authentication challenges. On https it and the
+ * login CSRF cookie are SameSite=None, as in Quarkus and Rust: the check session iframe and the
+ * silent prompt=none renewal load the provider inside the application's site. Every POST that
+ * acts on them carries its own token (LoginCsrfMiddleware, ProfileCsrf, the logout confirmation). Its path is scoped
  * to the per-tenant OIDC endpoint so credentials are isolated between tenants.
  *
  * clearSession() removes both cookies at once, which is invoked whenever a fresh login page
@@ -82,7 +85,7 @@ class OidcCookieManager
             value: $text,
             path: $this->cookiePath($flow->tenant),
             expiration: $duration,
-            secure: false,
+            secure: $this->isSecure(),
             sameSite: true,
             httpOnly: true
         );
@@ -100,11 +103,41 @@ class OidcCookieManager
             name: 'AUTH_SESSION_ID_' . strtoupper($tenant),
             value: $sessionId,
             path: $this->cookiePath($tenant),
-            secure: false,
+            secure: $this->isSecure(),
             sameSite: true,
             httpOnly: true,
+            // the check session iframe and prompt=none run inside the application's site
+            crossSite: true,
             expiration: $expiration
         );
+    }
+
+    /**
+     * Session cookies are Secure whenever the public base URL is https; plain http (local
+     * development) would never send them back otherwise.
+     */
+    /**
+     * Cookie with the random value of the login CSRF token (LoginCsrfMiddleware): same path and
+     * flags as the session cookie of the tenant.
+     */
+    public function loginCsrfCookie(string $tenant, string $value, \DateInterval $expiration): Cookie
+    {
+        return new Cookie(
+            name: LoginCsrfMiddleware::COOKIE . strtoupper($tenant),
+            value: $value,
+            path: $this->cookiePath($tenant),
+            secure: $this->isSecure(),
+            sameSite: true,
+            httpOnly: true,
+            // the check session iframe and prompt=none run inside the application's site
+            crossSite: true,
+            expiration: $expiration
+        );
+    }
+
+    private function isSecure(): bool
+    {
+        return str_starts_with(strtolower($this->base), 'https://');
     }
 
     /**

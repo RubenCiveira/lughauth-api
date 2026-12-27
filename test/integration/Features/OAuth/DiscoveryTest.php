@@ -122,6 +122,7 @@ class DiscoveryTest extends OidcIntegrationTestCase
             'introspection_endpoint',
             'userinfo_endpoint',
             'end_session_endpoint',
+            'check_session_iframe',
             'jwks_uri',
             'revocation_endpoint',
             'device_authorization_endpoint',
@@ -140,6 +141,9 @@ class DiscoveryTest extends OidcIntegrationTestCase
         $this->assertContains('client_credentials', $doc['grant_types_supported']);
         $this->assertContains('refresh_token', $doc['grant_types_supported']);
         $this->assertContains('urn:ietf:params:oauth:grant-type:device_code', $doc['grant_types_supported']);
+        $this->assertContains('urn:ietf:params:oauth:grant-type:token-exchange', $doc['grant_types_supported']);
+        // Accepted from a client that has it, never announced (OIDC-19).
+        $this->assertNotContains('password', $doc['grant_types_supported']);
     }
 
     public function testCodeChallengeMethodsIncludeS256(): void

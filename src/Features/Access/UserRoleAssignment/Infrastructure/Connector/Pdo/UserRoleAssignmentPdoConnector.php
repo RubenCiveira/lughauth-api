@@ -20,9 +20,9 @@ use Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\UserRoleAssignment;
 use Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\UserRoleAssignmentRef;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
 use Civi\Lughauth\Shared\Observability\TracerAwareTrait;
-use Civi\Lughauth\Features\Access\User\Domain\UserRef;
-use Civi\Lughauth\Features\Access\RelyingParty\Domain\RelyingPartyRef;
-use Civi\Lughauth\Features\Access\TrustedClient\Domain\TrustedClientRef;
+use Civi\Lughauth\Features\Identity\User\Domain\UserRef;
+use Civi\Lughauth\Features\Access\ResourceServer\Domain\ResourceServerRef;
+use Civi\Lughauth\Features\Access\OauthClient\Domain\OauthClientRef;
 use Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\ValueObject\UserRoleAssignmentRolesUidVO;
 use Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\ValueObject\UserRoleAssignmentRolesItem;
 use Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\ValueObject\UserRoleAssignmentRolesListRef;
@@ -145,11 +145,11 @@ class UserRoleAssignmentPdoConnector
         $span = $this->startSpan("Execute insert sql query for User role assignment");
         try {
             try {
-                $this->db->execute('INSERT INTO "access_user_role_assignment" ( "uid", "user", "relying_party", "trusted_client", "version") VALUES ( :uid, :user, :relyingParty, :trustedClient, :version)', [
+                $this->db->execute('INSERT INTO "access_user_role_assignment" ( "uid", "user", "resource_server", "oauth_client", "version") VALUES ( :uid, :user, :resourceServer, :oauthClient, :version)', [
                      new SqlParam(name: 'uid', value: $entity->uid(), type: SqlParam::STR),
                      new SqlParam(name: 'user', value: $entity->getUser()->uid(), type: SqlParam::STR),
-                     new SqlParam(name: 'relyingParty', value: $entity->getRelyingParty()?->uid(), type: SqlParam::STR),
-                     new SqlParam(name: 'trustedClient', value: $entity->getTrustedClient()?->uid(), type: SqlParam::STR),
+                     new SqlParam(name: 'resourceServer', value: $entity->getResourceServer()?->uid(), type: SqlParam::STR),
+                     new SqlParam(name: 'oauthClient', value: $entity->getOauthClient()?->uid(), type: SqlParam::STR),
                      new SqlParam(name: 'version', value: 0, type: SqlParam::INT)
                 ]);
                 $entity = $this->saveChilds($entity);
@@ -178,11 +178,11 @@ class UserRoleAssignmentPdoConnector
         $span = $this->startSpan("Execute update sql query for User role assignment");
         try {
             try {
-                $result = $this->db->execute('UPDATE "access_user_role_assignment" SET "user" = :user , "relying_party" = :relyingParty , "trusted_client" = :trustedClient , "version" = :version WHERE "uid" = :uid and "version" = :_lock_version', [
+                $result = $this->db->execute('UPDATE "access_user_role_assignment" SET "user" = :user , "resource_server" = :resourceServer , "oauth_client" = :oauthClient , "version" = :version WHERE "uid" = :uid and "version" = :_lock_version', [
                      new SqlParam(name: 'uid', value: $update->uid(), type: SqlParam::STR),
                      new SqlParam(name: 'user', value: $update->getUser()->uid(), type: SqlParam::STR),
-                     new SqlParam(name: 'relyingParty', value: $update->getRelyingParty()?->uid(), type: SqlParam::STR),
-                     new SqlParam(name: 'trustedClient', value: $update->getTrustedClient()?->uid(), type: SqlParam::STR),
+                     new SqlParam(name: 'resourceServer', value: $update->getResourceServer()?->uid(), type: SqlParam::STR),
+                     new SqlParam(name: 'oauthClient', value: $update->getOauthClient()?->uid(), type: SqlParam::STR),
                      new SqlParam(name: 'version', value: ($update->getVersion() ?? 0) + 1, type: SqlParam::INT),
                      new SqlParam(name: '_lock_version', value: $update->getVersion(), type: SqlParam::INT)
                 ]);
@@ -320,7 +320,7 @@ class UserRoleAssignmentPdoConnector
                 }
                 $filterForAllAudiences = $filter->forAllAudiences();
                 if (null !== $filterForAllAudiences) {
-                    $query .= ' and ("access_user_role_assignment"."relying_party" is null and "access_user_role_assignment"."trusted_client" is null)';
+                    $query .= ' and ("access_user_role_assignment"."resource_server" is null and "access_user_role_assignment"."oauth_client" is null)';
                 }
                 $filterUser = $filter->user();
                 if (null !== $filterUser) {
@@ -332,29 +332,29 @@ class UserRoleAssignmentPdoConnector
                     $query .= ' and "access_user_role_assignment"."user" in (:users)  ';
                     $params[] = new SqlParam(name: 'users', value: $filterUsers, type: SqlParam::STR);
                 }
-                $filterRelyingParty = $filter->relyingParty();
-                if (null !== $filterRelyingParty) {
-                    $query .= ' and "access_user_role_assignment"."relying_party" = :relyingParty ';
-                    $params[] = new SqlParam(name: 'relyingParty', value: $filterRelyingParty->uid(), type: SqlParam::STR);
+                $filterResourceServer = $filter->resourceServer();
+                if (null !== $filterResourceServer) {
+                    $query .= ' and "access_user_role_assignment"."resource_server" = :resourceServer ';
+                    $params[] = new SqlParam(name: 'resourceServer', value: $filterResourceServer->uid(), type: SqlParam::STR);
                 }
-                $filterRelyingParties = $filter->relyingParties();
-                if (null !== $filterRelyingParties) {
-                    $query .= ' and "access_user_role_assignment"."relying_party" in (:relyingParties)  ';
-                    $params[] = new SqlParam(name: 'relyingParties', value: $filterRelyingParties, type: SqlParam::STR);
+                $filterResourceServers = $filter->resourceServers();
+                if (null !== $filterResourceServers) {
+                    $query .= ' and "access_user_role_assignment"."resource_server" in (:resourceServers)  ';
+                    $params[] = new SqlParam(name: 'resourceServers', value: $filterResourceServers, type: SqlParam::STR);
                 }
-                $filterTrustedClient = $filter->trustedClient();
-                if (null !== $filterTrustedClient) {
-                    $query .= ' and "access_user_role_assignment"."trusted_client" = :trustedClient ';
-                    $params[] = new SqlParam(name: 'trustedClient', value: $filterTrustedClient->uid(), type: SqlParam::STR);
+                $filterOauthClient = $filter->oauthClient();
+                if (null !== $filterOauthClient) {
+                    $query .= ' and "access_user_role_assignment"."oauth_client" = :oauthClient ';
+                    $params[] = new SqlParam(name: 'oauthClient', value: $filterOauthClient->uid(), type: SqlParam::STR);
                 }
-                $filterTrustedClients = $filter->trustedClients();
-                if (null !== $filterTrustedClients) {
-                    $query .= ' and "access_user_role_assignment"."trusted_client" in (:trustedClients)  ';
-                    $params[] = new SqlParam(name: 'trustedClients', value: $filterTrustedClients, type: SqlParam::STR);
+                $filterOauthClients = $filter->oauthClients();
+                if (null !== $filterOauthClients) {
+                    $query .= ' and "access_user_role_assignment"."oauth_client" in (:oauthClients)  ';
+                    $params[] = new SqlParam(name: 'oauthClients', value: $filterOauthClients, type: SqlParam::STR);
                 }
                 $filterUserTenantAccessible = $filter->userTenantAccessible();
                 if (null !== $filterUserTenantAccessible) {
-                    $join .= ' LEFT JOIN "access_user" as "userTenantAccessibleUser" ON "userTenantAccessibleUser"."uid" = "access_user_role_assignment"."user" LEFT JOIN "access_tenant" as "userTenantAccessibleTenant" ON "userTenantAccessibleTenant"."uid" = "userTenantAccessibleUser"."tenant"';
+                    $join .= ' LEFT JOIN "identity_user" as "userTenantAccessibleUser" ON "userTenantAccessibleUser"."uid" = "access_user_role_assignment"."user" LEFT JOIN "identity_tenant" as "userTenantAccessibleTenant" ON "userTenantAccessibleTenant"."uid" = "userTenantAccessibleUser"."tenant"';
                     $query .= ' and "userTenantAccessibleTenant"."uid" = :userTenantAccessible';
                     $params[] = new SqlParam(name: 'userTenantAccessible', value: $filterUserTenantAccessible, type: SqlParam::STR);
                 }
@@ -445,7 +445,7 @@ class UserRoleAssignmentPdoConnector
                 new SqlParam(name: 'uid', value: $uid, type: SqlParam::STR),
                 new SqlParam(name: 'userRoleAssignment', value: $entity, type: SqlParam::STR),
                 new SqlParam(name: 'role', value: $child->getRole()?->uid(), type: SqlParam::STR),
-                new SqlParam(name: 'version', value: $child->getVersion() ?? 0, type: SqlParam::INT),
+                new SqlParam(name: 'version', value: 0, type: SqlParam::INT),
             ])) {
                 throw new OptimistLockException("Insert child UserRoleAssignmentRolesItem for UserRoleAssignment", $uid);
             }
@@ -510,15 +510,15 @@ class UserRoleAssignmentPdoConnector
                 throw ConstraintException::ofError('not-null', ['user'], [null]);
             }
             $user = new UserRef(uid: $rawUser);
-            $relyingParty = isset($row['relying_party']) ? new RelyingPartyRef(uid: $row['relying_party']) : null;
-            $trustedClient = isset($row['trusted_client']) ? new TrustedClientRef(uid: $row['trusted_client']) : null;
+            $resourceServer = isset($row['resource_server']) ? new ResourceServerRef(uid: $row['resource_server']) : null;
+            $oauthClient = isset($row['oauth_client']) ? new OauthClientRef(uid: $row['oauth_client']) : null;
             $roles = UserRoleAssignmentRolesVO::from(UserRoleAssignmentRolesListRef::fromArray($row['roles'] ?? []));
             $version = $row['version'] ?? null;
             return new UserRoleAssignment(
                 uid: $uid,
                 user: $user,
-                relyingParty: $relyingParty,
-                trustedClient: $trustedClient,
+                resourceServer: $resourceServer,
+                oauthClient: $oauthClient,
                 roles: $roles,
                 version: $version,
             );

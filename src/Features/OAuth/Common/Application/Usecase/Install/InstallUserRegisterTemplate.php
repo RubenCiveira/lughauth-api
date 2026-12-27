@@ -6,13 +6,13 @@ declare(strict_types=1);
 namespace Civi\Lughauth\Features\OAuth\Common\Application\Usecase\Install;
 
 use Civi\Lughauth\Shared\Value\Random;
-use Civi\Lughauth\Features\Document\Template\Domain\Gateway\TemplateCommandRepositoryGateway;
-use Civi\Lughauth\Features\Document\Template\Domain\Template;
-use Civi\Lughauth\Features\Document\Template\Domain\TemplateAttributes;
-use Civi\Lughauth\Features\Document\Template\Domain\TemplateChannelOptions;
-use Civi\Lughauth\Features\Document\TemplateVersion\Domain\Gateway\TemplateVersionCommandRepositoryGateway;
-use Civi\Lughauth\Features\Document\TemplateVersion\Domain\TemplateVersion;
-use Civi\Lughauth\Features\Document\TemplateVersion\Domain\TemplateVersionAttributes;
+use Civi\Lughauth\Features\Template\Template\Domain\Gateway\TemplateCommandRepositoryGateway;
+use Civi\Lughauth\Features\Template\Template\Domain\Template;
+use Civi\Lughauth\Features\Template\Template\Domain\TemplateAttributes;
+use Civi\Lughauth\Features\Template\Template\Domain\TemplateChannelOptions;
+use Civi\Lughauth\Features\Template\TemplateVersion\Domain\Gateway\TemplateVersionCommandRepositoryGateway;
+use Civi\Lughauth\Features\Template\TemplateVersion\Domain\TemplateVersion;
+use Civi\Lughauth\Features\Template\TemplateVersion\Domain\TemplateVersionAttributes;
 
 /**
  * Installation step that seeds the "user.register" mail template used to send new users

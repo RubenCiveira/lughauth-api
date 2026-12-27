@@ -20,7 +20,7 @@ use Civi\Lughauth\Features\Notification\SmtpOutboundConfig\Domain\SmtpOutboundCo
 use Civi\Lughauth\Features\Notification\SmtpOutboundConfig\Domain\SmtpOutboundConfigRef;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
 use Civi\Lughauth\Shared\Observability\TracerAwareTrait;
-use Civi\Lughauth\Features\Access\Tenant\Domain\TenantRef;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
 use Civi\Lughauth\Features\Notification\SmtpOutboundConfig\Domain\ValueObject\SmtpOutboundConfigPasswordVO;
 
 class SmtpOutboundConfigPdoConnector
@@ -340,7 +340,7 @@ class SmtpOutboundConfigPdoConnector
                 }
                 $filterTenantAccessible = $filter->tenantAccessible();
                 if (null !== $filterTenantAccessible) {
-                    $join .= ' LEFT JOIN "access_tenant" as "tenantAccessibleTenant" ON "tenantAccessibleTenant"."uid" = "notification_smtp_outbound_config"."tenant"';
+                    $join .= ' LEFT JOIN "identity_tenant" as "tenantAccessibleTenant" ON "tenantAccessibleTenant"."uid" = "notification_smtp_outbound_config"."tenant"';
                     $query .= ' and "tenantAccessibleTenant"."uid" = :tenantAccessible';
                     $params[] = new SqlParam(name: 'tenantAccessible', value: $filterTenantAccessible, type: SqlParam::STR);
                 }

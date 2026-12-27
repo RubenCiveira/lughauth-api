@@ -7,7 +7,7 @@ namespace Civi\Lughauth\Features\Notification\Message\Infrastructure\Driver\Rest
 
 use OpenApi\Attributes as OA;
 
-#[OA\Schema(title: "Message", description: "message")]
+#[OA\Schema(title: "Message", description: "Outbox entry for an outgoing notification (currently an email): the rendered content waits here until the dispatcher sends it, retrying on failure.")]
 class MessageApiListDTO
 {
     #[OA\Property(

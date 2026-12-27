@@ -7,8 +7,8 @@ namespace Civi\Lughauth\Features\Access\UserGroupMembership\Domain;
 
 use Civi\Lughauth\Features\Access\UserGroupMembership\Domain\ValueObject\Holder\UserGroupMembershipUidAttributeHolder;
 use Civi\Lughauth\Features\Access\UserGroupMembership\Domain\ValueObject\Holder\UserGroupMembershipUserAttributeHolder;
-use Civi\Lughauth\Features\Access\UserGroupMembership\Domain\ValueObject\Holder\UserGroupMembershipRelyingPartyAttributeHolder;
-use Civi\Lughauth\Features\Access\UserGroupMembership\Domain\ValueObject\Holder\UserGroupMembershipTrustedClientAttributeHolder;
+use Civi\Lughauth\Features\Access\UserGroupMembership\Domain\ValueObject\Holder\UserGroupMembershipResourceServerAttributeHolder;
+use Civi\Lughauth\Features\Access\UserGroupMembership\Domain\ValueObject\Holder\UserGroupMembershipOauthClientAttributeHolder;
 use Civi\Lughauth\Features\Access\UserGroupMembership\Domain\ValueObject\Holder\UserGroupMembershipGroupsAttributeHolder;
 use Civi\Lughauth\Features\Access\UserGroupMembership\Domain\ValueObject\Holder\UserGroupMembershipVersionAttributeHolder;
 use Civi\Lughauth\Shared\Value\Validation\ConstraintFailList;
@@ -17,16 +17,16 @@ class UserGroupMembershipAttributes
 {
     use UserGroupMembershipUidAttributeHolder;
     use UserGroupMembershipUserAttributeHolder;
-    use UserGroupMembershipRelyingPartyAttributeHolder;
-    use UserGroupMembershipTrustedClientAttributeHolder;
+    use UserGroupMembershipResourceServerAttributeHolder;
+    use UserGroupMembershipOauthClientAttributeHolder;
     use UserGroupMembershipGroupsAttributeHolder;
     use UserGroupMembershipVersionAttributeHolder;
 
     private const array UNSETS = [
       'uid' => 'unsetUid',
       'user' => 'unsetUser',
-      'relyingParty' => 'unsetRelyingParty',
-      'trustedClient' => 'unsetTrustedClient',
+      'resourceServer' => 'unsetResourceServer',
+      'oauthClient' => 'unsetOauthClient',
       'groups' => 'unsetGroups',
       'version' => 'unsetVersion',
     ];
@@ -36,8 +36,8 @@ class UserGroupMembershipAttributes
         $errors = new ConstraintFailList();
         $uid = $this->uidTryBuildInitial($errors);
         $user = $this->userTryBuildInitial($errors);
-        $relyingParty = $this->relyingPartyTryBuildInitial($errors);
-        $trustedClient = $this->trustedClientTryBuildInitial($errors);
+        $resourceServer = $this->resourceServerTryBuildInitial($errors);
+        $oauthClient = $this->oauthClientTryBuildInitial($errors);
         $groups = $this->groupsTryBuildInitial($errors);
         $version = $this->versionTryBuildInitial($errors);
         if ($errors->hasErrors()) {
@@ -48,8 +48,8 @@ class UserGroupMembershipAttributes
         return new UserGroupMembership(
             uid: $uid,
             user: $user,
-            relyingParty: $relyingParty,
-            trustedClient: $trustedClient,
+            resourceServer: $resourceServer,
+            oauthClient: $oauthClient,
             groups: $groups,
             version: $version,
         );
@@ -60,8 +60,8 @@ class UserGroupMembershipAttributes
         $errorsList = new ConstraintFailList();
         $this->withAssertedUidRules($value, $errorsList);
         $this->withAssertedUserRules($value, $errorsList);
-        $this->withAssertedRelyingPartyRules($value, $errorsList);
-        $this->withAssertedTrustedClientRules($value, $errorsList);
+        $this->withAssertedResourceServerRules($value, $errorsList);
+        $this->withAssertedOauthClientRules($value, $errorsList);
         $this->withAssertedGroupsRules($value, $errorsList);
         $this->withAssertedVersionRules($value, $errorsList);
         if ($errorsList->hasErrors()) {
@@ -79,8 +79,8 @@ class UserGroupMembershipAttributes
     {
         $this->withDefaultUid();
         $this->withDefaultUser();
-        $this->withDefaultRelyingParty();
-        $this->withDefaultTrustedClient();
+        $this->withDefaultResourceServer();
+        $this->withDefaultOauthClient();
         $this->withDefaultGroups();
         $this->withDefaultVersion();
         return $this;

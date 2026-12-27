@@ -7,10 +7,12 @@ namespace Civi\Lughauth\Features\OAuth\Common\Infrastructure\Driven;
 
 use DateTimeImmutable;
 use Override;
-use Civi\Lughauth\Features\Access\Tenant\Domain\TenantRef;
-use Civi\Lughauth\Features\Document\Template\Domain\TemplateChannelOptions;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
+use Civi\Lughauth\Features\Template\Template\Domain\TemplateChannelOptions;
 use Civi\Lughauth\Features\Notification\Outbox\Application\Usecase\Enqueue\EnqueueNotificationCommand;
 use Civi\Lughauth\Features\Notification\Outbox\Application\Usecase\Enqueue\EnqueueNotificationUsecase;
+use Civi\Lughauth\Features\OAuth\Gdpr\Domain\AccountDeletionNotification;
+use Civi\Lughauth\Features\OAuth\Gdpr\Domain\Gateway\AccountDeletionMailGateway;
 use Civi\Lughauth\Features\OAuth\User\Domain\Gateway\PasswordRecoveryMailGateway;
 use Civi\Lughauth\Features\OAuth\User\Domain\Gateway\UserRegistrationMailGateway;
 
@@ -24,10 +26,10 @@ use Civi\Lughauth\Features\OAuth\User\Domain\Gateway\UserRegistrationMailGateway
  * notification is enqueued as urgent so the outbox dispatcher prioritises its delivery.
  *
  * Template resolution is handled by the notification subsystem using the template codes
- * "user.register" and "user.recover", which are seeded during installation by
- * InstallUserRegisterTemplate and InstallPasswordRecoverTemplate respectively.
+ * "user.register", "user.recover" and "user.delete", which are seeded during installation by
+ * InstallUserRegisterTemplate, InstallPasswordRecoverTemplate and InstallAskForDeleteTemplate.
  */
-class OAuthMailAdapter implements PasswordRecoveryMailGateway, UserRegistrationMailGateway
+class OAuthMailAdapter implements PasswordRecoveryMailGateway, UserRegistrationMailGateway, AccountDeletionMailGateway
 {
     public function __construct(
         private readonly EnqueueNotificationUsecase $enqueue,
@@ -78,6 +80,26 @@ class OAuthMailAdapter implements PasswordRecoveryMailGateway, UserRegistrationM
             variables: [
                 'user'    => ['name' => $userName],
                 'recover' => ['url' => $recoveryUrl, 'expires' => $expiresAt->format('Y-m-d H:i')],
+            ],
+            urgent: true,
+        ));
+    }
+
+    /**
+     * Enqueues the mail with the link that confirms an account deletion and its expiry time, using
+     * the "user.delete" template.
+     */
+    #[Override]
+    public function sendDeletionConfirmation(AccountDeletionNotification $notification): void
+    {
+        $this->enqueue->enqueue(new EnqueueNotificationCommand(
+            templateCode: 'user.delete',
+            channel: TemplateChannelOptions::MAIL,
+            recipient: $notification->email,
+            tenant: $notification->tenant,
+            variables: [
+                'user'    => ['name' => $notification->name],
+                'confirm' => ['url' => $notification->confirmUrl, 'expires' => $notification->expiresAt->format('Y-m-d H:i')],
             ],
             urgent: true,
         ));

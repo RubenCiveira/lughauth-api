@@ -6,11 +6,12 @@ declare(strict_types=1);
 use PHPUnit\Framework\TestCase;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use PHPUnit\Framework\MockObject\MockObject;
-use Civi\Lughauth\Features\Access\Tenant\Domain\Tenant;
-use Civi\Lughauth\Features\Access\Tenant\Domain\Gateway\TenantQueryRepositoryGateway;
-use Civi\Lughauth\Features\Access\User\Domain\User;
-use Civi\Lughauth\Features\Access\User\Domain\Gateway\UserQueryRepositoryGateway;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\Tenant;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\Gateway\TenantQueryRepositoryGateway;
+use Civi\Lughauth\Features\Identity\User\Domain\User;
+use Civi\Lughauth\Features\Identity\User\Domain\Gateway\UserQueryRepositoryGateway;
 use Civi\Lughauth\Features\OAuth\WebAuthn\Domain\WebAuthnChallenge;
+use Civi\Lughauth\Features\OAuth\WebAuthn\Domain\Gateway\PasskeyNoticeGateway;
 use Civi\Lughauth\Features\OAuth\WebAuthn\Domain\Gateway\WebAuthnChallengeGateway;
 use Civi\Lughauth\Features\OAuth\WebAuthn\Domain\Gateway\WebAuthnCredentialGateway;
 use Civi\Lughauth\Features\OAuth\WebAuthn\Domain\Exception\WebAuthnException;
@@ -26,6 +27,7 @@ final class FinishRegistrationUsecaseUnitTest extends TestCase
     private WebAuthnChallengeGateway&MockObject $challengeGateway;
     private WebAuthnCredentialGateway&MockObject $credentialGateway;
     private WebAuthnVerifier&MockObject $verifier;
+    private PasskeyNoticeGateway&MockObject $notices;
     private FinishRegistrationUsecase $usecase;
 
     protected function setUp(): void
@@ -35,6 +37,7 @@ final class FinishRegistrationUsecaseUnitTest extends TestCase
         $this->challengeGateway = $this->createMock(WebAuthnChallengeGateway::class);
         $this->credentialGateway = $this->createMock(WebAuthnCredentialGateway::class);
         $this->verifier = $this->createMock(WebAuthnVerifier::class);
+        $this->challengeGateway->method('markVerified')->willReturn(true);
 
         $this->usecase = new FinishRegistrationUsecase(
             $this->tenants,
@@ -42,6 +45,7 @@ final class FinishRegistrationUsecaseUnitTest extends TestCase
             $this->challengeGateway,
             $this->credentialGateway,
             $this->verifier,
+            $this->notices = $this->createMock(PasskeyNoticeGateway::class),
         );
     }
 
@@ -70,10 +74,14 @@ final class FinishRegistrationUsecaseUnitTest extends TestCase
                     && $cred->tenantId === 'tenant-uid'
                     && $cred->enabled === true;
             }));
+        // The owner learns of the new passkey (OIDC-22).
+        $this->notices->expects($this->once())->method('passkeyAdded')
+            ->with($this->callback(fn ($tenant) => $tenant->uid() === 'tenant-uid'), 'alice@acme.com', 'Alice');
 
         $this->usecase->finish(
             'challenge-id',
             'acme',
+            'user-uid',
             ['id' => 'cred', 'response' => []],
             'https://acme.example.com',
             'acme.example.com',
@@ -88,7 +96,7 @@ final class FinishRegistrationUsecaseUnitTest extends TestCase
         $this->users->method('findOneByUid')->willReturn($this->buildUser('u', 'tid', 'a@a.com', 'A'));
 
         $this->expectException(WebAuthnException::class);
-        $this->usecase->finish('cid', 'acme', [], 'https://x.com', 'x.com');
+        $this->usecase->finish('cid', 'acme', 'user-uid', [], 'https://x.com', 'x.com');
     }
 
     public function test_throws_NotFoundException_when_tenant_not_found(): void
@@ -96,7 +104,7 @@ final class FinishRegistrationUsecaseUnitTest extends TestCase
         $this->tenants->method('findOneByName')->willReturn(null);
 
         $this->expectException(\Civi\Lughauth\Shared\Exception\NotFoundException::class);
-        $this->usecase->finish('cid', 'acme', [], 'https://x.com', 'x.com');
+        $this->usecase->finish('cid', 'acme', 'user-uid', [], 'https://x.com', 'x.com');
     }
 
     public function test_throws_WebAuthnException_when_challenge_not_found(): void
@@ -105,7 +113,7 @@ final class FinishRegistrationUsecaseUnitTest extends TestCase
         $this->challengeGateway->method('findById')->willReturn(null);
 
         $this->expectException(WebAuthnException::class);
-        $this->usecase->finish('cid', 'acme', [], 'https://x.com', 'x.com');
+        $this->usecase->finish('cid', 'acme', 'user-uid', [], 'https://x.com', 'x.com');
     }
 
     public function test_throws_NotFoundException_when_user_not_found(): void
@@ -115,7 +123,7 @@ final class FinishRegistrationUsecaseUnitTest extends TestCase
         $this->users->method('findOneByUid')->willReturn(null);
 
         $this->expectException(\Civi\Lughauth\Shared\Exception\NotFoundException::class);
-        $this->usecase->finish('cid', 'acme', [], 'https://x.com', 'x.com');
+        $this->usecase->finish('cid', 'acme', 'user-uid', [], 'https://x.com', 'x.com');
     }
 
     public function test_throws_when_challenge_type_wrong(): void
@@ -139,7 +147,7 @@ final class FinishRegistrationUsecaseUnitTest extends TestCase
         $this->users->method('findOneByUid')->willReturn($this->buildUser('u', 'tid', 'a@a.com', 'A'));
 
         $this->expectException(WebAuthnException::class);
-        $this->usecase->finish('cid', 'acme', [], 'https://x.com', 'x.com');
+        $this->usecase->finish('cid', 'acme', 'user-uid', [], 'https://x.com', 'x.com');
     }
 
     private function buildTenant(string $uid, string $name): Tenant&MockObject
@@ -152,7 +160,7 @@ final class FinishRegistrationUsecaseUnitTest extends TestCase
 
     private function buildUser(string $uid, string $tenantUid, string $email, string $name): User&MockObject
     {
-        $tenantRef = $this->createMock(\Civi\Lughauth\Features\Access\Tenant\Domain\TenantRef::class);
+        $tenantRef = $this->createMock(\Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef::class);
         $tenantRef->method('uid')->willReturn($tenantUid);
 
         $user = $this->createMock(User::class);
@@ -163,7 +171,28 @@ final class FinishRegistrationUsecaseUnitTest extends TestCase
         return $user;
     }
 
-    private function buildChallenge(string $expiresIn, string $userUid): WebAuthnChallenge
+    public function test_a_challenge_of_another_user_is_rejected(): void
+    {
+        $this->tenants->method('findOneByName')->willReturn($this->buildTenant('tenant-uid', 'acme'));
+        $this->challengeGateway->method('findById')->willReturn($this->buildChallenge('+5 minutes', 'victim-uid'));
+        $this->verifier->expects($this->never())->method('verifyRegistration');
+        $this->credentialGateway->expects($this->never())->method('store');
+
+        $this->expectExceptionMessage('challenge of another user');
+        $this->usecase->finish('cid', 'acme', 'user-uid', [], 'https://x.com', 'x.com');
+    }
+
+    public function test_a_used_challenge_is_rejected(): void
+    {
+        $this->tenants->method('findOneByName')->willReturn($this->buildTenant('tenant-uid', 'acme'));
+        $this->challengeGateway->method('findById')->willReturn($this->buildChallenge('+5 minutes', 'user-uid', verified: true));
+        $this->credentialGateway->expects($this->never())->method('store');
+
+        $this->expectExceptionMessage('already used');
+        $this->usecase->finish('cid', 'acme', 'user-uid', [], 'https://x.com', 'x.com');
+    }
+
+    private function buildChallenge(string $expiresIn, string $userUid, bool $verified = false): WebAuthnChallenge
     {
         return new WebAuthnChallenge(
             challengeId: 'challenge-id',
@@ -174,7 +203,7 @@ final class FinishRegistrationUsecaseUnitTest extends TestCase
             optionsJson: null,
             createdAt: new DateTimeImmutable(),
             expiresAt: new DateTimeImmutable($expiresIn),
-            verified: false,
+            verified: $verified,
             verifiedAt: null,
             verifiedUserUid: null,
             verifiedUsername: null,

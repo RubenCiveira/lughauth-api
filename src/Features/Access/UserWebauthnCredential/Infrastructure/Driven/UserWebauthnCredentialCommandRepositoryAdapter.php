@@ -9,7 +9,7 @@ use Psr\EventDispatcher\EventDispatcherInterface;
 use Closure;
 use Override;
 use Throwable;
-use Civi\Lughauth\Features\Access\User\Domain\UserRef;
+use Civi\Lughauth\Features\Identity\User\Domain\UserRef;
 use Civi\Lughauth\Features\Access\UserWebauthnCredential\Domain\Gateway\UserWebauthnCredentialCommandRepositoryGateway;
 use Civi\Lughauth\Features\Access\UserWebauthnCredential\Infrastructure\Connector\Pdo\UserWebauthnCredentialPdoConnector;
 use Civi\Lughauth\Features\Access\UserWebauthnCredential\Domain\Gateway\UserWebauthnCredentialSlide;

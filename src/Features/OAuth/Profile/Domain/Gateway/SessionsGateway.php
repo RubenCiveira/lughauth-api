@@ -39,4 +39,13 @@ interface SessionsGateway
      * considered invalid by the token-introspection and session-load logic.
      */
     public function revoke(string $userUid, string $sid): void;
+
+    /**
+     * Revokes every session of the user but the one of the public sid {@code $keepSid}, the browser
+     * that stays signed in (null for none). Used after a password change or recovery (OIDC-31): the
+     * refresh tokens bound to those sessions stop working with them.
+     *
+     * @return int number of sessions revoked
+     */
+    public function revokeAllBut(string $userUid, ?string $keepSid): int;
 }

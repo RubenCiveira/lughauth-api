@@ -23,7 +23,8 @@ class ApiKeyClientTaskEnable implements TaskDescriptorInterface
     #[Override]
     public function process(TaskContext $context, mixed $item): mixed
     {
-        return $this->usecase->enable($item->getUid());
+        // the params of the action, as the request sent them
+        return $this->usecase->enable($item->getUid(), ...($context->params['args'] ?? []));
     }
 
     #[Override]
@@ -40,7 +41,7 @@ class ApiKeyClientTaskEnable implements TaskDescriptorInterface
     #[Override]
     public function describe(mixed $item): string
     {
-        return $item->getUid();
+        return (string) $item->getUid();
     }
 
     #[Override]

@@ -17,7 +17,7 @@ use Civi\Lughauth\Features\Notification\Message\Application\Usecase\Create\Messa
 use Civi\Lughauth\Features\Notification\Message\Domain\ValueObject\MessageUidVO;
 use Civi\Lughauth\Features\Notification\Message\Domain\ValueObject\MessageTargetVO;
 use Civi\Lughauth\Features\Notification\Message\Domain\ValueObject\MessageTenantVO;
-use Civi\Lughauth\Features\Access\Tenant\Domain\TenantRef;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
 use Civi\Lughauth\Features\Notification\Message\Domain\ValueObject\MessageUrgentVO;
 use Civi\Lughauth\Features\Notification\Message\Domain\ValueObject\MessageContentVO;
 use Civi\Lughauth\Features\Notification\Message\Domain\ValueObject\MessageRetriesVO;

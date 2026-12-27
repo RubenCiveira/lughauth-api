@@ -7,7 +7,7 @@ namespace Civi\Lughauth\Features\Access\UserPersonalApiKey\Domain\ValueObject\Ho
 
 use Civi\Lughauth\Shared\Value\Validation\ConstraintFailList;
 use Civi\Lughauth\Features\Access\UserPersonalApiKey\Domain\ValueObject\UserPersonalApiKeyUserVO;
-use Civi\Lughauth\Features\Access\User\Domain\UserRef;
+use Civi\Lughauth\Features\Identity\User\Domain\UserRef;
 
 trait UserPersonalApiKeyUserAttributeHolder
 {

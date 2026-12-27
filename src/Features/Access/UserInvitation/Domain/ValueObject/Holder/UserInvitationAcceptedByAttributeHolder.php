@@ -7,7 +7,7 @@ namespace Civi\Lughauth\Features\Access\UserInvitation\Domain\ValueObject\Holder
 
 use Civi\Lughauth\Shared\Value\Validation\ConstraintFailList;
 use Civi\Lughauth\Features\Access\UserInvitation\Domain\ValueObject\UserInvitationAcceptedByVO;
-use Civi\Lughauth\Features\Access\User\Domain\UserRef;
+use Civi\Lughauth\Features\Identity\User\Domain\UserRef;
 
 trait UserInvitationAcceptedByAttributeHolder
 {

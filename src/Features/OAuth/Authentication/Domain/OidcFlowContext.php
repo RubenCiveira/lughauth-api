@@ -9,6 +9,7 @@ use Psr\Http\Message\ServerRequestInterface;
 use Civi\Lughauth\Shared\Context;
 use Civi\Lughauth\Features\OAuth\Authentication\Domain\ValueObject\Prompt;
 use Civi\Lughauth\Features\OAuth\Authentication\Domain\ValueObject\ResponseMode;
+use Civi\Lughauth\Features\OAuth\Authentication\Domain\ValueObject\ResourceIndicators;
 use Civi\Lughauth\Features\OAuth\Authentication\Domain\ValueObject\ResponseType;
 use Civi\Lughauth\Features\OAuth\Authentication\Domain\ValueObject\UiLocale;
 
@@ -167,6 +168,14 @@ final class OidcFlowContext
      */
     public readonly ?string $idTokenHint;
 
+    /**
+     * Resource indicators of the request (RFC 8707), already among $audiences. Kept apart so the
+     * authorization endpoint can reject one that is not an absolute URI without fragment.
+     *
+     * @var list<string>
+     */
+    public readonly array $resources;
+
     /** Longest login_hint kept: longer values are dropped, as no account name is that long. */
     public const int HINT_MAX_LENGTH = 256;
 
@@ -194,6 +203,7 @@ final class OidcFlowContext
         ?string $requestedAcrValues = null,
         ?string $loginHint = null,
         ?string $idTokenHint = null,
+        array $resources = [],
     ) {
         $this->tenant = $tenant;
         $this->clientId = $clientId;
@@ -218,6 +228,7 @@ final class OidcFlowContext
         $this->requestedAcrValues = $requestedAcrValues;
         $this->loginHint = $loginHint !== null && $loginHint !== '' && mb_strlen($loginHint) <= self::HINT_MAX_LENGTH ? $loginHint : null;
         $this->idTokenHint = $idTokenHint;
+        $this->resources = $resources;
     }
 
 
@@ -294,7 +305,9 @@ final class OidcFlowContext
 
         $baseUrl = $context->getBaseUrl();
         $issuer = $context->getIssuer($tenant);
-        $audiences = self::normalizeAudiences($query['audience'] ?? null);
+        // Resource indicators are granted as audiences (RFC 8707), next to the explicit ones.
+        $resources = ResourceIndicators::of($query[ResourceIndicators::PARAM] ?? null);
+        $audiences = array_values(array_unique([...self::normalizeAudiences($query['audience'] ?? null), ...$resources]));
 
         return new self(
             tenant: $tenant,
@@ -320,6 +333,7 @@ final class OidcFlowContext
             requestedAcrValues: self::stringParam($query, 'acr_values'),
             loginHint: self::stringParam($query, 'login_hint'),
             idTokenHint: self::stringParam($query, 'id_token_hint'),
+            resources: $resources,
         );
     }
 

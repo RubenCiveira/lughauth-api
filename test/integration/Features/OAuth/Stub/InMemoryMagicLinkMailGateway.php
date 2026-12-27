@@ -7,7 +7,7 @@ namespace Tests\integration\Features\OAuth\Stub;
 
 use DateTimeImmutable;
 use Override;
-use Civi\Lughauth\Features\Access\Tenant\Domain\TenantRef;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
 use Civi\Lughauth\Features\OAuth\MagicLink\Domain\Gateway\MagicLinkMailGateway;
 
 final class InMemoryMagicLinkMailGateway implements MagicLinkMailGateway

@@ -7,7 +7,7 @@ namespace Civi\Lughauth\Features\Access\ApiKeyClient\Infrastructure\Driver\Rest;
 
 use OpenApi\Attributes as OA;
 
-#[OA\Schema(title: "Api key client", description: "Las diferentes aplicaciones que pueden usar el sistema a través de un api.")]
+#[OA\Schema(title: "Api key client", description: "Application that accesses the APIs with an API key instead of OAuth tokens.")]
 class ApiKeyClientApiListDTO
 {
     #[OA\Property(

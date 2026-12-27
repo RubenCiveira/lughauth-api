@@ -280,7 +280,7 @@ class ApiKeyClientPdoConnector
             if ($this->db->exists('SELECT  "code" from "access_api_key_client" where "code" = :code and "uid" != :uid', $values)) {
                 throw ConstraintException::ofError('not-unique', ['code'], [$entity->getCode()]);
             }
-            $values = ['key' => $entity->getKey(), 'uid' => $entity->uid()];
+            $values = ['key' => $entity->getStoredKey(), 'uid' => $entity->uid()];
             if ($this->db->exists('SELECT  "key" from "access_api_key_client" where "key" = :key and "uid" != :uid', $values)) {
                 throw ConstraintException::ofError('not-unique', ['key'], [$entity->getKey()]);
             }

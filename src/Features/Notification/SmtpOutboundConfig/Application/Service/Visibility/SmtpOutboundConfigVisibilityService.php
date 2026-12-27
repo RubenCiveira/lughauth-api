@@ -8,7 +8,7 @@ namespace Civi\Lughauth\Features\Notification\SmtpOutboundConfig\Application\Ser
 use Psr\EventDispatcher\EventDispatcherInterface;
 use Iterator;
 use Throwable;
-use Civi\Lughauth\Features\Access\Tenant\Application\Service\Visibility\TenantVisibilityService;
+use Civi\Lughauth\Features\Identity\Tenant\Application\Service\Visibility\TenantVisibilityService;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
 use Civi\Lughauth\Features\Notification\SmtpOutboundConfig\Domain\SmtpOutboundConfigRef;
 use Civi\Lughauth\Features\Notification\SmtpOutboundConfig\Domain\SmtpOutboundConfigAttributes;

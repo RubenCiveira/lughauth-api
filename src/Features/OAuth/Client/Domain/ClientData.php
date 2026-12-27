@@ -17,14 +17,15 @@ namespace Civi\Lughauth\Features\OAuth\Client\Domain;
  * The secretLogin flag controls whether the client may bypass the standard browser-redirect
  * flow and use the direct (resource-owner password equivalent) login endpoint. The JAR-related
  * fields (requestObjectSigningAlg, jwksUri, jwksJson) are only populated for clients that
- * submit signed request objects as specified in RFC 9101.
+ * submit signed request objects as specified in RFC 9101; the same keys encrypt the ID tokens and
+ * UserInfo responses of a client that registered an encryption algorithm for them.
  */
 class ClientData
 {
     public function __construct(
         /**
          * The unique client identifier (code) used as the client_id in OAuth requests.
-         * Corresponds to the TrustedClient's code field in the persistence layer.
+         * Corresponds to the OauthClient's code field in the persistence layer.
          */
         public readonly string $id,
         /**
@@ -88,6 +89,24 @@ class ClientData
         public readonly bool $backChannelLogoutSessionRequired = false,
         /** The front-channel logout URI must receive the iss and sid parameters. */
         public readonly bool $frontChannelLogoutSessionRequired = false,
+        /** Algorithm the client registered for JWT secured authorization responses (JARM); null for the default RS256. */
+        public readonly ?string $authorizationSignedResponseAlg = null,
+        /** The client registered subject_type=pairwise (OIDC Core §8). */
+        public readonly bool $pairwiseSubject = false,
+        /** Sector of its pairwise subjects (SubjectResolver::sector), null when it has none. */
+        public readonly ?string $subjectSector = null,
+        /** Its access tokens are always bound to a DPoP key (RFC 9449): it never gets a Bearer token. */
+        public readonly bool $dpopBoundAccessTokens = false,
+        /** Key management algorithm its ID tokens are encrypted with (JWE); null sends them only signed. */
+        public readonly ?string $idTokenEncryptedResponseAlg = null,
+        /** Content encryption of its ID tokens; null is JwtAlgorithms::DEFAULT_CONTENT_ENCRYPTION. */
+        public readonly ?string $idTokenEncryptedResponseEnc = null,
+        /** Algorithm its UserInfo responses are signed with; null returns them as plain JSON. */
+        public readonly ?string $userinfoSignedResponseAlg = null,
+        /** Key management algorithm its UserInfo responses are encrypted with (JWE); null leaves them unencrypted. */
+        public readonly ?string $userinfoEncryptedResponseAlg = null,
+        /** Content encryption of its UserInfo responses; null is JwtAlgorithms::DEFAULT_CONTENT_ENCRYPTION. */
+        public readonly ?string $userinfoEncryptedResponseEnc = null,
     ) {
     }
 

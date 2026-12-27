@@ -6,6 +6,7 @@ declare(strict_types=1);
 use Civi\Lughauth\Shared\AppConfig;
 use Civi\Lughauth\Shared\Security\SecretDigester;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
+use Civi\Lughauth\Shared\Security\InsecureConfigurationException;
 use PHPUnit\Framework\TestCase;
 
 #[AllowMockObjectsWithoutExpectations]
@@ -99,5 +100,25 @@ final class SecretDigesterUnitTest extends TestCase
 
         $this->assertStringStartsWith('hmac-sha256:' . SecretDigester::DEFAULT_PEPPER_ID . ':', $digester->digest('s3cret'));
         $this->assertTrue($digester->usesDefaultPepper());
+    }
+
+    public function test_from_config_without_peppers_fails_outside_dev_and_test(): void
+    {
+        $this->expectException(InsecureConfigurationException::class);
+        $this->expectExceptionMessage('SECURITY_DIGEST_PEPPERS');
+
+        SecretDigester::fromConfig($this->profiled('staging'));
+    }
+
+    public function test_from_config_without_peppers_is_allowed_in_test(): void
+    {
+        $this->assertTrue(SecretDigester::fromConfig($this->profiled('TEST'))->usesDefaultPepper());
+    }
+
+    private function profiled(string $profile): AppConfig
+    {
+        $config = $this->createMock(AppConfig::class);
+        $config->method('get')->willReturnCallback(fn (string $name, mixed $def = null) => 'app.profile' === $name ? $profile : $def);
+        return $config;
     }
 }

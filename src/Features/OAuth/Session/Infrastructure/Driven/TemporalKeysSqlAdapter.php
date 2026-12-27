@@ -8,16 +8,13 @@ namespace Civi\Lughauth\Features\OAuth\Session\Infrastructure\Driven;
 use PDO;
 use Closure;
 use Throwable;
-use Jose\Component\Core\JWK;
-use Jose\Component\Signature\Serializer\CompactSerializer;
-use Jose\Component\Signature\Algorithm\HS256;
-use Jose\Component\Signature\JWSVerifier;
-use Jose\Component\Core\AlgorithmManager;
 use Civi\Lughauth\Features\OAuth\Authentication\Domain\AuthenticationRequest;
 use Civi\Lughauth\Features\OAuth\Authentication\Domain\AuthenticationResult;
 use Civi\Lughauth\Features\OAuth\Client\Domain\ClientData;
-use Civi\Lughauth\Features\OAuth\Session\Domain\Exception\SignatureVerificationException;
+use Civi\Lughauth\Features\OAuth\Session\Domain\Exception\AuthorizationCodeReplayed;
 use Civi\Lughauth\Features\OAuth\Session\Domain\Gateway\TemporalKeysGateway;
+use Civi\Lughauth\Features\OAuth\Session\Domain\IssuedTokens;
+use Civi\Lughauth\Features\OAuth\Session\Domain\SessionChallenge;
 use Civi\Lughauth\Features\OAuth\Session\Domain\TemporalAuthCode;
 use Civi\Lughauth\Shared\Security\AesCypherService;
 use Civi\Lughauth\Shared\Value\Random;
@@ -28,9 +25,9 @@ use Civi\Lughauth\Shared\Value\Random;
  * Manages a single rotating key pair (current and previous fallback) stored in the
  * _oauth_temporal_keys table. Keys are automatically rotated every hour: on construction a
  * new random key is generated when the current one has expired, and the old key becomes the
- * fallback to keep recently-issued tokens valid during the transition window. HS256 JWT
- * verification tries the current key first, then retries with the fallback, raising
- * SignatureVerificationException only when both attempts fail. Short-lived authorization codes
+ * fallback to keep recently-issued encrypted fields valid during the transition window. The csid
+ * is no longer signed with that key, which every page publishes: it is the ES256 proof of the key
+ * of the browser (BrowserProof). Short-lived authorization codes
  * are stored as JSON in _oauth_temporal_codes with a 3-minute TTL and are consumed atomically
  * on retrieval to enforce the single-use invariant mandated by the OAuth 2.0 specification;
  * expired codes are deleted by OAuthCleanupScheduler after the response.
@@ -45,17 +42,25 @@ class TemporalKeysSqlAdapter implements TemporalKeysGateway
     }
 
     /**
-     * Verifies a compact-serialised HS256 JWT and returns the 'identity' claim on success.
-     * Tries the current key first and falls back to the previous key before giving up.
+     * Verifies the proof of the browser (BrowserProof) and returns the thumbprint of its key.
      */
     #[\Override]
     public function verifyToken(string $token): ?string
     {
-        $current = $this->getCurrent();
-        if ($current === null) {
+        return BrowserProof::verify($token)['thumbprint'] ?? null;
+    }
+
+    /**
+     * Verifies a proof over a fresh challenge of a session page (SessionChallenge).
+     */
+    #[\Override]
+    public function verifyFreshToken(string $token): ?string
+    {
+        $proof = BrowserProof::verify($token);
+        if ($proof === null || !SessionChallenge::isFresh($proof['challenge'], time())) {
             return null;
         }
-        return $this->verifyTokenContent($token, $current['current'], $current['old']);
+        return $proof['thumbprint'];
     }
 
     #[\Override]
@@ -90,10 +95,11 @@ class TemporalKeysSqlAdapter implements TemporalKeysGateway
             return null;
         }
         $dec = $this->cipher->decrypt($token, $current['current']);
-        if ($dec === null || $dec === '') {
-            $dec = $this->cipher->decrypt($token, $current['current']) ?? '';
+        if (($dec === null || $dec === '') && is_string($current['old']) && $current['old'] !== '') {
+            // A value encrypted just before the last rotation still opens with the previous key.
+            $dec = $this->cipher->decrypt($token, $current['old']);
         }
-        return $dec;
+        return $dec ?? '';
     }
 
     /**
@@ -153,59 +159,6 @@ class TemporalKeysSqlAdapter implements TemporalKeysGateway
         }
     }
 
-    private function verifyTokenContent(
-        string $token,
-        string $key,
-        ?string $fallback
-    ): ?string {
-        try {
-            // Crear una clave JWK
-            $jwk = new JWK([
-                'kty' => 'oct',
-                'k' => base64_encode($key),
-            ]);
-
-            // Crear un verificador JWS usando el algoritmo HS256
-            $algorithm = new HS256();
-            $jwsVerifier = new JWSVerifier(new AlgorithmManager([$algorithm]));
-
-            // Crear un cargador de JWS (JSON Web Signature)
-            $serializer = new CompactSerializer();
-
-            // Cargar el token (JWS)
-            $jws = $serializer->unserialize($token);
-
-            // Verificar el JWS con la clave proporcionada
-            $isVerified = $jwsVerifier->verifyWithKey($jws, $jwk, 0);
-
-            if ($isVerified) {
-                // Obtener el payload del token
-                $payloadRaw = $jws->getPayload();
-                if ($payloadRaw === null) {
-                    return null;
-                }
-                $payload = json_decode($payloadRaw, true);
-                if (!is_array($payload)) {
-                    return null;
-                }
-                // Retornar el valor del claim 'identity', si existe
-                return $payload['identity'] ?? null;
-            } else {
-                throw new SignatureVerificationException("Signature verification failed");
-            }
-        } catch (\Exception $e) {
-            if ($fallback === null) {
-                // Log la excepción
-                // $this->logger->warning('Unable to verify token', ['exception' => $e]);
-                // Retornar un Optional vacío
-                return null;
-            } else {
-                // Llamada recursiva con la clave de reserva (fallback)
-                return $this->verifyTokenContent($token, $fallback, null);
-            }
-        }
-    }
-
     /**
      * Serialises the TemporalAuthCode as JSON, persists it under a fresh UUID with a 3-minute TTL, and returns the UUID.
      * The stored code is later consumed atomically by consumeTemporalAuthCode.
@@ -226,8 +179,10 @@ class TemporalKeysSqlAdapter implements TemporalKeysGateway
     }
 
     /**
-     * Locks and validates one unexpired code before deleting it in the same transaction.
-     * A rejected validation rolls back without consuming the code.
+     * Locks and validates one code. An unexpired one is marked as consumed in the same
+     * transaction instead of deleted, so it can be recognised if it comes back; a rejected
+     * validation rolls back without consuming the code. A consumed code that the validator
+     * accepts again is a replay (AuthorizationCodeReplayed), with the tokens recorded for it.
      *
      * @param Closure(TemporalAuthCode): void $validate
      */
@@ -239,20 +194,33 @@ class TemporalKeysSqlAdapter implements TemporalKeysGateway
             $this->pdo->beginTransaction();
         }
 
+        $consumed = null;
+        $replayed = null;
         try {
-            $now = (new \DateTimeImmutable())->format('Y-m-d H:i:s');
-            $stmt = $this->pdo->prepare('SELECT code_data FROM _oauth_temporal_codes WHERE code = :code AND expiration >= :now FOR UPDATE');
+            $now = self::sqlTime(time());
+            $stmt = $this->pdo->prepare('SELECT code_data, CASE WHEN expiration >= :now THEN 1 ELSE 0 END AS live FROM _oauth_temporal_codes WHERE code = :code FOR UPDATE');
             $stmt->execute(['code' => $code, 'now' => $now]);
             $row = $stmt->fetch(PDO::FETCH_ASSOC);
-            $consumed = null;
 
             if (is_array($row)) {
-                $candidate = $this->hydrateTemporalAuthCode($row['code_data']);
-                $validate($candidate);
-                $delete = $this->pdo->prepare('DELETE FROM _oauth_temporal_codes WHERE code = :code AND expiration >= :now');
-                $delete->execute(['code' => $code, 'now' => (new \DateTimeImmutable())->format('Y-m-d H:i:s')]);
-                if ($delete->rowCount() === 1) {
-                    $consumed = $candidate;
+                $stored = json_decode((string) $row['code_data'], true);
+                $stored = is_array($stored) ? $stored : [];
+                if (isset($stored['consumed'])) {
+                    $candidate = $this->hydrateTemporalAuthCode((string) $row['code_data']);
+                    // Only a request that passes every check is a replay: whoever only saw the
+                    // code cannot revoke the tokens of the legitimate client.
+                    $validate($candidate);
+                    $issued = is_array($stored['issued'] ?? null) ? IssuedTokens::fromArray($stored['issued']) : null;
+                    $replayed = new AuthorizationCodeReplayed($candidate, $issued);
+                } elseif ((int) $row['live'] === 1) {
+                    $candidate = $this->hydrateTemporalAuthCode((string) $row['code_data']);
+                    $validate($candidate);
+                    $stored['consumed'] = time();
+                    $mark = $this->pdo->prepare('UPDATE _oauth_temporal_codes SET code_data = :code_data WHERE code = :code');
+                    $mark->execute(['code' => $code, 'code_data' => self::json($stored)]);
+                    if ($mark->rowCount() === 1) {
+                        $consumed = $candidate;
+                    }
                 }
             }
 
@@ -271,7 +239,55 @@ class TemporalKeysSqlAdapter implements TemporalKeysGateway
             throw $ex;
         }
 
+        if ($replayed !== null) {
+            throw $replayed;
+        }
         return $consumed;
+    }
+
+    /**
+     * Stores the identifiers of the tokens issued with a consumed code and keeps the code until
+     * the last of them expires, so a replay within their lifetime can still revoke them. A
+     * consumed code is never redeemed again, so its own expiry no longer matters.
+     */
+    #[\Override]
+    public function recordIssuedTokens(string $code, IssuedTokens $issued): void
+    {
+        if ($issued->isEmpty()) {
+            return;
+        }
+        $stmt = $this->pdo->prepare('SELECT code_data FROM _oauth_temporal_codes WHERE code = :code');
+        $stmt->execute(['code' => $code]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!is_array($row)) {
+            return;
+        }
+        $stored = json_decode((string) $row['code_data'], true);
+        if (!is_array($stored) || !isset($stored['consumed'])) {
+            return;
+        }
+        $stored['issued'] = $issued->toArray();
+        $update = $this->pdo->prepare('UPDATE _oauth_temporal_codes SET code_data = :code_data, expiration = :expiration WHERE code = :code');
+        $update->execute([
+            'code' => $code,
+            'code_data' => self::json($stored),
+            'expiration' => self::sqlTime($issued->lastsUntil()),
+        ]);
+    }
+
+    /** A Unix time in the format and time zone of the expiration column. */
+    private static function sqlTime(int $time): string
+    {
+        return (new \DateTimeImmutable('@' . $time))
+            ->setTimezone(new \DateTimeZone(date_default_timezone_get()))
+            ->format('Y-m-d H:i:s');
+    }
+
+    /** @param array<string, mixed> $data */
+    private static function json(array $data): string
+    {
+        $encoded = json_encode($data);
+        return $encoded !== false ? $encoded : '{}';
     }
 
     private function hydrateTemporalAuthCode(string $json): TemporalAuthCode

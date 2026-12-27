@@ -8,10 +8,10 @@ namespace Civi\Lughauth\Features\Access\UserGroupMembership\Domain;
 use Civi\Lughauth\Features\Access\UserGroupMembership\Domain\ValueObject\UserGroupMembershipUidVO;
 use Civi\Lughauth\Features\Access\UserGroupMembership\Domain\ValueObject\UserGroupMembershipUserVO;
 use Civi\Lughauth\Features\Access\UserGroupMembership\Domain\ValueObject\Accessor\UserGroupMembershipUserAccessor;
-use Civi\Lughauth\Features\Access\UserGroupMembership\Domain\ValueObject\UserGroupMembershipRelyingPartyVO;
-use Civi\Lughauth\Features\Access\UserGroupMembership\Domain\ValueObject\Accessor\UserGroupMembershipRelyingPartyAccessor;
-use Civi\Lughauth\Features\Access\UserGroupMembership\Domain\ValueObject\UserGroupMembershipTrustedClientVO;
-use Civi\Lughauth\Features\Access\UserGroupMembership\Domain\ValueObject\Accessor\UserGroupMembershipTrustedClientAccessor;
+use Civi\Lughauth\Features\Access\UserGroupMembership\Domain\ValueObject\UserGroupMembershipResourceServerVO;
+use Civi\Lughauth\Features\Access\UserGroupMembership\Domain\ValueObject\Accessor\UserGroupMembershipResourceServerAccessor;
+use Civi\Lughauth\Features\Access\UserGroupMembership\Domain\ValueObject\UserGroupMembershipOauthClientVO;
+use Civi\Lughauth\Features\Access\UserGroupMembership\Domain\ValueObject\Accessor\UserGroupMembershipOauthClientAccessor;
 use Civi\Lughauth\Features\Access\UserGroupMembership\Domain\ValueObject\UserGroupMembershipGroupsVO;
 use Civi\Lughauth\Features\Access\UserGroupMembership\Domain\ValueObject\Accessor\UserGroupMembershipGroupsAccessor;
 use Civi\Lughauth\Features\Access\UserGroupMembership\Domain\ValueObject\UserGroupMembershipVersionVO;
@@ -19,15 +19,15 @@ use Civi\Lughauth\Features\Access\UserGroupMembership\Domain\ValueObject\Accesso
 use Civi\Lughauth\Features\Access\UserGroupMembership\Domain\Event\UserGroupMembershipCreateEvent;
 use Civi\Lughauth\Features\Access\UserGroupMembership\Domain\Event\UserGroupMembershipUpdateEvent;
 use Civi\Lughauth\Features\Access\UserGroupMembership\Domain\Event\UserGroupMembershipDeleteEvent;
-use Civi\Lughauth\Features\Access\User\Domain\UserRef;
-use Civi\Lughauth\Features\Access\RelyingParty\Domain\RelyingPartyRef;
-use Civi\Lughauth\Features\Access\TrustedClient\Domain\TrustedClientRef;
+use Civi\Lughauth\Features\Identity\User\Domain\UserRef;
+use Civi\Lughauth\Features\Access\ResourceServer\Domain\ResourceServerRef;
+use Civi\Lughauth\Features\Access\OauthClient\Domain\OauthClientRef;
 
 class UserGroupMembership extends UserGroupMembershipRef
 {
     use UserGroupMembershipUserAccessor;
-    use UserGroupMembershipRelyingPartyAccessor;
-    use UserGroupMembershipTrustedClientAccessor;
+    use UserGroupMembershipResourceServerAccessor;
+    use UserGroupMembershipOauthClientAccessor;
     use UserGroupMembershipGroupsAccessor;
     use UserGroupMembershipVersionAccessor;
     private array $recordedEvents = [];
@@ -35,15 +35,15 @@ class UserGroupMembership extends UserGroupMembershipRef
     public function __construct(
         UserGroupMembershipUidVO|string $uid,
         UserGroupMembershipUserVO|UserRef $user,
-        UserGroupMembershipRelyingPartyVO|RelyingPartyRef|null $relyingParty = null,
-        UserGroupMembershipTrustedClientVO|TrustedClientRef|null $trustedClient = null,
+        UserGroupMembershipResourceServerVO|ResourceServerRef|null $resourceServer = null,
+        UserGroupMembershipOauthClientVO|OauthClientRef|null $oauthClient = null,
         UserGroupMembershipGroupsVO|string|null $groups = null,
         UserGroupMembershipVersionVO|int|null $version = null,
     ) {
         parent::__construct($uid);
         $this->_user = UserGroupMembershipUserVO::from($user);
-        $this->_relyingParty = null === $relyingParty ? UserGroupMembershipRelyingPartyVO::empty() : UserGroupMembershipRelyingPartyVO::from($relyingParty);
-        $this->_trustedClient = null === $trustedClient ? UserGroupMembershipTrustedClientVO::empty() : UserGroupMembershipTrustedClientVO::from($trustedClient);
+        $this->_resourceServer = null === $resourceServer ? UserGroupMembershipResourceServerVO::empty() : UserGroupMembershipResourceServerVO::from($resourceServer);
+        $this->_oauthClient = null === $oauthClient ? UserGroupMembershipOauthClientVO::empty() : UserGroupMembershipOauthClientVO::from($oauthClient);
         $this->_groups = null === $groups ? UserGroupMembershipGroupsVO::empty() : UserGroupMembershipGroupsVO::from($groups);
         $this->_version = null === $version ? UserGroupMembershipVersionVO::empty() : UserGroupMembershipVersionVO::from($version);
     }
@@ -51,8 +51,8 @@ class UserGroupMembership extends UserGroupMembershipRef
     {
         $value = clone $this;
         $value->_user = $values->getUserOrCurrent($this->_user);
-        $value->_relyingParty = $values->getRelyingPartyOrCurrent($this->_relyingParty);
-        $value->_trustedClient = $values->getTrustedClientOrCurrent($this->_trustedClient);
+        $value->_resourceServer = $values->getResourceServerOrCurrent($this->_resourceServer);
+        $value->_oauthClient = $values->getOauthClientOrCurrent($this->_oauthClient);
         $value->_groups = $values->getGroupsOrCurrent($this->_groups);
         $value->_version = $values->getVersionOrCurrent($this->_version);
         return $value;
@@ -84,13 +84,13 @@ class UserGroupMembership extends UserGroupMembershipRef
         $data = [];
         $data['uid'] = $this->uid();
         $data['user'] = [ '$ref' => $this->getUser()->uid() ];
-        $relyingParty = $this->getRelyingParty();
-        if (null !== $relyingParty) {
-            $data['relyingParty'] = ['$ref' => $relyingParty->uid() ];
+        $resourceServer = $this->getResourceServer();
+        if (null !== $resourceServer) {
+            $data['resourceServer'] = ['$ref' => $resourceServer->uid() ];
         }
-        $trustedClient = $this->getTrustedClient();
-        if (null !== $trustedClient) {
-            $data['trustedClient'] = ['$ref' => $trustedClient->uid() ];
+        $oauthClient = $this->getOauthClient();
+        if (null !== $oauthClient) {
+            $data['oauthClient'] = ['$ref' => $oauthClient->uid() ];
         }
         $data['groups'] = $this->getGroups();
         $data['version'] = $this->getVersion();
@@ -101,8 +101,8 @@ class UserGroupMembership extends UserGroupMembershipRef
         return (new UserGroupMembershipAttributes())
           ->uid($this->uid())
           ->user($this->_user)
-          ->relyingParty($this->_relyingParty)
-          ->trustedClient($this->_trustedClient)
+          ->resourceServer($this->_resourceServer)
+          ->oauthClient($this->_oauthClient)
           ->groups($this->_groups)
           ->version($this->_version);
     }

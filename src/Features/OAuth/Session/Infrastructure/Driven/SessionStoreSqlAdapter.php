@@ -6,6 +6,7 @@ declare(strict_types=1);
 namespace Civi\Lughauth\Features\OAuth\Session\Infrastructure\Driven;
 
 use PDO;
+use Civi\Lughauth\Features\OAuth\Common\Infrastructure\Driven\SqlDialect;
 use Override;
 use DateInterval;
 use DateTimeImmutable;
@@ -16,6 +17,8 @@ use Civi\Lughauth\Features\OAuth\Authentication\Domain\ChallengesState;
 use Civi\Lughauth\Features\OAuth\Client\Domain\ClientData;
 use Civi\Lughauth\Features\OAuth\Session\Domain\Gateway\SessionStoreGateway;
 use Civi\Lughauth\Features\OAuth\Session\Domain\SessionInfo;
+use Civi\Lughauth\Features\OAuth\Session\Domain\SessionKey;
+use Ramsey\Uuid\Uuid;
 
 /**
  * SQL-backed implementation of the SessionStoreGateway port using PDO.
@@ -43,7 +46,7 @@ class SessionStoreSqlAdapter implements SessionStoreGateway
     #[Override]
     public function loadSession(string $state): ?SessionInfo
     {
-        return $this->fetchSession('session = :session', ['session' => $state]);
+        return $this->fetchSession('session = :session', ['session' => SessionKey::of($state)]);
     }
 
     /**
@@ -53,7 +56,7 @@ class SessionStoreSqlAdapter implements SessionStoreGateway
     #[Override]
     public function findActiveSession(string $state, string $issuer): ?SessionInfo
     {
-        return $this->fetchSession('session = :session and issuer = :issuer', ['session' => $state, 'issuer' => $issuer]);
+        return $this->fetchSession('session = :session and issuer = :issuer', ['session' => SessionKey::of($state), 'issuer' => $issuer]);
     }
 
     /**
@@ -65,36 +68,35 @@ class SessionStoreSqlAdapter implements SessionStoreGateway
         return $this->fetchSession('sid = :sid and issuer = :issuer', ['sid' => $sid, 'issuer' => $issuer]);
     }
 
+    /**
+     * Gives the active session with this public sid a new cookie value and returns it; null when
+     * there is no such session. Only the key of the new value is stored (the dependent rows follow
+     * by ON UPDATE CASCADE), and the old cookie value stops opening the session.
+     */
     #[Override]
-    public function findActiveSessionIdBySid(string $sid, string $issuer): ?string
+    public function reissueSessionBySid(string $sid, string $issuer): ?string
     {
         if ($sid === '') {
             return null;
         }
-        $stmt = $this->pdo->prepare('SELECT session FROM _oauth_session WHERE sid = :sid AND issuer = :issuer AND expiration > :now');
+        $cookie = Uuid::uuid4()->toString();
+        $stmt = $this->pdo->prepare('UPDATE _oauth_session SET session = :session WHERE sid = :sid AND issuer = :issuer AND expiration > :now');
+        $stmt->bindValue('session', SessionKey::of($cookie), PDO::PARAM_STR);
         $stmt->bindValue('sid', $sid, PDO::PARAM_STR);
         $stmt->bindValue('issuer', $issuer, PDO::PARAM_STR);
         $stmt->bindValue('now', (new \DateTime())->format('Y-m-d H:i:s'), PDO::PARAM_STR);
         $stmt->execute();
-        $row = $stmt->fetch(PDO::FETCH_ASSOC);
-        return is_array($row) && isset($row['session']) ? (string) $row['session'] : null;
+        return $stmt->rowCount() === 1 ? $cookie : null;
     }
 
     /**
-     * Finds the most recent unexpired session state key for the given cross-session identifier
-     * restricted to the given issuer. Returns null when no active session exists for the provided csid value.
+     * Loads the most recent unexpired session opened with the given cross-session identifier,
+     * restricted to the given issuer. Returns null when there is none.
      */
     #[Override]
-    public function findActiveSessionIdByCsid(string $csid, string $issuer): ?string
+    public function findActiveSessionByCsid(string $csid, string $issuer): ?SessionInfo
     {
-        $now = new \DateTime();
-        $stmt = $this->pdo->prepare('SELECT session FROM _oauth_session WHERE csid = :csid AND issuer = :issuer AND expiration > :now ORDER BY expiration DESC LIMIT 1');
-        $stmt->bindValue('csid', $csid, PDO::PARAM_STR);
-        $stmt->bindValue('issuer', $issuer, PDO::PARAM_STR);
-        $stmt->bindValue('now', $now->format('Y-m-d H:i:s'), PDO::PARAM_STR);
-        $stmt->execute();
-        $row = $stmt->fetch(PDO::FETCH_ASSOC);
-        return is_array($row) && isset($row['session']) ? (string) $row['session'] : null;
+        return $this->fetchSession('csid = :csid and issuer = :issuer', ['csid' => $csid, 'issuer' => $issuer], ' ORDER BY expiration DESC LIMIT 1');
     }
 
     /**
@@ -108,12 +110,19 @@ class SessionStoreSqlAdapter implements SessionStoreGateway
     public function addSessionClient(string $state, string $issuer, string $clientId): void
     {
         $now = new \DateTime();
-        $clients = "COALESCE(NULLIF(sso_clients_json, ''), JSON_ARRAY())";
-        $stmt = $this->pdo->prepare('UPDATE _oauth_session SET sso_clients_json = JSON_ARRAY_APPEND(' . $clients . ', \'$\', :client)'
-            . ' WHERE session = :session AND issuer = :issuer AND expiration > :now AND client_id <> :opener'
-            . ' AND NOT JSON_CONTAINS(' . $clients . ', JSON_QUOTE(:listed))');
+        $where = ' WHERE session = :session AND issuer = :issuer AND expiration > :now AND client_id <> :opener';
+        if (SqlDialect::isMysql($this->pdo)) {
+            $clients = "COALESCE(NULLIF(sso_clients_json, ''), JSON_ARRAY())";
+            $sql = 'UPDATE _oauth_session SET sso_clients_json = JSON_ARRAY_APPEND(' . $clients . ', \'$\', :client)'
+                . $where . ' AND NOT JSON_CONTAINS(' . $clients . ', JSON_QUOTE(:listed))';
+        } else {
+            $clients = "COALESCE(NULLIF(sso_clients_json, ''), '[]')::jsonb";
+            $sql = 'UPDATE _oauth_session SET sso_clients_json = (' . $clients . ' || to_jsonb(CAST(:client AS TEXT)))::text'
+                . $where . ' AND NOT (' . $clients . ' @> jsonb_build_array(CAST(:listed AS TEXT)))';
+        }
+        $stmt = $this->pdo->prepare($sql);
         $stmt->bindValue('client', $clientId, PDO::PARAM_STR);
-        $stmt->bindValue('session', $state, PDO::PARAM_STR);
+        $stmt->bindValue('session', SessionKey::of($state), PDO::PARAM_STR);
         $stmt->bindValue('issuer', $issuer, PDO::PARAM_STR);
         $stmt->bindValue('now', $now->format('Y-m-d H:i:s'), PDO::PARAM_STR);
         $stmt->bindValue('opener', $clientId, PDO::PARAM_STR);
@@ -124,7 +133,8 @@ class SessionStoreSqlAdapter implements SessionStoreGateway
     /**
      * Inserts a new session row associating the state key with the client, issuer, user identity, and MFA state.
      * The session expiration is calculated by adding the given interval to the current timestamp.
-     * The public sid is random, so it reveals nothing about the cookie (the state key).
+     * The public sid is random, so it reveals nothing about the cookie (the state key), and the
+     * row keeps the SessionKey of the state, never the state itself (OIDC-24).
      */
     #[Override]
     public function saveSession(
@@ -149,7 +159,7 @@ class SessionStoreSqlAdapter implements SessionStoreGateway
         $stmt = $this->pdo->prepare('INSERT INTO _oauth_session ' .
             '(session, sid, expiration, client_id, issuer, tenant_id, auth_data, csid, ip_address, user_agent, last_used_at, client_name, user_uid, auth_time, amr) VALUES ' .
             '(:state, :sid, :expiration, :client, :issuer, :tenant_id, :data, :csid, :ip_address, :user_agent, :last_used_at, :client_name, :user_uid, :auth_time, :amr)');
-        $stmt->bindValue('state', $state, PDO::PARAM_STR);
+        $stmt->bindValue('state', SessionKey::of($state), PDO::PARAM_STR);
         $stmt->bindValue('sid', bin2hex(random_bytes(16)), PDO::PARAM_STR);
         $stmt->bindValue('expiration', $expires->format('Y-m-d H:i:s'), PDO::PARAM_STR);
         $stmt->bindValue('client', $clientDetails->id, PDO::PARAM_STR);
@@ -177,7 +187,7 @@ class SessionStoreSqlAdapter implements SessionStoreGateway
         $stmt = $this->pdo->prepare('UPDATE _oauth_session SET auth_time = :auth_time, amr = COALESCE(:amr, amr) WHERE session = :session AND issuer = :issuer');
         $stmt->bindValue('auth_time', (new DateTimeImmutable())->format('Y-m-d H:i:s'), PDO::PARAM_STR);
         $stmt->bindValue('amr', $amr === [] ? null : implode(' ', $amr), $amr === [] ? PDO::PARAM_NULL : PDO::PARAM_STR);
-        $stmt->bindValue('session', $state, PDO::PARAM_STR);
+        $stmt->bindValue('session', SessionKey::of($state), PDO::PARAM_STR);
         $stmt->bindValue('issuer', $issuer, PDO::PARAM_STR);
         $stmt->execute();
     }
@@ -191,9 +201,9 @@ class SessionStoreSqlAdapter implements SessionStoreGateway
     #[Override]
     public function updateSession(string $newState, string $oldState): void
     {
-        $stmt = $this->pdo->prepare('UPDATE _oauth_session set session = :old, expiration = :new where session = :old');
-        $stmt->bindValue('old', $newState, PDO::PARAM_STR);
-        $stmt->bindValue('new', $oldState, PDO::PARAM_STR);
+        $stmt = $this->pdo->prepare('UPDATE _oauth_session SET session = :new WHERE session = :old');
+        $stmt->bindValue('new', SessionKey::of($newState), PDO::PARAM_STR);
+        $stmt->bindValue('old', SessionKey::of($oldState), PDO::PARAM_STR);
         $stmt->execute();
     }
 
@@ -207,7 +217,7 @@ class SessionStoreSqlAdapter implements SessionStoreGateway
     public function deleteSession(string $state): void
     {
         $stmt = $this->pdo->prepare('DELETE FROM _oauth_session where session = :session');
-        $stmt->bindValue('session', $state, PDO::PARAM_STR);
+        $stmt->bindValue('session', SessionKey::of($state), PDO::PARAM_STR);
         $stmt->execute();
     }
 
@@ -235,10 +245,10 @@ class SessionStoreSqlAdapter implements SessionStoreGateway
     }
 
     /** @param array<string, string> $params */
-    private function fetchSession(string $where, array $params): ?SessionInfo
+    private function fetchSession(string $where, array $params, string $order = ''): ?SessionInfo
     {
         $now = new \DateTime();
-        $stmt = $this->pdo->prepare('SELECT sid, client_id, expiration, issuer, tenant_id, auth_data, csid, sso_clients_json, auth_time, amr FROM _oauth_session where ' . $where . ' and expiration > :now');
+        $stmt = $this->pdo->prepare('SELECT sid, client_id, expiration, issuer, tenant_id, auth_data, csid, sso_clients_json, auth_time, amr FROM _oauth_session where ' . $where . ' and expiration > :now' . $order);
         foreach ($params as $name => $value) {
             $stmt->bindValue($name, $value, PDO::PARAM_STR);
         }

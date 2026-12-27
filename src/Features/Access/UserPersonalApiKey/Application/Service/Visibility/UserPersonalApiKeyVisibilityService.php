@@ -8,7 +8,7 @@ namespace Civi\Lughauth\Features\Access\UserPersonalApiKey\Application\Service\V
 use Psr\EventDispatcher\EventDispatcherInterface;
 use Iterator;
 use Throwable;
-use Civi\Lughauth\Features\Access\User\Application\Service\Visibility\UserVisibilityService;
+use Civi\Lughauth\Features\Identity\User\Application\Service\Visibility\UserVisibilityService;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
 use Civi\Lughauth\Features\Access\UserPersonalApiKey\Domain\UserPersonalApiKeyRef;
 use Civi\Lughauth\Features\Access\UserPersonalApiKey\Domain\UserPersonalApiKeyAttributes;

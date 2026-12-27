@@ -7,7 +7,7 @@ namespace Civi\Lughauth\Features\Notification\SmtpOutboundConfig\Infrastructure\
 
 use Override;
 use Throwable;
-use Civi\Lughauth\Features\Access\Tenant\Domain\TenantRef;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
 use Civi\Lughauth\Features\Notification\SmtpOutboundConfig\Infrastructure\Connector\Pdo\SmtpOutboundConfigPdoConnector;
 use Civi\Lughauth\Features\Notification\SmtpOutboundConfig\Domain\Gateway\SmtpOutboundConfigQueryRepositoryGateway;
 use Civi\Lughauth\Features\Notification\SmtpOutboundConfig\Domain\Gateway\SmtpOutboundConfigSlide;

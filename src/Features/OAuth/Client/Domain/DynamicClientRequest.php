@@ -19,6 +19,17 @@ namespace Civi\Lughauth\Features\OAuth\Client\Domain;
  */
 final class DynamicClientRequest
 {
+    /** RFC 7591 / OIDC Registration string members, by the property that keeps them. */
+    public const array STRING_FIELDS = [
+        'jwksUri' => 'jwks_uri',
+        'tokenEndpointAuthSigningAlg' => 'token_endpoint_auth_signing_alg',
+        'idTokenEncryptedResponseAlg' => 'id_token_encrypted_response_alg',
+        'idTokenEncryptedResponseEnc' => 'id_token_encrypted_response_enc',
+        'userinfoSignedResponseAlg' => 'userinfo_signed_response_alg',
+        'userinfoEncryptedResponseAlg' => 'userinfo_encrypted_response_alg',
+        'userinfoEncryptedResponseEnc' => 'userinfo_encrypted_response_enc',
+    ];
+
     public function __construct(
         /** One or more redirect URIs that the authorization server may redirect to after granting authorization. */
         public readonly array $redirectUris,
@@ -44,6 +55,32 @@ final class DynamicClientRequest
         public readonly ?string $backchannelLogoutUri = null,
         /** Front-channel logout URI for OIDC front-channel logout notification via iframe. */
         public readonly ?string $frontchannelLogoutUri = null,
+        /** Where the client may ask to land after logout (post_logout_redirect_uris). */
+        public readonly array $postLogoutRedirectUris = [],
+        /** OIDC subject_type: "public" or "pairwise"; null is "public". */
+        public readonly ?string $subjectType = null,
+        /** OIDC sector_identifier_uri, used to group the hosts of a pairwise client. */
+        public readonly ?string $sectorIdentifierUri = null,
+        /** JARM signing algorithm (authorization_signed_response_alg); null is the default RS256. */
+        public readonly ?string $authorizationSignedResponseAlg = null,
+        /** dpop_bound_access_tokens (RFC 9449 §5.2): its access tokens are always bound to a DPoP key. */
+        public readonly bool $dpopBoundAccessTokens = false,
+        /** jwks: the client's public keys inline (a JWK Set); excludes jwksUri (RFC 7591 §2). */
+        public readonly ?array $jwks = null,
+        /** jwks_uri: where the client publishes its public keys. */
+        public readonly ?string $jwksUri = null,
+        /** token_endpoint_auth_signing_alg of its private_key_jwt assertions; null accepts any supported one. */
+        public readonly ?string $tokenEndpointAuthSigningAlg = null,
+        /** id_token_encrypted_response_alg: key management of its encrypted ID tokens. */
+        public readonly ?string $idTokenEncryptedResponseAlg = null,
+        /** id_token_encrypted_response_enc: content encryption of its encrypted ID tokens. */
+        public readonly ?string $idTokenEncryptedResponseEnc = null,
+        /** userinfo_signed_response_alg: its UserInfo answers as a signed JWT. */
+        public readonly ?string $userinfoSignedResponseAlg = null,
+        /** userinfo_encrypted_response_alg: key management of its encrypted UserInfo answers. */
+        public readonly ?string $userinfoEncryptedResponseAlg = null,
+        /** userinfo_encrypted_response_enc: content encryption of its encrypted UserInfo answers. */
+        public readonly ?string $userinfoEncryptedResponseEnc = null,
     ) {
     }
 
@@ -55,6 +92,21 @@ final class DynamicClientRequest
     {
         if (empty($data['redirect_uris']) || !is_array($data['redirect_uris'])) {
             throw new \InvalidArgumentException('redirect_uris is required and must be an array');
+        }
+        if (isset($data['post_logout_redirect_uris']) && !is_array($data['post_logout_redirect_uris'])) {
+            throw new \InvalidArgumentException('post_logout_redirect_uris must be an array');
+        }
+
+        if (isset($data['dpop_bound_access_tokens']) && !is_bool($data['dpop_bound_access_tokens'])) {
+            throw new \InvalidArgumentException('dpop_bound_access_tokens must be a boolean');
+        }
+        if (isset($data['jwks']) && (!is_array($data['jwks']) || array_is_list($data['jwks']))) {
+            throw new \InvalidArgumentException('jwks must be a JSON object');
+        }
+        foreach (array_merge(['subject_type', 'sector_identifier_uri', 'authorization_signed_response_alg'], array_values(self::STRING_FIELDS)) as $field) {
+            if (isset($data[$field]) && !is_string($data[$field])) {
+                throw new \InvalidArgumentException("{$field} must be a string");
+            }
         }
 
         return new self(
@@ -76,6 +128,25 @@ final class DynamicClientRequest
             tosUri: isset($data['tos_uri']) ? (string) $data['tos_uri'] : null,
             backchannelLogoutUri: isset($data['backchannel_logout_uri']) ? (string) $data['backchannel_logout_uri'] : null,
             frontchannelLogoutUri: isset($data['frontchannel_logout_uri']) ? (string) $data['frontchannel_logout_uri'] : null,
+            postLogoutRedirectUris: $data['post_logout_redirect_uris'] ?? [],
+            subjectType: isset($data['subject_type']) ? (string) $data['subject_type'] : null,
+            sectorIdentifierUri: isset($data['sector_identifier_uri']) ? (string) $data['sector_identifier_uri'] : null,
+            authorizationSignedResponseAlg: isset($data['authorization_signed_response_alg']) ? (string) $data['authorization_signed_response_alg'] : null,
+            dpopBoundAccessTokens: ($data['dpop_bound_access_tokens'] ?? false) === true,
+            jwks: isset($data['jwks']) ? $data['jwks'] : null,
+            jwksUri: self::optional($data, 'jwks_uri'),
+            tokenEndpointAuthSigningAlg: self::optional($data, 'token_endpoint_auth_signing_alg'),
+            idTokenEncryptedResponseAlg: self::optional($data, 'id_token_encrypted_response_alg'),
+            idTokenEncryptedResponseEnc: self::optional($data, 'id_token_encrypted_response_enc'),
+            userinfoSignedResponseAlg: self::optional($data, 'userinfo_signed_response_alg'),
+            userinfoEncryptedResponseAlg: self::optional($data, 'userinfo_encrypted_response_alg'),
+            userinfoEncryptedResponseEnc: self::optional($data, 'userinfo_encrypted_response_enc'),
         );
+    }
+
+    /** A string member, null when absent or empty. */
+    private static function optional(array $data, string $field): ?string
+    {
+        return isset($data[$field]) && $data[$field] !== '' ? (string) $data[$field] : null;
     }
 }

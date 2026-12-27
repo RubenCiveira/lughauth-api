@@ -16,6 +16,8 @@ class RecoveryCodesPanel
         string $cancelUrl,
         ?array $generatedCodes,
         array $t = [],
+        ?array $reauth = null,
+        ?string $error = null,
     ): string {
         $title = '<h1>' . ($t['title'] ?? 'Recovery codes') . '</h1>';
 
@@ -39,11 +41,14 @@ class RecoveryCodesPanel
         $regenerateUrl = htmlspecialchars($regenerateUrl);
         $cancelUrl = htmlspecialchars($cancelUrl);
 
+        // New codes replace the second factor: a session that is not recent confirms first (OIDC-22).
+        $errorHtml = $error !== null && $error !== '' ? '<p class="error">' . htmlspecialchars($error) . '</p>' : '';
         $form = '<form method="POST" action="' . $regenerateUrl . '" class="profile-actions">'
+            . ReauthFields::render($reauth, $t)
             . '<input class="primary-button" type="submit" value="' . $regenerateLabel . '" />'
             . '<a class="secondary-button" href="' . $cancelUrl . '">' . $backLabel . '</a>'
             . '</form>';
 
-        return $title . $countHtml . $codesHtml . $form;
+        return $title . $countHtml . $errorHtml . $codesHtml . $form;
     }
 }

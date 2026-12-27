@@ -65,8 +65,8 @@ namespace {
             (new OAuthPlugin())->registerEvents($registrar);
 
             $check = \Civi\Lughauth\Features\OAuth\DelegateLogin\Application\Listener\FederatedIdentityWithinOneTenant::class;
-            $this->assertContains($check, $registered[\Civi\Lughauth\Features\Access\UserFederatedIdentity\Application\Usecase\Create\UserFederatedIdentityCreateCheck::class] ?? []);
-            $this->assertContains($check, $registered[\Civi\Lughauth\Features\Access\UserFederatedIdentity\Application\Usecase\Update\UserFederatedIdentityUpdateCheck::class] ?? []);
+            $this->assertContains($check, $registered[\Civi\Lughauth\Features\Identity\UserFederatedIdentity\Application\Usecase\Create\UserFederatedIdentityCreateCheck::class] ?? []);
+            $this->assertContains($check, $registered[\Civi\Lughauth\Features\Identity\UserFederatedIdentity\Application\Usecase\Update\UserFederatedIdentityUpdateCheck::class] ?? []);
         }
 
         /**

@@ -58,7 +58,9 @@ class EnqueuePublisher
      */
     public function emitChange(PublicEvent $event): void
     {
-        if (null === $this->dns || !str_starts_with($this->dns, 'amqp://')) {
+        // Without a broker and a topic there is nowhere to send it: storing it would only mark it
+        // as published later without sending it.
+        if (!$this->isQueueConnectionConfigured()) {
             return;
         }
 

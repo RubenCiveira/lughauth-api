@@ -5,27 +5,27 @@ declare(strict_types=1);
 
 namespace Civi\Lughauth\Features\OAuth\User\Infrastructure\Driven;
 
+use Civi\Lughauth\Features\OAuth\User\Domain\LoginBackoff;
 use Override;
 use Throwable;
-use DateInterval;
 use DateTimeImmutable;
 use Civi\Lughauth\Shared\Security\PasswordHasher;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
 use Civi\Lughauth\Shared\Observability\TracerAwareTrait;
-use Civi\Lughauth\Features\Access\User\Domain\User;
-use Civi\Lughauth\Features\Access\User\Domain\ValueObject\UserPasswordVO;
-use Civi\Lughauth\Features\Access\Tenant\Domain\Tenant;
-use Civi\Lughauth\Features\OAuth\Client\Infrastructure\Driven\TrustedClientFinder;
+use Civi\Lughauth\Features\Identity\User\Domain\User;
+use Civi\Lughauth\Features\Identity\User\Domain\ValueObject\UserPasswordVO;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\Tenant;
+use Civi\Lughauth\Features\OAuth\Client\Infrastructure\Driven\OauthClientFinder;
 use Civi\Lughauth\Features\Access\UserGroupMembership\Domain\Gateway\UserGroupMembershipFilter;
 use Civi\Lughauth\Features\Access\UserGroupMembership\Domain\Gateway\UserGroupMembershipQueryRepositoryGateway;
 use Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\Gateway\UserRoleAssignmentFilter;
 use Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\Gateway\UserRoleAssignmentQueryRepositoryGateway;
 use Civi\Lughauth\Features\Access\Role\Domain\Gateway\RoleQueryRepositoryGateway;
-use Civi\Lughauth\Features\Access\RelyingParty\Domain\Gateway\RelyingPartyQueryRepositoryGateway;
-use Civi\Lughauth\Features\Access\TenantConfig\Domain\Gateway\TenantConfigQueryRepositoryGateway;
-use Civi\Lughauth\Features\Access\User\Domain\Gateway\UserCommandRepositoryGateway;
-use Civi\Lughauth\Features\Access\UserAcceptedTermsOfUse\Domain\Gateway\UserAcceptedTermsOfUseQueryRepositoryGateway;
-use Civi\Lughauth\Features\Access\TenantTermsOfUse\Domain\TenantTermsOfUse;
+use Civi\Lughauth\Features\Access\ResourceServer\Domain\Gateway\ResourceServerQueryRepositoryGateway;
+use Civi\Lughauth\Features\Identity\TenantConfig\Domain\Gateway\TenantConfigQueryRepositoryGateway;
+use Civi\Lughauth\Features\Identity\User\Domain\Gateway\UserCommandRepositoryGateway;
+use Civi\Lughauth\Features\Identity\UserAcceptedTermsOfUse\Domain\Gateway\UserAcceptedTermsOfUseQueryRepositoryGateway;
+use Civi\Lughauth\Features\Identity\TenantTermsOfUse\Domain\TenantTermsOfUse;
 use Civi\Lughauth\Features\OAuth\Authentication\Domain\AuthenticationRequest;
 use Civi\Lughauth\Features\OAuth\Authentication\Domain\AuthenticationResult;
 use Civi\Lughauth\Features\OAuth\Authentication\Domain\ChallengesState;
@@ -40,6 +40,8 @@ class LoginAdapter implements LoginGateway
     use LoggerAwareTrait;
     use TracerAwareTrait;
 
+    private const string GLOBAL_ACCESS_SCOPE = 'platform:global_access';
+
     public function __construct(
         private readonly PasswordHasher $hasher,
         private readonly UserLoaderAdapter $users,
@@ -47,8 +49,8 @@ class LoginAdapter implements LoginGateway
         private readonly UserAcceptedTermsOfUseQueryRepositoryGateway $userTerms,
         private readonly UserGroupMembershipQueryRepositoryGateway $userGroupMemberships,
         private readonly UserRoleAssignmentQueryRepositoryGateway $userRoleAssignments,
-        private readonly TrustedClientFinder $clients,
-        private readonly RelyingPartyQueryRepositoryGateway $parties,
+        private readonly OauthClientFinder $clients,
+        private readonly ResourceServerQueryRepositoryGateway $parties,
         private readonly UserCommandRepositoryGateway $writeUsers,
         private readonly RoleQueryRepositoryGateway $roles,
         private readonly ScopesConsentUsecase $scopesConsent,
@@ -115,6 +117,16 @@ class LoginAdapter implements LoginGateway
             if ($byPassword && $pending = $this->pendingPasswordStep($theTenant, $theUser, $challenges->withMfa)) {
                 $this->logInfo('OIDC login still requires a password step', ['tenant' => $tenant, 'username' => $username, 'step' => $pending->error ?? '']);
                 return $pending;
+            }
+            // A federated login stands for the password only: the account's own second factor
+            // follows, whatever the provider did (OIDC-21). Otherwise whoever controls an e-mail at
+            // the provider skips it on a local account linked by that e-mail. A magic link too:
+            // whoever reads the mailbox would skip it (OIDC-29).
+            $firstFactorOnly = in_array($challenges->identifiedBy, [IdentificationMethod::FEDERATED, IdentificationMethod::MAGIC_LINK], true);
+            if ($firstFactorOnly && !$challenges->withMfa
+                && $mfa = $this->checkMfaConfigurationRequired($theTenant, $theUser) ?? $this->checkMfa($theTenant, $theUser)) {
+                $this->logInfo('OIDC federated login requires the second factor', ['tenant' => $tenant, 'username' => $username]);
+                return $mfa;
             }
             if ($terms = $this->checkTerms($theTenant, $theUser, $client->audiences)) {
                 $this->logInfo('OIDC login requires terms acceptance', ['tenant' => $tenant, 'username' => $username]);
@@ -292,7 +304,7 @@ class LoginAdapter implements LoginGateway
             if (!$term instanceof TenantTermsOfUse) {
                 continue;
             }
-            $accepted = $this->userTerms->findOneByUserAndConditions($user, $term);
+            $accepted = $this->userTerms->findOneByUserAndTermsOfUse($user, $term);
             if (!$accepted) {
                 return AuthenticationResult::consentRequired();
             }
@@ -302,11 +314,17 @@ class LoginAdapter implements LoginGateway
 
     private function checkScopesConsent(Tenant $tenant, User $user, AuthenticationRequest $client): ?AuthenticationResult
     {
+        // The scopes the login grants by itself need no consent: a refresh asks again for them.
+        $granted = $this->loginScopes($tenant);
+        $requested = array_filter(
+            preg_split('/\s+/', $client->scope) ?: [],
+            static fn (string $scope): bool => $scope !== '' && !in_array($scope, $granted, true),
+        );
         $pending = $this->scopesConsent->pendingScopes(
             $tenant->getName(),
             $user->getName(),
             $client->client->id,
-            $client->scope
+            implode(' ', $requested)
         );
         return $pending ? AuthenticationResult::scopesConsentRequired() : null;
     }
@@ -341,26 +359,46 @@ class LoginAdapter implements LoginGateway
         $this->markLogin($user, false);
     }
 
+    /**
+     * Counts the attempt and, from the fourth failure in a row, locks the account for a time that
+     * doubles with each one (LoginBackoff, OIDC-07). The count only goes back to zero with a right
+     * password or a day without failures, so the lock keeps growing for a sustained attack.
+     */
     private function markLogin(User $user, bool $fail): void
     {
-        $limit = 3;
-        $code = $this->users->userCodeForUpdate($user);
+        $now = new DateTimeImmutable();
+        $throttle = $this->users->loginThrottleForUpdate($user);
+        $stored = $throttle->getFailedLoginAttempts() ?? 0;
+        $failures = LoginBackoff::currentFailures($stored, $throttle->getLastFailedAt(), $now);
         if ($fail) {
-            if ($code->getFailedLoginAttempts() >= $limit) {
-                $this->writeUsers->update($user, $user->block((new DateTimeImmutable())->add(new DateInterval("PT6H"))));
-                $this->users->updateCode($code->markLoginBlock());
-            } else {
-                $this->users->updateCode($code->markLoginFail());
+            // An old streak starts again from zero.
+            $base = $failures === 0 && $stored > 0 ? $throttle->markLoginOk() : $throttle;
+            $this->users->updateLoginThrottle($base->markLoginFail());
+            $lock = LoginBackoff::lockAfter($failures + 1);
+            if ($lock !== null) {
+                $this->writeUsers->update($user, $user->block($now->add($lock)));
             }
-        } else {
-            $this->users->updateCode($code->markLoginOk());
+        } elseif ($stored > 0) {
+            $this->users->updateLoginThrottle($throttle->markLoginOk());
         }
     }
 
     private function loadScopes(Tenant $tenant, string $scope): string
     {
-        $scopes = array_diff(explode(' ', $scope), ['platform:global_access']);
-        return implode(' ', $tenant->isRoot() ? ['platform:global_access', ...$scopes] : $scopes);
+        $granted = $this->loginScopes($tenant);
+        $scopes = array_diff(explode(' ', $scope), [self::GLOBAL_ACCESS_SCOPE]);
+        return implode(' ', [...$granted, ...$scopes]);
+    }
+
+    /**
+     * Scopes the login grants by itself, without asking the client or the user: global access for
+     * the users of the root tenant.
+     *
+     * @return string[]
+     */
+    private function loginScopes(Tenant $tenant): array
+    {
+        return $tenant->isRoot() ? [self::GLOBAL_ACCESS_SCOPE] : [];
     }
 
     /**
@@ -383,13 +421,13 @@ class LoginAdapter implements LoginGateway
                 if ($from = $this->clients->findForTenant($user->getTenant(), $audience)) {
                     $this->rolesFromAssignment(new UserRoleAssignmentFilter(
                         user: $user,
-                        trustedClient: $from
+                        oauthClient: $from
                     ), $roles[$audience]);
                 }
                 if ($from = $this->parties->findOneByCode($audience)) {
                     $this->rolesFromAssignment(new UserRoleAssignmentFilter(
                         user: $user,
-                        relyingParty: $from
+                        resourceServer: $from
                     ), $roles[$audience]);
                 }
             }
@@ -447,13 +485,13 @@ class LoginAdapter implements LoginGateway
                 if ($from = $this->clients->findForTenant($user->getTenant(), $audience)) {
                     $this->groupsFromMembership(new UserGroupMembershipFilter(
                         user: $user,
-                        trustedClient: $from
+                        oauthClient: $from
                     ), $audienceGroups);
                 }
                 if ($from = $this->parties->findOneByCode($audience)) {
                     $this->groupsFromMembership(new UserGroupMembershipFilter(
                         user: $user,
-                        relyingParty: $from
+                        resourceServer: $from
                     ), $audienceGroups);
                 }
                 foreach ($audienceGroups as $group) {

@@ -152,7 +152,7 @@ final class TokenGranterMediatorUnitTest extends TestCase
         };
 
         return new TokenGranterMediator(
-            passResolver: new ResolverForPassword($loginUsecase),
+            passResolver: new ResolverForPassword($loginUsecase, $this->createStub(\Civi\Lughauth\Features\OAuth\Common\Application\FailedAttemptsByIp::class)),
             refreshResolver: new ResolverForRefresh($loginUsecase, $signer, $revocations, new \Tests\integration\Features\OAuth\Stub\InMemorySessionStore(), $this->createStub(\Civi\Lughauth\Shared\Context::class)),
             deviceResolver: new ResolverForDevice(new DeviceAuthorizationService($deviceGateway)),
             clientCredentialsResolver: new ResolverForClientCredentials(),

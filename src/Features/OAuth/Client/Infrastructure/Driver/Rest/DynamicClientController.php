@@ -63,6 +63,7 @@ class DynamicClientController
                 required: ['redirect_uris'],
                 properties: [
                     new OA\Property(property: 'redirect_uris', type: 'array', items: new OA\Items(type: 'string')),
+                    new OA\Property(property: 'post_logout_redirect_uris', type: 'array', items: new OA\Items(type: 'string')),
                     new OA\Property(property: 'client_name', type: 'string'),
                     new OA\Property(property: 'grant_types', type: 'array', items: new OA\Items(type: 'string')),
                     new OA\Property(property: 'response_types', type: 'array', items: new OA\Items(type: 'string')),
@@ -70,6 +71,14 @@ class DynamicClientController
                     new OA\Property(property: 'token_endpoint_auth_method', type: 'string'),
                     new OA\Property(property: 'logo_uri', type: 'string'),
                     new OA\Property(property: 'backchannel_logout_uri', type: 'string'),
+                    new OA\Property(property: 'jwks', type: 'object', description: 'Public keys of the client (JWK Set); excludes jwks_uri'),
+                    new OA\Property(property: 'jwks_uri', type: 'string', description: 'HTTPS URL of the public keys of the client'),
+                    new OA\Property(property: 'token_endpoint_auth_signing_alg', type: 'string', enum: ['RS256', 'ES256', 'PS256']),
+                    new OA\Property(property: 'id_token_encrypted_response_alg', type: 'string', enum: ['RSA-OAEP', 'RSA-OAEP-256']),
+                    new OA\Property(property: 'id_token_encrypted_response_enc', type: 'string', enum: ['A128CBC-HS256', 'A256CBC-HS512', 'A128GCM', 'A256GCM']),
+                    new OA\Property(property: 'userinfo_signed_response_alg', type: 'string', enum: ['RS256']),
+                    new OA\Property(property: 'userinfo_encrypted_response_alg', type: 'string', enum: ['RSA-OAEP', 'RSA-OAEP-256']),
+                    new OA\Property(property: 'userinfo_encrypted_response_enc', type: 'string', enum: ['A128CBC-HS256', 'A256CBC-HS512', 'A128GCM', 'A256GCM']),
                 ]
             )
         ),
@@ -237,11 +246,27 @@ class DynamicClientController
             'registration_access_token' => $result->registrationAccessToken,
             'registration_client_uri' => $result->registrationClientUri,
             'redirect_uris' => $result->request->redirectUris,
+            'post_logout_redirect_uris' => $result->request->postLogoutRedirectUris,
             'grant_types' => $result->request->grantTypes,
             'response_types' => $result->request->responseTypes,
             'token_endpoint_auth_method' => $result->request->tokenEndpointAuthMethod,
         ];
 
+        $payload['subject_type'] = $result->request->subjectType ?? 'public';
+        if ($result->request->authorizationSignedResponseAlg !== null) {
+            $payload['authorization_signed_response_alg'] = $result->request->authorizationSignedResponseAlg;
+        }
+        if ($result->request->dpopBoundAccessTokens) {
+            $payload['dpop_bound_access_tokens'] = true;
+        }
+        if ($result->request->jwks !== null) {
+            $payload['jwks'] = $result->request->jwks;
+        }
+        foreach (DynamicClientRequest::STRING_FIELDS as $property => $field) {
+            if ($result->request->{$property} !== null) {
+                $payload[$field] = $result->request->{$property};
+            }
+        }
         return $this->addOptionalFields($payload, $result->request->clientName, $result->request->scope, $result->request->logoUri, $result->request->backchannelLogoutUri, $result->request->frontchannelLogoutUri);
     }
 
@@ -252,11 +277,20 @@ class DynamicClientController
             'client_id_issued_at' => $data->clientIdIssuedAt,
             'registration_client_uri' => $issuer . '/register/' . $data->clientId,
             'redirect_uris' => $data->redirectUris,
+            'post_logout_redirect_uris' => $data->postLogoutRedirectUris,
             'grant_types' => $data->grantTypes,
             'response_types' => $data->responseTypes,
             'token_endpoint_auth_method' => $data->tokenEndpointAuthMethod,
         ];
 
+        $payload['subject_type'] = $data->subjectType;
+        if ($data->authorizationSignedResponseAlg !== null) {
+            $payload['authorization_signed_response_alg'] = $data->authorizationSignedResponseAlg;
+        }
+        if ($data->dpopBoundAccessTokens) {
+            $payload['dpop_bound_access_tokens'] = true;
+        }
+        $payload += $data->keyMetadata;
         return $this->addOptionalFields($payload, $data->clientName, $data->scope, $data->logoUri, $data->backchannelLogoutUri, $data->frontchannelLogoutUri);
     }
 

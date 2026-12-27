@@ -27,7 +27,13 @@ use Civi\Lughauth\Features\OAuth\DelegateLogin\Domain\DelegatedProviderDescripti
  * read: the signature (of the response or of the assertion) against the IdP certificate, the
  * issuer, the audience (this SP entity ID), the destination and recipient (the callback URL),
  * the validity window, and InResponseTo against the ID of the AuthnRequest sent for this state.
- * An unsigned, foreign, expired or unsolicited response yields no user.
+ * The assertion itself must be signed (a signed response wrapping an unsigned assertion is not
+ * enough), it must carry a NameID, and every signature and digest must use SHA-256 or stronger:
+ * php-saml 4 accepts SHA-1, so the algorithms are checked here before the validation.
+ * An unsigned, foreign, expired, unsolicited or SHA-1 response yields no user.
+ *
+ * A response is not replayable: its InResponseTo derives from the state, and DelegateLogin
+ * consumes the browser binding of that state once (ReplayPurpose::DelegatedLogin).
  */
 class Saml2Provider implements DelegatedLoginProvider
 {
@@ -36,6 +42,20 @@ class Saml2Provider implements DelegatedLoginProvider
     private const string NAME_ID_FORMAT = 'urn:oasis:names:tc:SAML:1.1:nameid-format:unspecified';
     private const array EMAIL_ATTRIBUTES = ['email', 'mail', 'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress'];
     private const array NAME_ATTRIBUTES = ['name', 'displayName', 'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name'];
+    private const string DSIG_NS = 'http://www.w3.org/2000/09/xmldsig#';
+    /** Signature and digest algorithms accepted in a response: SHA-256 or stronger. */
+    private const array STRONG_ALGORITHMS = [
+        'http://www.w3.org/2001/04/xmldsig-more#rsa-sha256',
+        'http://www.w3.org/2001/04/xmldsig-more#rsa-sha384',
+        'http://www.w3.org/2001/04/xmldsig-more#rsa-sha512',
+        'http://www.w3.org/2007/05/xmldsig-more#sha256-rsa-MGF1',
+        'http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha256',
+        'http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha384',
+        'http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha512',
+        'http://www.w3.org/2001/04/xmlenc#sha256',
+        'http://www.w3.org/2001/04/xmldsig-more#sha384',
+        'http://www.w3.org/2001/04/xmlenc#sha512',
+    ];
 
     private readonly string $assetsPath;
 
@@ -99,6 +119,10 @@ class Saml2Provider implements DelegatedLoginProvider
         if ($raw === '' || $relayState === '') {
             return null;
         }
+        if (!self::usesStrongAlgorithms($raw)) {
+            $this->logWarning('SAML response rejected', ['provider' => $this->id, 'error' => 'weak or missing signature algorithm']);
+            return null;
+        }
         try {
             $response = new Response($this->settings($redirect), $raw);
             if (!self::receivedAt($redirect, fn (): bool => $response->isValid(self::requestIdFor($relayState)))) {
@@ -149,8 +173,34 @@ class Saml2Provider implements DelegatedLoginProvider
             'security' => [
                 'rejectUnsolicitedResponsesWithInResponseTo' => true,
                 'destinationStrictlyMatches' => true,
+                'wantAssertionsSigned' => true,
+                'wantNameId' => true,
             ],
         ]);
+    }
+
+    /**
+     * Every SignatureMethod and DigestMethod of the response uses SHA-256 or stronger, and there
+     * is at least one signature. The XML is parsed without network access or entity expansion;
+     * php-saml parses it again for the validation.
+     */
+    private static function usesStrongAlgorithms(string $raw): bool
+    {
+        $xml = base64_decode($raw, true);
+        if ($xml === false || $xml === '') {
+            return false;
+        }
+        $document = new \DOMDocument();
+        if (!@$document->loadXML($xml, LIBXML_NONET) || $document->doctype !== null) {
+            return false;
+        }
+        $algorithms = [];
+        foreach (['SignatureMethod', 'DigestMethod'] as $element) {
+            foreach ($document->getElementsByTagNameNS(self::DSIG_NS, $element) as $node) {
+                $algorithms[] = $node instanceof \DOMElement ? $node->getAttribute('Algorithm') : '';
+            }
+        }
+        return $algorithms !== [] && array_diff($algorithms, self::STRONG_ALGORITHMS) === [];
     }
 
     /**

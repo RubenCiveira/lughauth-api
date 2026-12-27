@@ -7,20 +7,20 @@ namespace Civi\Lughauth\Features\Notification\SmtpOutboundConfig\Infrastructure\
 
 use OpenApi\Attributes as OA;
 
-#[OA\Schema(title: "Smtp outbound config", description: "smtp-outbound-config")]
+#[OA\Schema(title: "Smtp outbound config", description: "SMTP server used to send notifications. A tenant can have its own configuration; otherwise the global one (without tenant) is used.")]
 class SmtpOutboundConfigApiDTO
 {
     #[OA\Property(
         property: "uid",
         title: "uid",
-        description:"El uid de smtp outbound config",
+        description: 'Unique identifier of the configuration.',
         type: "string"
     )]
     public ?string $uid = null;
     #[OA\Property(
         property: "tenant",
         title: "tenant",
-        description:"null = global, valor = override",
+        description: 'Tenant that uses this configuration. Empty for the global configuration, used by tenants without their own.',
         type: "object",
         properties: [
           new OA\Property(property: "\$ref", type: "string")
@@ -30,84 +30,84 @@ class SmtpOutboundConfigApiDTO
     #[OA\Property(
         property: "host",
         title: "host",
-        description:"El host de smtp outbound config",
+        description: 'Host name or IP address of the SMTP server.',
         type: "string"
     )]
     public ?string $host = null;
     #[OA\Property(
         property: "port",
         title: "port",
-        description:"El port de smtp outbound config",
+        description: 'Port of the SMTP server (usually 587 with STARTTLS or 465 with implicit TLS).',
         type: "string"
     )]
     public ?int $port = null;
     #[OA\Property(
         property: "login",
         title: "login",
-        description:"El login de smtp outbound config",
+        description: 'User name to authenticate against the SMTP server.',
         type: "string"
     )]
     public ?string $login = null;
     #[OA\Property(
         property: "password",
         title: "password",
-        description:"El password de smtp outbound config",
+        description: 'Password to authenticate against the SMTP server; stored encrypted.',
         type: "string"
     )]
     public ?string $password = null;
     #[OA\Property(
         property: "senderName",
         title: "sender name",
-        description:"El sender name de smtp outbound config",
+        description: 'Display name shown as the sender of the emails.',
         type: "string"
     )]
     public ?string $senderName = null;
     #[OA\Property(
         property: "senderEmail",
         title: "sender email",
-        description:"El sender email de smtp outbound config",
+        description: 'Address used as the sender (From) of the emails.',
         type: "string"
     )]
     public ?string $senderEmail = null;
     #[OA\Property(
         property: "timeout",
         title: "timeout",
-        description:"El timeout de smtp outbound config",
+        description: 'Connection and write timeout against the SMTP server, in seconds.',
         type: "string"
     )]
     public ?int $timeout = null;
     #[OA\Property(
         property: "useTls",
         title: "use tls",
-        description:"El use tls de smtp outbound config",
+        description: 'Encrypts the connection to the SMTP server with TLS.',
         type: "string"
     )]
     public ?bool $useTls = null;
     #[OA\Property(
         property: "maxRetries",
         title: "max retries",
-        description:"El max retries de smtp outbound config",
+        description: 'Delivery attempts before a message is abandoned.',
         type: "string"
     )]
     public ?int $maxRetries = null;
     #[OA\Property(
         property: "retryDelay",
         title: "retry delay",
-        description:"El retry delay de smtp outbound config",
+        description: 'Seconds to wait before retrying a failed delivery.',
         type: "string"
     )]
     public ?int $retryDelay = null;
     #[OA\Property(
         property: "rateLimit",
         title: "rate limit",
-        description:"El rate limit de smtp outbound config",
+        description: 'Maximum number of emails sent per dispatch cycle with this configuration.',
         type: "string"
     )]
     public ?int $rateLimit = null;
     #[OA\Property(
         property: "version",
         title: "version",
-        description:"Campo con el número de version de smtp outbound config para controlar bloqueos optimistas",
+        description: 'Campo con el número de version de smtp outbound config para controlar bloqueos optimistas',
         type: "string"
     )]
     public ?int $version = null;

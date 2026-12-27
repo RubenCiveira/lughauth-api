@@ -7,20 +7,20 @@ namespace Civi\Lughauth\Features\Access\UserGroupMembership\Infrastructure\Drive
 
 use OpenApi\Attributes as OA;
 
-#[OA\Schema(title: "User group membership", description: "user-group-membership")]
+#[OA\Schema(title: "User group membership", description: "Groups a user belongs to, globally or for a specific resource server or client; published in the tokens.")]
 class UserGroupMembershipApiDTO
 {
     #[OA\Property(
         property: "uid",
         title: "uid",
-        description:"El identificador de la aplicacion",
+        description: 'Unique identifier of the membership.',
         type: "string"
     )]
     public ?string $uid = null;
     #[OA\Property(
         property: "user",
         title: "user",
-        description:"El user de user group membership",
+        description: 'User who belongs to the groups.',
         type: "object",
         properties: [
           new OA\Property(property: "\$ref", type: "string")
@@ -28,36 +28,36 @@ class UserGroupMembershipApiDTO
     )]
     public ?array $user = null;
     #[OA\Property(
-        property: "relyingParty",
-        title: "relying party",
-        description:"El relying party de user group membership",
+        property: "resourceServer",
+        title: "resource server",
+        description: 'Resource server the groups apply to. Empty for any resource server.',
         type: "object",
         properties: [
           new OA\Property(property: "\$ref", type: "string")
     ]
     )]
-    public ?array $relyingParty = null;
+    public ?array $resourceServer = null;
     #[OA\Property(
-        property: "trustedClient",
-        title: "trusted client",
-        description:"El trusted client de user group membership",
+        property: "oauthClient",
+        title: "oauth client",
+        description: 'Client the groups apply to. Empty for any client.',
         type: "object",
         properties: [
           new OA\Property(property: "\$ref", type: "string")
     ]
     )]
-    public ?array $trustedClient = null;
+    public ?array $oauthClient = null;
     #[OA\Property(
         property: "groups",
         title: "groups",
-        description:"El groups de user group membership",
+        description: 'Groups of the user, as a JSON list.',
         type: "string"
     )]
     public ?string $groups = null;
     #[OA\Property(
         property: "version",
         title: "version",
-        description:"Campo con el número de version de user group membership para controlar bloqueos optimistas",
+        description: 'Campo con el número de version de user group membership para controlar bloqueos optimistas',
         type: "string"
     )]
     public ?int $version = null;

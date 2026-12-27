@@ -7,7 +7,7 @@ namespace Civi\Lughauth\Features\Access\UserRoleAssignment\Infrastructure\Driver
 
 use OpenApi\Attributes as OA;
 
-#[OA\Schema(title: "User role assignment", description: "user-role-assignment")]
+#[OA\Schema(title: "User role assignment", description: "Roles a user holds, globally or for a specific resource server or client.")]
 class UserRoleAssignmentApiListDTO
 {
     #[OA\Property(

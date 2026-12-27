@@ -8,7 +8,7 @@ namespace Civi\Lughauth\Features\Access\DcrInitialAccessToken\Application\Servic
 use Psr\EventDispatcher\EventDispatcherInterface;
 use Iterator;
 use Throwable;
-use Civi\Lughauth\Features\Access\Tenant\Application\Service\Visibility\TenantVisibilityService;
+use Civi\Lughauth\Features\Identity\Tenant\Application\Service\Visibility\TenantVisibilityService;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
 use Civi\Lughauth\Features\Access\DcrInitialAccessToken\Domain\DcrInitialAccessTokenRef;
 use Civi\Lughauth\Features\Access\DcrInitialAccessToken\Domain\DcrInitialAccessTokenAttributes;

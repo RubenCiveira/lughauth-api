@@ -5,14 +5,14 @@ declare(strict_types=1);
 
 namespace Civi\Lughauth\Features\Notification\SmtpOutboundConfig\Domain\Gateway;
 
-use Civi\Lughauth\Features\Access\Tenant\Domain\TenantRef;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
 
 class SmtpOutboundConfigFilter
 {
     public function __construct(
         private ?array $uids = null,
         private ?string $search = null,
-        public readonly ?TenantRef $tenant = null,
+        private ?TenantRef $tenant = null,
         private ?bool $globalOnly = null,
         private ?array $tenants = null,
         private ?string $tenantAccessible = null,

@@ -4,6 +4,10 @@ profile:
     title: Not authenticated
     help: You need to be logged in to view your profile.
     login: Go to login
+  csrf:
+    title: Form expired
+    help: The form could not be verified. Go back to your profile and try again.
+    back: Back to my profile
   view:
     title: My profile
     givenName: Given name
@@ -71,6 +75,12 @@ profile:
     currentCode: Current code from your app, or a recovery code
     requiredByTenant: Your organisation requires MFA; it cannot be disabled.
     alreadyEnabled: MFA is already enabled. To change apps, disable it first.
+  reauth:
+    help: "For your security, confirm it is you with your current password."
+    helpWithOtp: "For your security, confirm it is you with your current password or a code from your authenticator app."
+    password: "Current password"
+    otp: "Code from your authenticator app"
+    failed: "We could not confirm it is you. Type your current password or a valid code."
   sessions:
     title: Active sessions
     help: Review devices and applications where your account is signed in.
@@ -98,6 +108,11 @@ profile:
     rename: Rename
     name: Device name
     backToProfile: Back to profile
+    addTitle: Add a passkey
+    addHelp: Sign in with your fingerprint, face or device PIN instead of your password.
+    add: Add a passkey
+    addError: The passkey could not be added.
+    defaultName: Passkey
   consents:
     title: Consented scopes
     help: Review and revoke the permissions you have granted to applications.
@@ -115,8 +130,8 @@ profile:
     back: Back to profile
   data-export:
     title: Download my data
-    help: Request a full export of your personal data (GDPR Article 15).
-    request: Request export
+    help: Download a JSON file with all the personal data we hold about you (GDPR Articles 15 and 20).
+    request: Download
     sentTitle: Export requested
     sentHelp: Your data export request has been received. You will receive it by email shortly.
     backToProfile: Back to profile
@@ -130,6 +145,8 @@ profile:
     confirmedTitle: Account deleted
     confirmedHelp: Your account has been permanently deleted.
     errorToken: The deletion link is invalid or has expired.
+    confirmHelp: Your account and its personal data will be deleted. This cannot be undone.
+    confirm: Delete my account
   invite:
     title: Invite a user
     help: Enter the email address of the person you want to invite.

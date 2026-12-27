@@ -10,12 +10,13 @@ use RecursiveDirectoryIterator;
 use Psr\Http\Message\RequestInterface;
 use Civi\Lughauth\Shared\AppConfig;
 use Civi\Lughauth\Shared\Context;
-use Civi\Lughauth\Features\Access\Tenant\Domain\TenantRef;
-use Civi\Lughauth\Features\Access\Tenant\Domain\Gateway\TenantQueryRepositoryGateway;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\Gateway\TenantQueryRepositoryGateway;
 use Civi\Lughauth\Features\Document\Rendering\Application\Usecase\Render\TemplateRenderInput;
 use Civi\Lughauth\Features\Document\Rendering\Application\Usecase\Render\TemplateRenderUsecase;
 use Civi\Lughauth\Features\Document\Rendering\Domain\TemplateOutputFormat;
-use Civi\Lughauth\Features\Document\Template\Domain\TemplateChannelOptions;
+use Civi\Lughauth\Features\Template\Template\Domain\TemplateChannelOptions;
+use Civi\Lughauth\Features\OAuth\Authentication\Infrastructure\Driver\Html\Services\CspNonce;
 
 /**
  * Application service that wraps an HTML fragment inside a full themed page layout.
@@ -27,6 +28,11 @@ use Civi\Lughauth\Features\Document\Template\Domain\TemplateChannelOptions;
  * from the bundled 'corporate' theme directory is used instead. Static theme assets (CSS, JS,
  * images) are copied on demand from the source theme directory into the public/.assets/oidc/
  * folder so they are served by the web server without requiring a separate build step.
+ * The scripts of the theme get the nonce of the request (OIDC-03), so a theme keeps its own
+ * scripts under the policy of PageSecurityHeaders. The layout is rendered with opaque markers in
+ * place of the content (and of the raw title of a bundled theme) and stamped before they go in: a script that came in
+ * the content (an injection) never receives the nonce. The content brings its own nonced
+ * scripts from HtmlSecurer.
  * The assetsPath is resolved from application configuration at construction time to allow the
  * base URL to be overridden per environment.
  */
@@ -41,6 +47,7 @@ class DecorateHtml
         Context $context,
         private readonly TemplateRenderUsecase $renderer,
         private readonly TenantQueryRepositoryGateway $tenantGateway,
+        private readonly CspNonce $nonce,
     ) {
         $this->assetsPath = $config->get('oidc.theme.path', $context->getBaseUrl() . '/');
     }
@@ -60,24 +67,28 @@ class DecorateHtml
         string $template = 'index',
         ?string $tenantDomain = null,
     ): string {
+        $marker = bin2hex(random_bytes(12));
+        $contentMarker = "cspcontent{$marker}";
+        $titleMarker = "csptitle{$marker}";
         $tenantRef = $this->resolveTenantRef($tenantDomain);
         $rendered = $this->renderer->render(new TemplateRenderInput(
             code: "page.{$template}",
             channel: TemplateChannelOptions::HTML,
             tenant: $tenantRef,
             variables: [
-                'innerContent' => $innerContent,
+                'innerContent' => $contentMarker,
+                // the renderer escapes it, so it cannot open a script
                 'title' => $title,
             ],
             outputFormat: TemplateOutputFormat::HTML,
             locale: $locale !== '' ? $locale : null,
         ))->rendered();
 
-        if ($rendered !== null) {
-            return $rendered->htmlContent();
-        }
+        $layout = $rendered !== null
+            ? $rendered->htmlContent()
+            : $this->filesystemFallback($template, $titleMarker, $contentMarker, $locale);
 
-        return $this->filesystemFallback($template, $title, $innerContent, $locale);
+        return strtr($this->nonce->stamp($layout), [$contentMarker => $innerContent, $titleMarker => $title]);
     }
 
     private function resolveTenantRef(?string $tenantDomain): ?TenantRef

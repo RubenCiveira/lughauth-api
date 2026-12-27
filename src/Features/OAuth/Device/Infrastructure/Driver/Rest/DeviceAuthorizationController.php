@@ -8,6 +8,7 @@ namespace Civi\Lughauth\Features\OAuth\Device\Infrastructure\Driver\Rest;
 use DateTimeImmutable;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
+use Civi\Lughauth\Features\OAuth\Authentication\Domain\ValueObject\ResourceIndicators;
 use Civi\Lughauth\Shared\Context;
 use Civi\Lughauth\Features\OAuth\Client\Domain\ClientData;
 use Civi\Lughauth\Features\OAuth\Client\Domain\Gateway\ClientStoreGateway;
@@ -77,15 +78,18 @@ class DeviceAuthorizationController
     public function post(ServerRequestInterface $request, ResponseInterface $response, array $args): ResponseInterface
     {
         $tenant = $args['tenant'];
-        $params = (array) ($request->getParsedBody() ?? []);
+        // A repeated resource indicator (RFC 8707) is kept whole; the parsed body has only the last.
+        $params = ResourceIndicators::withRepeated((array) ($request->getParsedBody() ?? []), (string) $request->getBody());
         try {
             $client = $this->resolveClient($tenant, $params);
             if (!$client->allowsGrant(DeviceAuthorizationService::grantType())) {
                 throw DeviceAuthorizationException::invalidClient();
             }
             $scope = (string) ($params['scope'] ?? '');
-            $audiences = $this->normalizeAudiences($params['audience'] ?? null);
-            if (!$client->allowsAudiences($audiences)) {
+            // Resource indicators (RFC 8707) are granted as audiences, like at /authorize.
+            $resources = ResourceIndicators::of($params[ResourceIndicators::PARAM] ?? null);
+            $audiences = array_values(array_unique([...$this->normalizeAudiences($params['audience'] ?? null), ...$resources]));
+            if (!ResourceIndicators::allValid($resources) || !$client->allowsAudiences($audiences)) {
                 throw DeviceAuthorizationException::invalidTarget();
             }
             $authorization = $this->deviceAuth->createAuthorization($tenant, $client, $scope, $audiences);

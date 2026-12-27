@@ -16,11 +16,11 @@ use Civi\Lughauth\Shared\Infrastructure\Sql\SqlTemplate;
 use Civi\Lughauth\Features\Access\UserRoleAssignment\Application\Usecase\Update\UserRoleAssignmentUpdateUsecase;
 use Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\ValueObject\UserRoleAssignmentUidVO;
 use Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\ValueObject\UserRoleAssignmentUserVO;
-use Civi\Lughauth\Features\Access\User\Domain\UserRef;
-use Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\ValueObject\UserRoleAssignmentRelyingPartyVO;
-use Civi\Lughauth\Features\Access\RelyingParty\Domain\RelyingPartyRef;
-use Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\ValueObject\UserRoleAssignmentTrustedClientVO;
-use Civi\Lughauth\Features\Access\TrustedClient\Domain\TrustedClientRef;
+use Civi\Lughauth\Features\Identity\User\Domain\UserRef;
+use Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\ValueObject\UserRoleAssignmentResourceServerVO;
+use Civi\Lughauth\Features\Access\ResourceServer\Domain\ResourceServerRef;
+use Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\ValueObject\UserRoleAssignmentOauthClientVO;
+use Civi\Lughauth\Features\Access\OauthClient\Domain\OauthClientRef;
 use Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\ValueObject\UserRoleAssignmentRolesVO;
 use Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\ValueObject\UserRoleAssignmentRolesUidVO;
 use Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\ValueObject\UserRoleAssignmentRolesRoleVO;
@@ -106,11 +106,11 @@ class UserRoleAssignmentUpdateController
                     $value->user($valueUser);
                 }
             }
-            if (in_array('relyingParty', array_keys($body))) {
-                $value->relyingParty(UserRoleAssignmentRelyingPartyVO::tryFrom(isset($body['relyingParty']['$ref']) ? new RelyingPartyRef($body['relyingParty']['$ref']) : null, $errorsList));
+            if (in_array('resourceServer', array_keys($body))) {
+                $value->resourceServer(UserRoleAssignmentResourceServerVO::tryFrom(isset($body['resourceServer']['$ref']) ? new ResourceServerRef($body['resourceServer']['$ref']) : null, $errorsList));
             }
-            if (in_array('trustedClient', array_keys($body))) {
-                $value->trustedClient(UserRoleAssignmentTrustedClientVO::tryFrom(isset($body['trustedClient']['$ref']) ? new TrustedClientRef($body['trustedClient']['$ref']) : null, $errorsList));
+            if (in_array('oauthClient', array_keys($body))) {
+                $value->oauthClient(UserRoleAssignmentOauthClientVO::tryFrom(isset($body['oauthClient']['$ref']) ? new OauthClientRef($body['oauthClient']['$ref']) : null, $errorsList));
             }
             $rolesList = [];
             if (in_array('roles', array_keys($body))) {
@@ -154,17 +154,17 @@ class UserRoleAssignmentUpdateController
         $span = $this->startSpan("Map entity to output dto for User role assignment");
         try {
             $user = $value->getUser();
-            $relyingParty = $value->getRelyingParty();
-            $trustedClient = $value->getTrustedClient();
+            $resourceServer = $value->getResourceServer();
+            $oauthClient = $value->getOauthClient();
             $dto = new UserRoleAssignmentApiDTO();
             $dto->uid = $value->getUid();
             $dto->user = $user ? ['$ref' => $user->uid()] : null;
-            $dto->relyingParty = $relyingParty ? ['$ref' => $relyingParty->uid()] : null;
-            $dto->trustedClient = $trustedClient ? ['$ref' => $trustedClient->uid()] : null;
+            $dto->resourceServer = $resourceServer ? ['$ref' => $resourceServer->uid()] : null;
+            $dto->oauthClient = $oauthClient ? ['$ref' => $oauthClient->uid()] : null;
             $roles = [];
             $existentsRoles = $value->getRoles();
             if (null !== $existentsRoles) {
-                foreach ($roles as $item) {
+                foreach ($existentsRoles as $item) {
                     $roles[] = [
                     'uid' => $item->uid(),
                     'role' => $item->getRole() ? ['$ref' => $item->getRole()->uid() ] : null,

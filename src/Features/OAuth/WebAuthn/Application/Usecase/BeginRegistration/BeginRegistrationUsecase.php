@@ -7,8 +7,8 @@ namespace Civi\Lughauth\Features\OAuth\WebAuthn\Application\Usecase\BeginRegistr
 
 use DateTimeImmutable;
 use Ramsey\Uuid\Uuid;
-use Civi\Lughauth\Features\Access\User\Domain\Gateway\UserQueryRepositoryGateway;
-use Civi\Lughauth\Features\Access\Tenant\Domain\Gateway\TenantQueryRepositoryGateway;
+use Civi\Lughauth\Features\Identity\User\Domain\Gateway\UserQueryRepositoryGateway;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\Gateway\TenantQueryRepositoryGateway;
 use Civi\Lughauth\Features\OAuth\WebAuthn\Domain\WebAuthnChallenge;
 use Civi\Lughauth\Features\OAuth\WebAuthn\Domain\Gateway\WebAuthnChallengeGateway;
 use Civi\Lughauth\Features\OAuth\WebAuthn\Domain\Gateway\WebAuthnCredentialGateway;
@@ -87,9 +87,11 @@ final class BeginRegistrationUsecase
                 ['alg' => -7,   'type' => 'public-key'],
                 ['alg' => -257, 'type' => 'public-key'],
             ],
+            // Discoverable and verified: the passkey alone signs in (no username, two factors).
             'authenticatorSelection' => [
-                'residentKey' => 'preferred',
-                'userVerification' => 'preferred',
+                'residentKey' => 'required',
+                'requireResidentKey' => true,
+                'userVerification' => 'required',
             ],
             'excludeCredentials' => array_map(
                 fn ($c) => ['id' => $c->credentialId, 'type' => 'public-key'],

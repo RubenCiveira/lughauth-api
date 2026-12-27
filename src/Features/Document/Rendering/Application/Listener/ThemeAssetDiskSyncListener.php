@@ -6,8 +6,8 @@ declare(strict_types=1);
 namespace Civi\Lughauth\Features\Document\Rendering\Application\Listener;
 
 use Civi\Lughauth\Features\Document\Rendering\Application\Service\DocumentAssetDumpService;
-use Civi\Lughauth\Features\Document\ThemeAsset\Domain\Event\ThemeAssetDeleteEvent;
-use Civi\Lughauth\Features\Document\ThemeAsset\Domain\Event\ThemeAssetEvent;
+use Civi\Lughauth\Features\Template\ThemeAsset\Domain\Event\ThemeAssetDeleteEvent;
+use Civi\Lughauth\Features\Template\ThemeAsset\Domain\Event\ThemeAssetEvent;
 
 /**
  * Keeps the local .assets/themes/ directory in sync with the database.

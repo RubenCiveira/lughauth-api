@@ -10,8 +10,8 @@ class ApiKeyClientFilter
     public function __construct(
         private ?array $uids = null,
         private ?string $search = null,
-        public readonly ?string $code = null,
-        public readonly ?string $key = null,
+        private ?string $code = null,
+        private ?string $key = null,
     ) {
     }
     public function uids(): ?array

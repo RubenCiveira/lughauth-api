@@ -40,18 +40,20 @@ interface SessionStoreGateway
     public function findActiveSessionBySid(string $sid, string $issuer): ?SessionInfo;
 
     /**
-     * State key of the active session with the given public sid, opened under the given issuer;
-     * null when it no longer exists, expired or belongs to another issuer. Lets a flow that only
-     * kept the public sid (a step-up) update that very session.
+     * Gives the active session with the given public sid, opened under the given issuer, a new
+     * cookie value and returns it; null when it no longer exists, expired or belongs to another
+     * issuer. Lets a flow that only knows the session by its sid (a step-up, a csid reuse) hand
+     * the browser that very session: the store keeps only the key of the cookie (SessionKey), so
+     * the old value cannot be given back (OIDC-24).
      */
-    public function findActiveSessionIdBySid(string $sid, string $issuer): ?string;
+    public function reissueSessionBySid(string $sid, string $issuer): ?string;
 
     /**
-     * Finds the most recently active session identifier for the given cross-session identifier
+     * Finds the most recently active session opened with the given cross-session identifier
      * among the sessions opened under the given issuer, so a session of another tenant is never reused.
      * Returns null when no unexpired session exists for the provided csid.
      */
-    public function findActiveSessionIdByCsid(string $csid, string $issuer): ?string;
+    public function findActiveSessionByCsid(string $csid, string $issuer): ?SessionInfo;
 
     /**
      * Records that the client obtained an authorization from an existing session through SSO,

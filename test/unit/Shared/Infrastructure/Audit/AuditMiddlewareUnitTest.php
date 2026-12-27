@@ -78,6 +78,66 @@ final class AuditMiddlewareUnitTest extends TestCase
         $this->assertSame(0, (int) $pdo->query('SELECT COUNT(*) FROM _audit_action')->fetchColumn());
     }
 
+    public function testAReadDoesNotOpenTheConnection(): void
+    {
+        $opened = 0;
+        $factory = function () use (&$opened): PDO {
+            $opened++;
+            return $this->createSqlite();
+        };
+        $context = $this->createMock(Context::class);
+        $context->method('getIdentity')->willReturn(Identity::from(true));
+        $context->method('getConnection')->willReturn(new Connection(0, true, new DateTime(), 'app', '/', '0.0.0.0', 'host', 'en'));
+        $config = $this->createMock(AppConfig::class);
+        $config->method('get')->willReturn(0);
+
+        $middleware = new AuditMiddleware($factory, new AuditContext(), $context, $config, $this->locker());
+        $middleware->process($this->createRequest('GET', '/read', 'UA'), $this->createHandler($this->createResponse(200)));
+
+        $this->assertSame(0, $opened);
+    }
+
+    public function testAWriteOpensTheConnectionOnce(): void
+    {
+        $pdo = $this->createSqlite();
+        $this->createAuditTables($pdo);
+        $opened = 0;
+        $factory = function () use (&$opened, $pdo): PDO {
+            $opened++;
+            return $pdo;
+        };
+        $auditContext = new AuditContext();
+        $context = $this->createMock(Context::class);
+        $context->method('getIdentity')->willReturn(Identity::from(false, name: 'user', token: 'token', tenant: 'tenant-1'));
+        $context->method('getConnection')->willReturn(new Connection(0, true, new DateTime(), 'app', '/', '127.0.0.1', 'host', 'en'));
+        $config = $this->createMock(AppConfig::class);
+        $config->method('get')->willReturn(0);
+
+        $middleware = new AuditMiddleware($factory, $auditContext, $context, $config, $this->locker());
+        $middleware->process($this->createRequest('POST', '/write', 'UA'), $this->createHandler($this->createResponse(201)));
+
+        $this->assertSame(1, $opened);
+        $this->assertSame(1, (int) $pdo->query('SELECT COUNT(*) FROM _audit_action')->fetchColumn());
+    }
+
+    public function testThePurgeIsCheckedOnlyOncePerInterval(): void
+    {
+        $config = $this->createMock(AppConfig::class);
+        $config->method('get')->willReturn(0);
+        $dir = sys_get_temp_dir() . '/audit_purge_' . uniqid();
+        $middleware = new AuditMiddleware($this->createSqlite(), new AuditContext(), $this->createStub(Context::class), $config, $this->locker(), $dir);
+        $due = new ReflectionMethod(AuditMiddleware::class, 'purgeIsDue');
+
+        $first = $due->invoke($middleware);
+        $second = $due->invoke($middleware);
+        touch($dir . '/purge.checked', time() - AuditMiddleware::PURGE_CHECK_SECONDS - 1);
+        $afterTheInterval = $due->invoke($middleware);
+
+        $this->assertTrue($first);
+        $this->assertFalse($second);
+        $this->assertTrue($afterTheInterval);
+    }
+
     public function testClearExportsAndDeletesOldData(): void
     {
         $pdo = $this->createSqlite();

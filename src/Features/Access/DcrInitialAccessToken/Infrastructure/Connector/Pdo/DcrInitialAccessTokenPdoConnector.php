@@ -20,7 +20,7 @@ use Civi\Lughauth\Features\Access\DcrInitialAccessToken\Domain\DcrInitialAccessT
 use Civi\Lughauth\Features\Access\DcrInitialAccessToken\Domain\DcrInitialAccessTokenRef;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
 use Civi\Lughauth\Shared\Observability\TracerAwareTrait;
-use Civi\Lughauth\Features\Access\Tenant\Domain\TenantRef;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
 use Civi\Lughauth\Features\Access\DcrInitialAccessToken\Domain\ValueObject\DcrInitialAccessTokenTokenHashVO;
 
 class DcrInitialAccessTokenPdoConnector
@@ -285,7 +285,7 @@ class DcrInitialAccessTokenPdoConnector
             if ($creation &&  $this->db->exists('SELECT  "uid" from "access_dcr_initial_access_token" where "uid" = :uid', $values)) {
                 throw ConstraintException::ofError('not-unique', array_keys($values), array_values($values));
             }
-            $values = ['tokenHash' => $entity->getTokenHash(), 'uid' => $entity->uid()];
+            $values = ['tokenHash' => $entity->getStoredTokenHash(), 'uid' => $entity->uid()];
             if ($this->db->exists('SELECT  "token_hash" from "access_dcr_initial_access_token" where "token_hash" = :tokenHash and "uid" != :uid', $values)) {
                 throw ConstraintException::ofError('not-unique', ['tokenHash'], [$entity->getTokenHash()]);
             }
@@ -342,7 +342,7 @@ class DcrInitialAccessTokenPdoConnector
                 }
                 $filterTenantAccessible = $filter->tenantAccessible();
                 if (null !== $filterTenantAccessible) {
-                    $join .= ' LEFT JOIN "access_tenant" as "tenantAccessibleTenant" ON "tenantAccessibleTenant"."uid" = "access_dcr_initial_access_token"."tenant"';
+                    $join .= ' LEFT JOIN "identity_tenant" as "tenantAccessibleTenant" ON "tenantAccessibleTenant"."uid" = "access_dcr_initial_access_token"."tenant"';
                     $query .= ' and "tenantAccessibleTenant"."uid" = :tenantAccessible';
                     $params[] = new SqlParam(name: 'tenantAccessible', value: $filterTenantAccessible, type: SqlParam::STR);
                 }

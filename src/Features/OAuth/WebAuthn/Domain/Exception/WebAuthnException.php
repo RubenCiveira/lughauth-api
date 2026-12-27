@@ -72,4 +72,13 @@ final class WebAuthnException extends RuntimeException
     {
         return new self('WebAuthn verification failed: ' . $reason);
     }
+
+    /**
+     * Raised when a challenge already answered is posted again: each challenge is single use, so a
+     * captured answer cannot be replayed (passkeys often keep their sign count at 0).
+     */
+    public static function challengeUsed(): self
+    {
+        return new self('WebAuthn challenge was already used');
+    }
 }

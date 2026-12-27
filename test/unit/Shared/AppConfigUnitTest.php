@@ -106,6 +106,10 @@ final class AppConfigUnitTest extends TestCase
         $this->assertFalse($config->is('bool.false.2'));
         $this->assertFalse($config->is('bool.false.3'));
 
+        /* Act & Assert: an empty value (what a YAML false becomes) is disabled. */
+        $_ENV['BOOL_FALSE_4'] = '';
+        $this->assertFalse($config->is('bool.false.4'));
+
         /* Act & Assert: verify default handling. */
         $this->assertTrue($config->is('nonexistent.true', true));
         $this->assertFalse($config->is('nonexistent.false', false));
@@ -199,6 +203,56 @@ final class AppConfigUnitTest extends TestCase
 
         /* Assert: nested value is accessible. */
         $this->assertSame('deep-value', $result);
+    }
+
+    public function testTheParsedConfigurationIsCachedAndAnEditInvalidatesIt(): void
+    {
+        /* Arrange: an application folder with var/, a .env and a YAML. */
+        $dir = $this->createConfigDir();
+        mkdir($dir . '/var', 0777, true);
+        file_put_contents($dir . '/config/application.yaml', "cached:\n  value: first\n");
+        file_put_contents($dir . '/.env', "CACHED_ENV_ONLY=from-dotenv\n");
+        unset($_ENV['CACHED_ENV_ONLY'], $_SERVER['CACHED_ENV_ONLY']);
+
+        try {
+            /* Act: load twice, then edit the YAML and load again. */
+            $first = new AppConfig($dir);
+            $cacheFiles = glob($dir . '/var/cache/config-*.php');
+            unset($_ENV['CACHED_ENV_ONLY'], $_SERVER['CACHED_ENV_ONLY']);
+            $second = new AppConfig($dir);
+            file_put_contents($dir . '/config/application.yaml', "cached:\n  value: second-edit\n");
+            touch($dir . '/config/application.yaml', time() + 5);
+            clearstatcache();
+            $edited = new AppConfig($dir);
+
+            /* Assert: one cache file, the same values from it, and the edit seen at once. */
+            $this->assertCount(1, $cacheFiles);
+            $this->assertSame('first', $first->get('cached.value'));
+            $this->assertSame('first', $second->get('cached.value'));
+            $this->assertSame('from-dotenv', $second->get('cached.env-only'));
+            $this->assertSame('second-edit', $edited->get('cached.value'));
+            $this->assertCount(1, glob($dir . '/var/cache/config-*.php'));
+        } finally {
+            unset($_ENV['CACHED_ENV_ONLY'], $_SERVER['CACHED_ENV_ONLY']);
+        }
+    }
+
+    public function testTheRealEnvironmentWinsOverTheDotenvFile(): void
+    {
+        /* Arrange: a .env that sets a variable already in the environment. */
+        $dir = $this->createConfigDir();
+        file_put_contents($dir . '/.env', "PRECEDENCE_CHECK=from-file\n");
+        $_ENV['PRECEDENCE_CHECK'] = 'from-environment';
+
+        try {
+            /* Act: load the configuration. */
+            $config = new AppConfig($dir);
+
+            /* Assert: the environment value is kept. */
+            $this->assertSame('from-environment', $config->get('precedence.check'));
+        } finally {
+            unset($_ENV['PRECEDENCE_CHECK'], $_SERVER['PRECEDENCE_CHECK']);
+        }
     }
 
     private function createConfigDir(): string

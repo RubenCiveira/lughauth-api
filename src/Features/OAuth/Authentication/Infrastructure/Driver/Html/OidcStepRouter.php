@@ -21,7 +21,10 @@ use Civi\Lughauth\Features\OAuth\Authentication\Infrastructure\Driver\Html\Forms
 use Civi\Lughauth\Features\OAuth\Authentication\Infrastructure\Driver\Html\Forms\RegisterUserForm;
 use Civi\Lughauth\Features\OAuth\Authentication\Infrastructure\Driver\Html\Forms\WebAuthnLoginForm;
 use Civi\Lughauth\Features\OAuth\Authentication\Infrastructure\Driver\Html\Forms\MagicLinkLoginForm;
+use Civi\Lughauth\Features\OAuth\Authentication\Infrastructure\Driver\Html\Forms\MagicLinkVerifyForm;
 use Psr\Http\Message\ResponseInterface;
+use Civi\Lughauth\Features\OAuth\Authentication\Domain\Exception\LoginException;
+use Civi\Lughauth\Features\OAuth\Common\Application\FailedAttemptsByIp;
 
 /**
  * Dispatcher that maps the current authentication step name or error code to the correct StepForm.
@@ -62,7 +65,9 @@ final class OidcStepRouter
         AuthenticationResult::ERR_UNKNOW_USER => StepName::LOGIN->value,
         AuthenticationResult::ERR_WRONG_CREDENTIAL => StepName::LOGIN->value,
         AuthenticationResult::ERR_NOT_ALLOWED_ACCESS => StepName::LOGIN->value,
+        AuthenticationResult::ERR_PASSKEY_FAILED => StepName::LOGIN->value,
         AuthenticationResult::ERR_MAGIC_LINK_SENT => StepName::MAGIC_LINK->value,
+        AuthenticationResult::ERR_MAGIC_LINK_INVALID => StepName::LOGIN->value,
     ];
 
     public function __construct(
@@ -77,6 +82,8 @@ final class OidcStepRouter
         RegisterUserForm $register,
         WebAuthnLoginForm $webAuthnLogin,
         MagicLinkLoginForm $magicLinkLogin,
+        MagicLinkVerifyForm $magicLinkVerify,
+        private readonly FailedAttemptsByIp $attempts,
         private readonly string $fallbackStep = StepName::LOGIN->value
     ) {
         $this->steps = [
@@ -91,6 +98,7 @@ final class OidcStepRouter
             StepName::DELEGATED_LOGIN->value => $delegate,
             StepName::WEBAUTHN_LOGIN->value => $webAuthnLogin,
             StepName::MAGIC_LINK->value => $magicLinkLogin,
+            StepName::MAGIC_LINK_VERIFY->value => $magicLinkVerify,
         ];
     }
 
@@ -133,6 +141,10 @@ final class OidcStepRouter
      * When a verified CSRF token (csid) is provided, the csid is injected into the body and
      * the form's authenticate() method is called. Without a csid, the form's render() method
      * is called instead. Returns null if no form can be resolved.
+     *
+     * Every submitted step goes through the limit per IP (OIDC-07): an IP that spent its failures
+     * gets the generic wrong-credentials error without the form checking anything, and a step that
+     * rejects a credential or a code (isFailedAttempt) counts for its IP.
      */
     public function run(StepInput $input, ResponseInterface $response, ?AuthenticationResult $error, ?string $step, ?string $csid): ?StepResult
     {
@@ -151,9 +163,31 @@ final class OidcStepRouter
                 request: $input->request
             );
 
-            return $form->authenticate($input);
+            $tenant = $input->context->tenant;
+            if ($this->attempts->exhausted($tenant)) {
+                throw new LoginException(AuthenticationResult::wrongCredentials($tenant, ''), challenges: $input->challenges);
+            }
+            try {
+                return $form->authenticate($input);
+            } catch (LoginException $ex) {
+                if (self::isFailedAttempt($ex->auth)) {
+                    $this->attempts->failed($tenant);
+                }
+                throw $ex;
+            }
         }
 
         return $form->render($input, $response, $error);
+    }
+
+    /**
+     * Whether a step was rejected for a wrong credential: a password, a passkey, a second-factor
+     * code or a recovery or registration code. Pending steps (consent, conditions, a new password
+     * to choose) and the magic link sent are part of a normal sign-in and do not count.
+     */
+    private static function isFailedAttempt(AuthenticationResult $auth): bool
+    {
+        return in_array($auth->error, [AuthenticationResult::ERR_WRONG_CREDENTIAL, AuthenticationResult::ERR_PASSKEY_FAILED], true)
+            || in_array($auth->errorMessage, ['wrong_auth_code', 'Invalid code', 'Invalid recover request'], true);
     }
 }

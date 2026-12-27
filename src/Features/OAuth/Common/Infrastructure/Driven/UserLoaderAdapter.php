@@ -9,20 +9,23 @@ use DateTimeImmutable;
 use Civi\Lughauth\Shared\Value\Random;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
 use Civi\Lughauth\Shared\Security\SecretDigester;
-use Civi\Lughauth\Features\Access\RelyingParty\Domain\Gateway\RelyingPartyFilter;
-use Civi\Lughauth\Features\Access\RelyingParty\Domain\Gateway\RelyingPartyQueryRepositoryGateway;
-use Civi\Lughauth\Features\Access\Tenant\Domain\Gateway\TenantQueryRepositoryGateway;
-use Civi\Lughauth\Features\Access\Tenant\Domain\Tenant;
-use Civi\Lughauth\Features\Access\TenantTermsOfUse\Domain\Gateway\TenantTermsOfUseFilter;
-use Civi\Lughauth\Features\Access\TenantTermsOfUse\Domain\Gateway\TenantTermsOfUseQueryRepositoryGateway;
-use Civi\Lughauth\Features\Access\User\Domain\Gateway\UserCommandRepositoryGateway;
-use Civi\Lughauth\Features\Access\User\Domain\User;
-use Civi\Lughauth\Features\Access\User\Domain\UserApproveOptions;
-use Civi\Lughauth\Features\Access\UserAccessTemporalCode\Domain\Gateway\UserAccessTemporalCodeCommandRepositoryGateway;
-use Civi\Lughauth\Features\Access\UserAccessTemporalCode\Domain\UserAccessTemporalCode;
-use Civi\Lughauth\Features\Access\UserAccessTemporalCode\Domain\UserAccessTemporalCodeAttributes;
-use Civi\Lughauth\Features\Access\UserAccessTemporalCode\Domain\ValueObject\UserAccessTemporalCodeRecoveryCodeVO;
-use Civi\Lughauth\Features\Access\UserAccessTemporalCode\Domain\ValueObject\UserAccessTemporalCodeRegisterCodeVO;
+use Civi\Lughauth\Features\Access\ResourceServer\Domain\Gateway\ResourceServerFilter;
+use Civi\Lughauth\Features\Access\ResourceServer\Domain\Gateway\ResourceServerQueryRepositoryGateway;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\Gateway\TenantQueryRepositoryGateway;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\Tenant;
+use Civi\Lughauth\Features\Identity\TenantTermsOfUse\Domain\Gateway\TenantTermsOfUseFilter;
+use Civi\Lughauth\Features\Identity\TenantTermsOfUse\Domain\Gateway\TenantTermsOfUseQueryRepositoryGateway;
+use Civi\Lughauth\Features\Identity\User\Domain\Gateway\UserCommandRepositoryGateway;
+use Civi\Lughauth\Features\Identity\User\Domain\User;
+use Civi\Lughauth\Features\Identity\User\Domain\UserApprovalStatusOptions;
+use Civi\Lughauth\Features\Access\UserLoginThrottle\Domain\Gateway\UserLoginThrottleCommandRepositoryGateway;
+use Civi\Lughauth\Features\Access\UserLoginThrottle\Domain\UserLoginThrottle;
+use Civi\Lughauth\Features\Access\UserLoginThrottle\Domain\UserLoginThrottleAttributes;
+use Civi\Lughauth\Features\Access\UserVerificationCode\Domain\Gateway\UserVerificationCodeCommandRepositoryGateway;
+use Civi\Lughauth\Features\Access\UserVerificationCode\Domain\UserVerificationCode;
+use Civi\Lughauth\Features\Access\UserVerificationCode\Domain\UserVerificationCodeAttributes;
+use Civi\Lughauth\Features\Access\UserVerificationCode\Domain\UserVerificationCodePurposeOptions;
+use Civi\Lughauth\Features\Access\UserVerificationCode\Domain\ValueObject\UserVerificationCodeCodeHashVO;
 use Civi\Lughauth\Features\OAuth\Authentication\Domain\AuthenticationResult;
 use Civi\Lughauth\Features\OAuth\Authentication\Domain\Exception\LoginException;
 
@@ -46,48 +49,70 @@ class UserLoaderAdapter
 
     public function __construct(
         private readonly TenantQueryRepositoryGateway $tenants,
-        private readonly UserAccessTemporalCodeCommandRepositoryGateway $codeWriter,
+        private readonly UserVerificationCodeCommandRepositoryGateway $codeWriter,
+        private readonly UserLoginThrottleCommandRepositoryGateway $throttleWriter,
         private readonly UserCommandRepositoryGateway $usersWriter,
         private readonly TenantTermsOfUseQueryRepositoryGateway $terms,
-        private readonly RelyingPartyQueryRepositoryGateway $parties,
+        private readonly ResourceServerQueryRepositoryGateway $parties,
         private readonly SecretDigester $digester,
     ) {
     }
 
     /**
-     * Retrieves the UserAccessTemporalCode record for the given user, creating one if it does
-     * not yet exist, and returns it ready for further updates within the same transaction.
+     * The single-use code of the user for a purpose (one per user and purpose), created empty when
+     * the user has none yet.
      */
-    public function userCodeForUpdate(User $user): UserAccessTemporalCode
+    public function verificationCodeForUpdate(User $user, UserVerificationCodePurposeOptions $purpose): UserVerificationCode
     {
-        $code = $this->codeWriter->findOneForUpdateByUser($user);
+        $code = $this->codeWriter->findOneForUpdateByUserAndPurpose($user, $purpose);
         if (!$code) {
-            $atts = new UserAccessTemporalCodeAttributes();
+            $atts = new UserVerificationCodeAttributes();
             $atts->uid(Random::comb());
             $atts->user($user);
-            $code = $this->codeWriter->create(UserAccessTemporalCode::create($atts));
+            $atts->purpose($purpose);
+            $code = $this->codeWriter->create(UserVerificationCode::create($atts));
         }
         return $code;
     }
 
+    public function updateVerificationCode(UserVerificationCode $code): UserVerificationCode
+    {
+        return $this->codeWriter->update($code, $code);
+    }
+
     /**
-     * Returns the most recent active TenantTermsOfUse records for the given tenant that belong
-     * to any of the specified relying party codes.
-     *
-     * return TenantTermsOfUse[]
+     * The failed sign-in counter of the user, created empty when the user has none yet.
      */
-    public function loadTenantTerms(Tenant $tenant, array $relyingParties): array
+    public function loginThrottleForUpdate(User $user): UserLoginThrottle
+    {
+        $throttle = $this->throttleWriter->findOneForUpdateByUser($user);
+        if (!$throttle) {
+            $atts = new UserLoginThrottleAttributes();
+            $atts->uid(Random::comb());
+            $atts->user($user);
+            $atts->failedLoginAttempts(0);
+            $throttle = $this->throttleWriter->create(UserLoginThrottle::create($atts));
+        }
+        return $throttle;
+    }
+
+    public function updateLoginThrottle(UserLoginThrottle $throttle): UserLoginThrottle
+    {
+        return $this->throttleWriter->update($throttle, $throttle);
+    }
+
+    public function loadTenantTerms(Tenant $tenant, array $resourceServers): array
     {
         $last = [];
         $now = new DateTimeImmutable();
         $partiesIds = [];
-        $pfilter = new RelyingPartyFilter();
+        $pfilter = new ResourceServerFilter();
         $allParties = $this->parties->list($pfilter);
         foreach ($allParties as $party) {
             if ($party === null) {
                 continue;
             }
-            if (in_array($party->getCode(), $relyingParties)) {
+            if (in_array($party->getCode(), $resourceServers)) {
                 $partiesIds[] = $party->uid();
             }
         }
@@ -97,7 +122,7 @@ class UserLoaderAdapter
             if ($term === null) {
                 continue;
             }
-            $party = $term->getRelyingParty();
+            $party = $term->getResourceServer();
             $partyId = $party?->uid();
             if ($partyId !== null && !in_array($partyId, $partiesIds)) {
                 continue;
@@ -115,19 +140,6 @@ class UserLoaderAdapter
         return array_values($last);
     }
 
-    /**
-     * Persists an update to the given UserAccessTemporalCode record and returns the
-     * updated entity.
-     */
-    public function updateCode(UserAccessTemporalCode $user): UserAccessTemporalCode
-    {
-        return $this->codeWriter->update($user, $user);
-    }
-
-    /**
-     * Looks up the tenant by name, verifying it exists and is enabled.
-     * Throws LoginException with an unknowUser result if either condition is not met.
-     */
     public function checkTenant(string $tenant, string $username): Tenant
     {
         $result = $this->tenants->findOneByName($tenant);
@@ -144,15 +156,15 @@ class UserLoaderAdapter
 
     /**
      * Looks up and validates a user by their password recovery code within the given tenant.
-     * Returns an array of [User, UserAccessTemporalCode] on success or throws LoginException.
+     * Returns an array of [User, UserVerificationCode] on success or throws LoginException.
      *
-     * @return (User|UserAccessTemporalCode)[]
+     * @return (User|UserVerificationCode)[]
      *
-     * @psalm-return list{User, UserAccessTemporalCode}
+     * @psalm-return list{User, UserVerificationCode}
      */
     public function checkUserByRecoveryCode(Tenant $tenant, string $code): array
     {
-        if ($recover = $this->codeWriter->findOneForUpdateByRecoveryCode(UserAccessTemporalCodeRecoveryCodeVO::digestOf($this->digester, $code))) {
+        if ($recover = $this->pendingCode($code, UserVerificationCodePurposeOptions::PASSWORD_RECOVERY)) {
             if ($theUser = $this->usersWriter->findOneForUpdateByUid($recover->getUser()->uid() ?? '')) {
                 if ($tenant->uid() === $theUser->getTenant()->uid()) {
                     $username = $theUser->getName();
@@ -167,20 +179,20 @@ class UserLoaderAdapter
     /**
      * Looks up and validates a user by their registration verification code within the given
      * tenant, additionally ensuring the user is still in the unverified approval state.
-     * Returns an array of [User, UserAccessTemporalCode] on success or throws LoginException.
+     * Returns an array of [User, UserVerificationCode] on success or throws LoginException.
      *
-     * @return (User|UserAccessTemporalCode)[]
+     * @return (User|UserVerificationCode)[]
      *
-     * @psalm-return list{User, UserAccessTemporalCode}
+     * @psalm-return list{User, UserVerificationCode}
      */
     public function checkUserByRegisterCode(Tenant $tenant, string $code): array
     {
-        if ($recover = $this->codeWriter->findOneForUpdateByRegisterCode(UserAccessTemporalCodeRegisterCodeVO::digestOf($this->digester, $code))) {
+        if ($recover = $this->pendingCode($code, UserVerificationCodePurposeOptions::EMAIL_VERIFICATION)) {
             if ($theUser = $this->usersWriter->findOneForUpdateByUid($recover->getUser()->uid() ?? '')) {
                 if ($tenant->uid() === $theUser->getTenant()->uid()) {
                     $username = $theUser->getName();
                     $user = $this->usersWriter->findOneByTenantAndName($tenant, $username);
-                    if ($user && $user->getApprove() !== UserApproveOptions::UNVERIFIED) {
+                    if ($user && $user->getApprovalStatus() !== UserApprovalStatusOptions::UNVERIFIED) {
                         throw new LoginException(auth: AuthenticationResult::unknowUser($tenant->getName(), $username));
                     }
                     return [$theUser, $recover];
@@ -230,6 +242,23 @@ class UserLoaderAdapter
         return $this->checkLookupUser($tenant, $user, $username);
     }
 
+    /**
+     * The code sent for the purpose, looked up by the digest of the raw value; null when it does not
+     * exist, was sent for another purpose or has expired.
+     */
+    private function pendingCode(string $code, UserVerificationCodePurposeOptions $purpose): ?UserVerificationCode
+    {
+        if ($code === '') {
+            return null;
+        }
+        $found = $this->codeWriter->findOneForUpdateByCodeHash(UserVerificationCodeCodeHashVO::digestOf($this->digester, $code));
+        if ($found === null || $found->getPurpose() !== $purpose) {
+            return null;
+        }
+        $expires = $found->getExpiresAt();
+        return $expires !== null && $expires > new DateTimeImmutable() ? $found : null;
+    }
+
     private function checkLookupUser(Tenant $tenant, ?User $theUser, string $username): User
     {
         if (!$theUser) {
@@ -250,7 +279,7 @@ class UserLoaderAdapter
                 throw new LoginException(auth: AuthenticationResult::unknowUser($tenant->getName(), $username));
             }
         }
-        if (UserApproveOptions::ACCEPTED !== $theUser->getApprove()) {
+        if (UserApprovalStatusOptions::ACCEPTED !== $theUser->getApprovalStatus()) {
             $this->unacceptedUser($tenant->getName(), $username);
             throw new LoginException(auth: AuthenticationResult::unknowUser($tenant->getName(), $username));
         }

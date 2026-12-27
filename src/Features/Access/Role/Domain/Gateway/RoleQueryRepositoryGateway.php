@@ -5,7 +5,7 @@ declare(strict_types=1);
 
 namespace Civi\Lughauth\Features\Access\Role\Domain\Gateway;
 
-use Civi\Lughauth\Features\Access\RelyingParty\Domain\RelyingPartyRef;
+use Civi\Lughauth\Features\Access\ResourceServer\Domain\ResourceServerRef;
 use Civi\Lughauth\Features\Access\Role\Domain\Role;
 use Civi\Lughauth\Features\Access\Role\Domain\RoleRef;
 
@@ -17,5 +17,5 @@ interface RoleQueryRepositoryGateway
     public function exists(RoleFilter $filter): bool;
     public function count(?RoleFilter $filter = null): int;
     public function findOneByUid(string $uid): ?Role;
-    public function findOneByRelyingPartyAndName(?RelyingPartyRef $relyingParty, string $name): ?Role;
+    public function findOneByResourceServerAndName(?ResourceServerRef $resourceServer, string $name): ?Role;
 }

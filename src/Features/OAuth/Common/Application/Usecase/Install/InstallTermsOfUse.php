@@ -6,10 +6,10 @@ declare(strict_types=1);
 namespace Civi\Lughauth\Features\OAuth\Common\Application\Usecase\Install;
 
 use Civi\Lughauth\Shared\Value\Random;
-use Civi\Lughauth\Features\Access\Tenant\Domain\TenantRef;
-use Civi\Lughauth\Features\Access\TenantTermsOfUse\Domain\Gateway\TenantTermsOfUseCommandRepositoryGateway;
-use Civi\Lughauth\Features\Access\TenantTermsOfUse\Domain\TenantTermsOfUse;
-use Civi\Lughauth\Features\Access\TenantTermsOfUse\Domain\TenantTermsOfUseAttributes;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
+use Civi\Lughauth\Features\Identity\TenantTermsOfUse\Domain\Gateway\TenantTermsOfUseCommandRepositoryGateway;
+use Civi\Lughauth\Features\Identity\TenantTermsOfUse\Domain\TenantTermsOfUse;
+use Civi\Lughauth\Features\Identity\TenantTermsOfUse\Domain\TenantTermsOfUseAttributes;
 
 /**
  * Installation step that seeds the initial Terms of Use record for the root tenant.

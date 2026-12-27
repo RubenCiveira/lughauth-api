@@ -10,10 +10,10 @@ use Civi\Lughauth\Features\OAuth\Session\Domain\Gateway\SessionStoreGateway;
 
 final class ActiveUserFindServiceUnitTest extends TestCase
 {
-    private function makeStore(?SessionInfo $info, ?string $csidToSessionId = null): SessionStoreGateway
+    private function makeStore(?SessionInfo $info): SessionStoreGateway
     {
-        return new class ($info, $csidToSessionId) implements SessionStoreGateway {
-            public function __construct(private ?SessionInfo $info, private ?string $csidSessionId)
+        return new class ($info) implements SessionStoreGateway {
+            public function __construct(private ?SessionInfo $info)
             {
             }
             public function loadSession(string $state): ?SessionInfo
@@ -34,13 +34,13 @@ final class ActiveUserFindServiceUnitTest extends TestCase
             public function addSessionClient(string $state, string $issuer, string $clientId): void
             {
             }
-            public function findActiveSessionIdBySid(string $sid, string $issuer): ?string
+            public function reissueSessionBySid(string $sid, string $issuer): ?string
             {
                 return null;
             }
-            public function findActiveSessionIdByCsid(string $csid, string $issuer): ?string
+            public function findActiveSessionByCsid(string $csid, string $issuer): ?SessionInfo
             {
-                return $this->csidSessionId;
+                return null;
             }
             public function saveSession(string $s, \Civi\Lughauth\Features\OAuth\Client\Domain\ClientData $c, string $iss, \Civi\Lughauth\Features\OAuth\Authentication\Domain\ChallengesState $k, \Civi\Lughauth\Features\OAuth\Authentication\Domain\AuthenticationResult $v, string $csid, \DateInterval $exp, array $amr = []): void
             {
@@ -80,22 +80,5 @@ final class ActiveUserFindServiceUnitTest extends TestCase
     {
         $service = new ActiveUserFindService($this->makeStore(null));
         $this->assertNull($service->findBySessionId('missing'));
-    }
-
-    public function test_find_by_csid_returns_active_user(): void
-    {
-        $session = new SessionInfo('csid-9', false, 'https://iss', 'user-2', 'c-2');
-        $service = new ActiveUserFindService($this->makeStore($session, 'sess-via-csid'));
-
-        $user = $service->findByCsid('csid-9', 'https://iss');
-
-        $this->assertNotNull($user);
-        $this->assertSame('sess-via-csid', $user->sessionId);
-    }
-
-    public function test_find_by_csid_returns_null_when_no_session_id(): void
-    {
-        $service = new ActiveUserFindService($this->makeStore(null, null));
-        $this->assertNull($service->findByCsid('unknown-csid', 'https://iss'));
     }
 }

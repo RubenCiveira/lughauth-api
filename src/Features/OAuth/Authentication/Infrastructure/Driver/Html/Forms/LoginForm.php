@@ -21,6 +21,7 @@ use Civi\Lughauth\Features\OAuth\DelegateLogin\Application\DelegateLogin;
 use Civi\Lughauth\Features\OAuth\User\Application\Usecase\ChangePasswordUsecase;
 use Civi\Lughauth\Features\OAuth\User\Application\Usecase\RegisterUserUsecase;
 use Civi\Lughauth\Features\OAuth\MagicLink\Application\Usecase\RequestMagicLink\RequestMagicLinkUsecase;
+use Civi\Lughauth\Features\OAuth\WebAuthn\Infrastructure\Driver\WebAuthnRelyingParty;
 use Civi\Lughauth\Shared\Infrastructure\Translation\MessageProvider;
 
 /**
@@ -33,9 +34,9 @@ use Civi\Lughauth\Shared\Infrastructure\Translation\MessageProvider;
  * self-registration link (when RegisterUserUsecase permits it), and a magic-link login button
  * (when RequestMagicLinkUsecase is enabled for the tenant).
  *
- * The form applies client-side security by injecting a CSRF signing snippet and encrypting
- * the password field in the browser before it is submitted, so plaintext credentials are
- * never sent over the wire.
+ * The form injects the CSRF signing snippet; the password travels as a plain form field: TLS
+ * protects it in transit, and a script-side cipher with a key the page itself publishes would
+ * add nothing (OIDC-05).
  *
  * Relationships: orchestrates AuthenticateUser for credential validation, delegates rendering
  * to DecorateHtml, and relies on HtmlSecurer for JavaScript snippet injection and decryption.
@@ -51,13 +52,14 @@ class LoginForm implements StepForm
         private readonly ChangePasswordUsecase $changePassword,
         private readonly RegisterUserUsecase $registerUser,
         private readonly RequestMagicLinkUsecase $magicLink,
+        private readonly WebAuthnRelyingParty $passkeys,
     ) {
     }
 
     /**
      * Renders the login form page including all tenant-enabled alternate authentication options.
      *
-     * Builds translated labels, injects the CSRF token and password-encryption scripts, and
+     * Builds translated labels, injects the CSRF token script, and
      * conditionally appends social login buttons, password-recovery, registration, and
      * magic-link forms depending on what the tenant has enabled.
      */
@@ -69,7 +71,6 @@ class LoginForm implements StepForm
         $js = $this->securer->configureScripts([
             $this->securer->focusOn("username"),
             $this->securer->addSign("sign"),
-            $this->securer->cypher([['from' => 'type_password', 'to' => 'password']], 'login')
         ]);
         $translator = $this->messages->messages('forms', $locale, __DIR__ . '/../../Translations');
 
@@ -120,7 +121,7 @@ class LoginForm implements StepForm
                 HTML;
         }
         $registerUser = "";
-        if ($this->registerUser->allowRegister($tenant)) {
+        if ($this->registerUser->selfRegistrationEnabled($tenant)) {
             $registerStep = StepName::REGISTER_USER->value;
             $registerUser .= <<<HTML
                 <form method="POST">
@@ -144,6 +145,11 @@ class LoginForm implements StepForm
         }
 
         $error = $error !== '' ? '<p class="error">' . $error . '</p>' : '';
+        $passkeysEnabled = $this->passkeys->isEnabled($tenant);
+        $passkey = $passkeysEnabled
+            ? $this->passkeyForm($input->context->issuer . '/webauthn/authenticate/begin', $translator->get('login.passkey-label'), $translator->get('error.passkey_failed'))
+            : '';
+        $usernameAutocomplete = $passkeysEnabled ? 'username webauthn' : 'username';
         // login_hint only suggests the account: the user still proves it (task 067).
         $hint = htmlspecialchars($input->context->loginHint ?? '', ENT_QUOTES);
         $delegatedLogins = $delegatedLogins !== '' ? "<div class=\"social-login-buttons\">{$delegatedLogins}</div>" : '';
@@ -158,15 +164,15 @@ class LoginForm implements StepForm
                     {$error}
                     <form id="login" method="POST">
                         <input type="hidden" name="csid" id="sign" />
-                        <input type="hidden" id="password" name="password" value="" />
                         <label> {$username}
-                            <input type="text" id="username" name="username" value="{$hint}" />
+                            <input type="text" id="username" name="username" autocomplete="{$usernameAutocomplete}" value="{$hint}" />
                         </label>
                         <label> {$password}
-                            <input type="password" id="type_password" value="" />
+                            <input type="password" id="type_password" name="password" autocomplete="current-password" value="" />
                         </label>
                         <input class="primary-button" type="submit" value="{$enter}" />
                     </form>
+                    {$passkey}
                     {$recoverPass}
                     {$registerUser}
                     {$magicLinkButton}
@@ -183,13 +189,13 @@ class LoginForm implements StepForm
     /**
      * Validates the submitted username/password credentials against the domain authentication service.
      *
-     * Decrypts the browser-encrypted password, invokes AuthenticateUser, and propagates any
+     * Reads the submitted password, invokes AuthenticateUser, and propagates any
      * LoginException with the updated challenges state so subsequent steps retain the username.
      */
     #[Override]
     public function authenticate(StepInput $input): StepResult
     {
-        $password = $this->securer->decrypt((string) ($input->body['password'] ?? '')) ?? '';
+        $password = (string) ($input->body['password'] ?? '');
         $username = (string) ($input->body['username'] ?? '');
         $csid = (string) ($input->body['csid'] ?? '');
         $challenges = $input->challenges->withUsername($username);
@@ -212,4 +218,27 @@ class LoginForm implements StepForm
             throw new LoginException($ex->auth, $ex->getMessage(), $ex->getCode(), $ex, $ex->challenges ?? $challenges);
         }
     }
+
+    /**
+     * Sign-in with a passkey: hidden until webauthn.js sees that the browser supports WebAuthn,
+     * then posted with the assertion as step webauthn-login (WebAuthnLoginForm). The same script
+     * offers the passkeys in the username autofill (autocomplete="username webauthn").
+     */
+    private function passkeyForm(string $beginUrl, string $label, string $failed): string
+    {
+        $esc = static fn (string $value): string => htmlspecialchars($value, ENT_QUOTES);
+        $begin = $esc($beginUrl);
+        $step = StepName::WEBAUTHN_LOGIN->value;
+        return <<<HTML
+            <form method="POST" class="passkey-login" data-webauthn-login style="display:none" data-begin="{$begin}" data-error="{$esc($failed)}">
+                <input type="hidden" name="step" value="{$step}" />
+                <input type="hidden" name="csid" />
+                <input type="hidden" name="challengeId" />
+                <input type="hidden" name="credential" />
+                <p><button type="button" class="secondary-button passkey-button" data-webauthn-login-button>{$esc($label)}</button></p>
+                <p class="error" data-webauthn-error style="display:none"></p>
+            </form>
+            HTML . $this->securer->script('webauthn.js');
+    }
+
 }

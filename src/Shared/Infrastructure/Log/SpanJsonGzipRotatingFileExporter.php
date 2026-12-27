@@ -13,7 +13,12 @@ use OpenTelemetry\SDK\Common\Future\CompletedFuture;
 use OpenTelemetry\SDK\Common\Future\FutureInterface;
 
 /**
- * Exports spans into rotating JSONL files with gzip support.
+ * Exports spans into daily JSONL files bounded in size, with the old ones gzipped.
+ *
+ * The span processor exports every span as soon as it ends (a request makes dozens). The spans
+ * are kept in memory and written with a single append when the request ends ({@see flush()}, also
+ * on forceFlush/shutdown), instead of opening the file once per span. The file of the day becomes
+ * a segment when it reaches `$segmentBytes` (see {@see JsonlSegments}).
  */
 class SpanJsonGzipRotatingFileExporter implements SpanExporterInterface
 {
@@ -21,7 +26,7 @@ class SpanJsonGzipRotatingFileExporter implements SpanExporterInterface
     private readonly string $basePath;
     /** @var string Filename pattern for rotated files. */
     private readonly string $filenameFormat;
-    /** @var int Maximum number of files to keep. */
+    /** @var int Days of spans kept (0: all). */
     private readonly int $maxFiles;
     /** @var string Resolved current output file path. */
     private readonly string $currentFile;
@@ -29,22 +34,28 @@ class SpanJsonGzipRotatingFileExporter implements SpanExporterInterface
     private readonly string $currentDate;
     /** @var bool Whether to gzip files during rotation. */
     private readonly bool $zipOnRotate;
+    /** @var list<string> JSON lines waiting for the end of the request. */
+    private array $pending = [];
+    /** @var bool Whether the write at the end of the request is scheduled. */
+    private bool $flushScheduled = false;
 
     /**
      * Creates a span exporter that writes JSONL files.
      *
      * @param string $basePath Base output file path.
-     * @param int $maxFiles Maximum number of rotated files to keep.
+     * @param int $maxFiles Days of spans kept (0: all, and nothing is gzipped or deleted).
      * @param string $dateFormat Date format for filenames.
      * @param string $filenameFormat Filename format template.
      * @param bool $zipOnRotate Whether to gzip rotated files.
+     * @param int $segmentBytes Size of the active file before it becomes a segment (0: unbounded).
      */
     public function __construct(
         string $basePath,
         int $maxFiles = 7,
         string $dateFormat = 'Y-m-d',
         string $filenameFormat = '{filename}-{date}.jsonl',
-        bool $zipOnRotate = true
+        bool $zipOnRotate = true,
+        private readonly int $segmentBytes = JsonlSegments::DEFAULT_SEGMENT_BYTES
     ) {
         $resolvedDir = realpath(dirname($basePath));
         $this->basePath = ($resolvedDir !== false ? $resolvedDir : dirname($basePath)) . '/' . basename($basePath);
@@ -53,34 +64,55 @@ class SpanJsonGzipRotatingFileExporter implements SpanExporterInterface
         $this->filenameFormat = $filenameFormat;
         $this->currentDate = date($dateFormat);
         $this->currentFile = $this->resolveFilename();
-        register_shutdown_function([$this, 'rotateIfNeeded']);
-        // $this->rotateIfNeeded();
     }
 
     /**
-     * Writes span batches into the current JSONL file.
+     * Keeps the spans of the batch until the end of the request.
      */
     #[Override]
     public function export(iterable $batch, ?CancellationInterface $cancellation = null): FutureInterface
     {
         try {
-            $this->rotateIfNeeded();
-
-            $handle = fopen($this->currentFile, 'a');
-            if (!$handle) {
-                return new CompletedFuture(false);
-            }
             foreach ($batch as $span) {
                 $json = json_encode($this->normalize($span), JSON_UNESCAPED_SLASHES);
                 if ($json !== false) {
-                    fwrite($handle, $json . "\n");
+                    $this->pending[] = $json;
                 }
             }
-            fclose($handle);
-            return new CompletedFuture(true);
         } catch (\Throwable $e) {
             return new CompletedFuture(false);
         }
+        if (!$this->flushScheduled) {
+            $this->flushScheduled = true;
+            register_shutdown_function([$this, 'flush']);
+        }
+        return new CompletedFuture(true);
+    }
+
+    /**
+     * Writes the pending spans with one append (one open of the active file per request).
+     *
+     * @return bool Whether they were written (true when there was nothing to write).
+     */
+    public function flush(): bool
+    {
+        // Spans ended by a later shutdown function schedule another flush.
+        $this->flushScheduled = false;
+        if ($this->pending === []) {
+            return true;
+        }
+        $lines = implode("\n", $this->pending) . "\n";
+        $this->pending = [];
+        $isNew = !is_file($this->currentFile);
+        if (JsonlSegments::segmentIfFull($this->currentFile, $this->segmentBytes)) {
+            $isNew = true;
+        }
+        $written = @file_put_contents($this->currentFile, $lines, FILE_APPEND | LOCK_EX) !== false;
+        if ($isNew) {
+            // A new file (new day or a segment moved aside): the moment to gzip and expire the rest.
+            $this->rotateIfNeeded();
+        }
+        return $written;
     }
 
     /**
@@ -89,7 +121,7 @@ class SpanJsonGzipRotatingFileExporter implements SpanExporterInterface
     #[Override]
     public function shutdown(?CancellationInterface $cancellation = null): bool
     {
-        return true;
+        return $this->flush();
     }
 
     /**
@@ -98,7 +130,7 @@ class SpanJsonGzipRotatingFileExporter implements SpanExporterInterface
     #[Override]
     public function forceFlush(?CancellationInterface $cancellation = null): bool
     {
-        return true;
+        return $this->flush();
     }
 
     private function normalize(SpanDataInterface $span): array
@@ -133,56 +165,13 @@ class SpanJsonGzipRotatingFileExporter implements SpanExporterInterface
         if ($this->maxFiles === 0) {
             return;
         }
-
         $info = pathinfo($this->basePath);
         $pattern = str_replace(
             ['{filename}', '{date}'],
             [$info['filename'], '*'],
             $this->filenameFormat
         ) . '*';
-
-        $globPattern = ($info['dirname'] ?? '.') . '/' . $pattern;
-        $globResult = glob($globPattern);
-        $files = $globResult !== false ? $globResult : [];
-
-        usort($files, fn (string $a, string $b): int => strcmp($b, $a));
-
-        foreach (array_slice($files, $this->maxFiles) as $file) {
-            @unlink($file);
-        }
-        if ($this->zipOnRotate) {
-            $today = $this->resolveFilename();
-            foreach (array_slice($files, 0, $this->maxFiles) as $file) {
-                if ($file !== $today && !str_ends_with($file, '.gz')) {
-                    $this->gzipFile($file, $file.'.gz');
-                    unlink($file);
-                }
-            }
-        }
-    }
-
-    private function gzipFile(string $src, string $dst, int $level = 9): void
-    {
-        $in = @fopen($src, 'rb');
-        if (!$in) {
-            return;
-        }
-        $gz = @gzopen($dst, 'wb' . \max(1, \min(9, $level)));
-        if (!$gz) {
-            @fclose($in);
-            return;
-        }
-        try {
-            while (!feof($in)) {
-                $chunk = fread($in, 1024 * 1024); // 1 MiB
-                if ($chunk === false) {
-                    break;
-                }
-                gzwrite($gz, $chunk);
-            }
-        } finally {
-            @fclose($in);
-            @gzclose($gz);
-        }
+        // `{filename}-*.jsonl*` also matches the segments (`{filename}-{date}.{time}-{pid}.jsonl`).
+        JsonlSegments::cleanup(($info['dirname'] ?? '.') . '/' . $pattern, $this->currentFile, $this->maxFiles, $this->zipOnRotate);
     }
 }

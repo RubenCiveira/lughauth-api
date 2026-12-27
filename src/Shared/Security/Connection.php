@@ -34,22 +34,7 @@ class Connection implements \JsonSerializable
             $remoteTarget = '';
         }
 
-        $onProxy = $config ? $config->get("app.http.proxy.allow-forwarded", "false") == "true" : false;
-        // Verificar si está disponible la IP del cliente en X-Forwarded-For (usualmente en proxies)
-        if ($onProxy && isset($_SERVER['HTTP_X_FORWARDED_FOR'])) {
-            // X-Forwarded-For puede contener una lista de IPs, tomamos la primera
-            $ipList = explode(',', $_SERVER['HTTP_X_FORWARDED_FOR']);
-            $clientIp = trim($ipList[0]);
-        } elseif ($onProxy && isset($_SERVER['HTTP_X_REAL_IP'])) {
-            // X-Real-IP también puede ser usado por algunos proxies
-            $clientIp = $_SERVER['HTTP_X_REAL_IP'];
-        } else {
-            // REMOTE_ADDR es la dirección IP del cliente en una conexión directa
-            $clientIp = $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0';
-        }
-        if ($clientIp === '::1') {
-            $clientIp = '127.0.0.1';
-        }
+        $clientIp = self::clientIp($_SERVER, $config);
         return new Connection(
             level: $level,
             remote: true,
@@ -60,6 +45,108 @@ class Connection implements \JsonSerializable
             target: $remoteTarget,
             locale: $languages[0] ?? ''
         );
+    }
+
+    /**
+     * The address of the client of a request.
+     *
+     * The forwarded headers only count with app.http.proxy.allow-forwarded, and only when the
+     * request comes from one of app.http.proxy.trusted (CIDR ranges or single addresses, a list or
+     * comma-separated); without that list every peer is trusted, which is only safe when nobody
+     * reaches the service without going through the proxy.
+     *
+     * X-Forwarded-For is read from the end: each proxy appends the address it saw, and the first
+     * entries are written by the client, so they can be forged. The client is the last entry that
+     * is not a trusted proxy (the last one when there is no list). X-Real-IP is used only when there
+     * is no X-Forwarded-For. Otherwise, the address of the connection.
+     *
+     * @param array<string, mixed> $server The server parameters of the request ($_SERVER).
+     */
+    public static function clientIp(array $server, ?AppConfig $config = null): string
+    {
+        $remote = (string) ($server['REMOTE_ADDR'] ?? '0.0.0.0');
+        $allow = $config !== null && $config->get('app.http.proxy.allow-forwarded', 'false') == 'true';
+        $trusted = $config !== null ? self::trustedProxies($config->get('app.http.proxy.trusted', '')) : [];
+        $clientIp = $remote;
+        if ($allow && ($trusted === [] || self::inAnyRange($remote, $trusted))) {
+            $forwarded = self::forwardedClient((string) ($server['HTTP_X_FORWARDED_FOR'] ?? ''), $trusted);
+            $realIp = trim((string) ($server['HTTP_X_REAL_IP'] ?? ''));
+            $clientIp = $forwarded ?? ($realIp !== '' ? $realIp : $remote);
+        }
+        return $clientIp === '::1' ? '127.0.0.1' : $clientIp;
+    }
+
+    /**
+     * Whether an address is inside a CIDR range or is that single address (IPv4 or IPv6).
+     */
+    public static function ipInRange(string $ip, string $range): bool
+    {
+        $parts = explode('/', trim($range), 2);
+        if (filter_var($ip, FILTER_VALIDATE_IP) === false || filter_var($parts[0], FILTER_VALIDATE_IP) === false) {
+            return false;
+        }
+        $address = (string) inet_pton($ip);
+        $network = (string) inet_pton($parts[0]);
+        if (strlen($address) !== strlen($network)) {
+            return false;
+        }
+        $max = strlen($address) * 8;
+        if (isset($parts[1]) && !ctype_digit($parts[1])) {
+            return false;
+        }
+        $bits = isset($parts[1]) ? (int) $parts[1] : $max;
+        if ($bits > $max) {
+            return false;
+        }
+        $bytes = intdiv($bits, 8);
+        if (substr($address, 0, $bytes) !== substr($network, 0, $bytes)) {
+            return false;
+        }
+        $rest = $bits % 8;
+        if ($rest === 0) {
+            return true;
+        }
+        $mask = (0xff << (8 - $rest)) & 0xff;
+        return (ord($address[$bytes]) & $mask) === (ord($network[$bytes]) & $mask);
+    }
+
+    /**
+     * @param string[] $ranges
+     */
+    private static function inAnyRange(string $ip, array $ranges): bool
+    {
+        foreach ($ranges as $range) {
+            if (self::ipInRange($ip, $range)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * The client in an X-Forwarded-For list: the last entry that is not a trusted proxy.
+     *
+     * @param string[] $trusted
+     */
+    private static function forwardedClient(string $header, array $trusted): ?string
+    {
+        $entries = array_values(array_filter(array_map('trim', explode(',', $header)), static fn (string $entry): bool => $entry !== ''));
+        for ($i = count($entries) - 1; $i >= 0; $i--) {
+            if ($trusted === [] || !self::inAnyRange($entries[$i], $trusted)) {
+                return $entries[$i];
+            }
+        }
+        // Every entry is a trusted proxy: the first one is the closest to the client.
+        return $entries[0] ?? null;
+    }
+
+    /**
+     * @return string[]
+     */
+    private static function trustedProxies(mixed $value): array
+    {
+        $list = is_array($value) ? $value : explode(',', is_string($value) ? $value : '');
+        return array_values(array_filter(array_map(static fn (mixed $range): string => trim((string) $range), $list), static fn (string $range): bool => $range !== ''));
     }
 
     /**

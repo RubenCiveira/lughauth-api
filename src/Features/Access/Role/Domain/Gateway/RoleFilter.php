@@ -5,21 +5,21 @@ declare(strict_types=1);
 
 namespace Civi\Lughauth\Features\Access\Role\Domain\Gateway;
 
-use Civi\Lughauth\Features\Access\RelyingParty\Domain\RelyingPartyRef;
+use Civi\Lughauth\Features\Access\ResourceServer\Domain\ResourceServerRef;
 
 class RoleFilter
 {
-    public static function relyingPartyAndNameFilter(?RelyingPartyRef $relyingParty, ?string $name): array
+    public static function resourceServerAndNameFilter(?ResourceServerRef $resourceServer, ?string $name): array
     {
-        return ['relyingParty' => $relyingParty, 'name' => $name];
+        return ['resourceServer' => $resourceServer, 'name' => $name];
     }
     public function __construct(
         private ?array $uids = null,
         private ?string $search = null,
-        private ?array $relyingPartyAndName = null,
+        private ?array $resourceServerAndName = null,
         private ?string $name = null,
-        private ?RelyingPartyRef $relyingParty = null,
-        private ?array $relyingParties = null,
+        private ?ResourceServerRef $resourceServer = null,
+        private ?array $resourceServers = null,
     ) {
     }
     public function uids(): ?array
@@ -42,22 +42,22 @@ class RoleFilter
         $copy->search = $search;
         return $copy;
     }
-    public function relyingPartyAndName(): ?array
+    public function resourceServerAndName(): ?array
     {
-        return $this->relyingPartyAndName;
+        return $this->resourceServerAndName;
     }
-    public function isRelyingPartyAndNameAssigned(): bool
+    public function isResourceServerAndNameAssigned(): bool
     {
-        return null !== $this->relyingPartyAndName;
+        return null !== $this->resourceServerAndName;
     }
-    public function unsetRelyingPartyAndName(): void
+    public function unsetResourceServerAndName(): void
     {
-        $this->relyingPartyAndName = null;
+        $this->resourceServerAndName = null;
     }
-    public function withRelyingPartyAndName(?RelyingPartyRef $relyingParty, ?string $name): self
+    public function withResourceServerAndName(?ResourceServerRef $resourceServer, ?string $name): self
     {
         $copy = clone $this;
-        $copy->relyingPartyAndName = ['relyingParty' => $relyingParty, 'name' => $name];
+        $copy->resourceServerAndName = ['resourceServer' => $resourceServer, 'name' => $name];
         return $copy;
     }
     public function name(): ?string
@@ -78,40 +78,40 @@ class RoleFilter
         $copy->name = $name;
         return $copy;
     }
-    public function relyingParty(): ?RelyingPartyRef
+    public function resourceServer(): ?ResourceServerRef
     {
-        return $this->relyingParty;
+        return $this->resourceServer;
     }
-    public function isRelyingPartyAssigned(): bool
+    public function isResourceServerAssigned(): bool
     {
-        return null !== $this->relyingParty;
+        return null !== $this->resourceServer;
     }
-    public function unsetRelyingParty(): void
+    public function unsetResourceServer(): void
     {
-        $this->relyingParty = null;
+        $this->resourceServer = null;
     }
-    public function withRelyingParty(RelyingPartyRef $relyingParty): self
+    public function withResourceServer(ResourceServerRef $resourceServer): self
     {
         $copy = clone $this;
-        $copy->relyingParty = $relyingParty;
+        $copy->resourceServer = $resourceServer;
         return $copy;
     }
-    public function relyingParties(): ?array
+    public function resourceServers(): ?array
     {
-        return $this->relyingParties;
+        return $this->resourceServers;
     }
-    public function isRelyingPartiesAssigned(): bool
+    public function isResourceServersAssigned(): bool
     {
-        return null !== $this->relyingParties;
+        return null !== $this->resourceServers;
     }
-    public function unsetRelyingParties(): void
+    public function unsetResourceServers(): void
     {
-        $this->relyingParties = null;
+        $this->resourceServers = null;
     }
-    public function withRelyingParties(array $relyingParties): self
+    public function withResourceServers(array $resourceServers): self
     {
         $copy = clone $this;
-        $copy->relyingParties = $relyingParties;
+        $copy->resourceServers = $resourceServers;
         return $copy;
     }
 }

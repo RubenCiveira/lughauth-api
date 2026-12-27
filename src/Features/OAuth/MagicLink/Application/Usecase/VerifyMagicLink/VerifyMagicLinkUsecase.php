@@ -5,96 +5,55 @@ declare(strict_types=1);
 
 namespace Civi\Lughauth\Features\OAuth\MagicLink\Application\Usecase\VerifyMagicLink;
 
-use Civi\Lughauth\Features\Access\Tenant\Domain\Gateway\TenantQueryRepositoryGateway;
-use Civi\Lughauth\Features\Access\User\Domain\Gateway\UserQueryRepositoryGateway;
-use Civi\Lughauth\Features\OAuth\Authentication\Domain\ValueObject\ResponseMode;
+use Civi\Lughauth\Features\Identity\User\Domain\Gateway\UserQueryRepositoryGateway;
 use Civi\Lughauth\Features\OAuth\MagicLink\Domain\Gateway\MagicLinkGateway;
-use Civi\Lughauth\Features\OAuth\MagicLink\Domain\Gateway\MagicLinkCodeGateway;
 use Civi\Lughauth\Features\OAuth\MagicLink\Domain\Gateway\MagicLinkEnabledGateway;
-use Civi\Lughauth\Features\OAuth\MagicLink\Domain\Gateway\MagicLinkSessionGateway;
 
 /**
- * Application use case that validates a magic-link token and exchanges it for an OAuth authorization code.
+ * Spends a magic-link token on the login step that confirms it (MagicLinkVerifyForm) and says
+ * whose account it opens (OIDC-29, as VerifyMagicLinkUsecase of Quarkus).
  *
- * Performs a multi-step verification pipeline: feature-flag check, hash lookup, expiry and single-use
- * invariant enforcement, and client-id binding. On success the token is marked as used, a short-lived
- * authorization code is created via the MagicLinkCodeGateway, and a browser session is optionally
- * established via the MagicLinkSessionGateway. Any failure raises a \DomainException with
- * the OAuth error code 'invalid_grant', ensuring the caller never reveals the specific reason
- * for rejection to the end user.
+ * The link is valid once: for the tenant, the client and the redirect URI of the authorization
+ * request it was sent for, before it expires, while the tenant keeps the feature and the account
+ * may still sign in. Of two concurrent submissions only the one that marks it used goes on.
+ *
+ * It creates no session and no code: the login goes on through the steps with the link as the
+ * first factor (IdentificationMethod::MAGIC_LINK), so the second factor of the account, the terms
+ * and the consents still follow, and the code is issued for the PKCE of the request.
  */
 class VerifyMagicLinkUsecase
 {
     public function __construct(
         private readonly MagicLinkGateway $gateway,
-        private readonly MagicLinkCodeGateway $codeGateway,
         private readonly MagicLinkEnabledGateway $enabled,
-        private readonly MagicLinkSessionGateway $sessionGateway,
-        private readonly TenantQueryRepositoryGateway $tenants,
         private readonly UserQueryRepositoryGateway $users,
     ) {
     }
 
     /**
-     * Verifies a raw magic-link token, marks it used, creates an authorization code, and returns
-     * the redirect URL and session. The URL is an authorization response in the query, with the
-     * state and the tenant issuer as iss (RFC 9207), like those of AuthorizationResponseWriter. Throws \DomainException with code 'invalid_grant' on any
-     * failure including disabled feature, missing or expired token, or client-id mismatch.
+     * The username of the account the link opens, or null when the link is unknown, expired,
+     * already used, issued for another client or redirect URI, or the account may not sign in.
+     * Every failure answers the same.
      */
-    public function verify(string $rawToken, string $clientId, string $tenantId, string $issuer): MagicLinkVerifyResult
+    public function verify(string $rawToken, string $clientId, string $redirectUri, string $tenantName): ?string
     {
-        if (!$this->enabled->isEnabled($tenantId)) {
-            throw new \DomainException('invalid_grant');
+        $rawToken = trim($rawToken);
+        if ($rawToken === '' || $clientId === '' || !$this->enabled->isEnabled($tenantName)) {
+            return null;
         }
-
-        $tokenHash = hash('sha256', $rawToken);
-        $magicLink = $this->gateway->findByHash($tokenHash, $tenantId);
-
-        if ($magicLink === null || !$magicLink->isValid()) {
-            throw new \DomainException('invalid_grant');
+        $magicLink = $this->gateway->findByHash(hash('sha256', $rawToken), $tenantName);
+        if ($magicLink === null || !$magicLink->isValid() || $magicLink->tenantId !== $tenantName
+            || $magicLink->clientId !== $clientId || $magicLink->redirectUri !== $redirectUri) {
+            return null;
         }
-
-        if ($magicLink->clientId !== $clientId) {
-            throw new \DomainException('invalid_grant');
+        // single use: the update is the lock
+        if (!$this->gateway->markUsed($magicLink->uid)) {
+            return null;
         }
-
-        $this->gateway->markUsed($magicLink->uid);
-
-        $tenant = $this->tenants->findOneByName($tenantId);
-        $tenantUid = $tenant?->uid() ?? '';
-
         $user = $this->users->findOneByUid($magicLink->userUid);
-        $email = $user?->getName() ?? $magicLink->userUid;
-
-        $session = $this->sessionGateway->createSession(
-            userUid: $magicLink->userUid,
-            email: $email,
-            tenantUid: $tenantUid,
-            tenantName: $tenantId,
-            clientId: $clientId,
-        );
-
-        $authCode = $this->codeGateway->createAuthCode(
-            userUid: $magicLink->userUid,
-            clientId: $clientId,
-            scope: $magicLink->scope,
-            redirectUri: $magicLink->redirectUri,
-            tenant: $tenantId,
-            nonce: $magicLink->nonce,
-            // Bind the code to the browser session so logout also stops its refresh tokens.
-            sessionId: $session?->sessionId,
-        );
-
-        $params = ['code' => $authCode];
-        if ($magicLink->state !== null && $magicLink->state !== '') {
-            $params['state'] = $magicLink->state;
+        if ($user === null || $user->isEnabled() !== true || ($user->getFederatedProvider() ?? '') !== '') {
+            return null;
         }
-        $params['iss'] = $issuer;
-        $redirectUrl = ResponseMode::Query->redirectUri($magicLink->redirectUri, $params);
-
-        return new MagicLinkVerifyResult(
-            redirectUrl: $redirectUrl,
-            session: $session,
-        );
+        return $user->getName();
     }
 }

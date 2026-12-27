@@ -12,11 +12,11 @@ use Psr\Http\Client\ClientInterface;
 use Psr\Http\Message\RequestInterface;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Log\AbstractLogger;
-use Civi\Lughauth\Features\Access\Tenant\Domain\TenantRef;
-use Civi\Lughauth\Features\Access\TrustedClient\Domain\Gateway\TrustedClientQueryRepositoryGateway;
-use Civi\Lughauth\Features\Access\TrustedClient\Domain\TrustedClient;
-use Civi\Lughauth\Features\Access\TrustedClient\Domain\TrustedClientSubjectTypeOptions;
-use Civi\Lughauth\Features\Access\TrustedClient\Domain\TrustedClientTokenEndpointAuthMethodOptions;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
+use Civi\Lughauth\Features\Access\OauthClient\Domain\Gateway\OauthClientQueryRepositoryGateway;
+use Civi\Lughauth\Features\Access\OauthClient\Domain\OauthClient;
+use Civi\Lughauth\Features\Access\OauthClient\Domain\OauthClientSubjectTypeOptions;
+use Civi\Lughauth\Features\Access\OauthClient\Domain\OauthClientTokenEndpointAuthMethodOptions;
 use Civi\Lughauth\Features\OAuth\Authentication\Application\AuthenticateUser;
 use Civi\Lughauth\Features\OAuth\Authentication\Application\BackChannelLogoutDispatcher;
 use Civi\Lughauth\Features\OAuth\Authentication\Domain\AuthenticationRequest;
@@ -33,8 +33,8 @@ class LogoutEndpointTest extends OidcIntegrationTestCase
     private const string SSO_CLIENT = 'sso-client';
     private const string FOREIGN_CLIENT = 'foreign-client';
 
-    /** @var array<string, TrustedClient> */
-    private array $trustedClients = [];
+    /** @var array<string, OauthClient> */
+    private array $oauthClients = [];
     /** @var list<RequestInterface> */
     private array $sent = [];
     /** @var list<callable> */
@@ -50,12 +50,12 @@ class LogoutEndpointTest extends OidcIntegrationTestCase
         $this->register(self::SSO_CLIENT, 'https://rp2.example.com/bc', 'https://rp2.example.com/fc?x=1');
         $this->register(self::FOREIGN_CLIENT, 'https://foreign.example.com/bc', 'https://foreign.example.com/fc', true);
 
-        $repository = $this->createStub(TrustedClientQueryRepositoryGateway::class);
+        $repository = $this->createStub(OauthClientQueryRepositoryGateway::class);
         $repository->method('findOneByTenantAndCode')->willReturnCallback(
-            fn (?TenantRef $tenant, string $code): ?TrustedClient => ($client = $this->trustedClients[$code] ?? null) !== null
+            fn (?TenantRef $tenant, string $code): ?OauthClient => ($client = $this->oauthClients[$code] ?? null) !== null
                 && $client->getTenant()?->uid() === $tenant?->uid() ? $client : null
         );
-        $this->container->set(TrustedClientQueryRepositoryGateway::class, $repository);
+        $this->container->set(OauthClientQueryRepositoryGateway::class, $repository);
 
         $http = new class ($this->sent) implements ClientInterface {
             /** @param list<RequestInterface> $sent */
@@ -80,6 +80,8 @@ class LogoutEndpointTest extends OidcIntegrationTestCase
             function (callable $job): void {
                 $this->jobs[] = $job;
             },
+            // the RPs of the fixtures are public; internal.example.com points to the private network
+            resolveHost: static fn (string $host): array => $host === 'internal.example.com' ? ['10.0.0.5'] : ['93.184.215.14'],
         );
         $dispatcher->setLogger(new class ($this->warnings) extends AbstractLogger {
             /** @param list<string> $warnings */
@@ -195,6 +197,20 @@ class LogoutEndpointTest extends OidcIntegrationTestCase
         $this->assertNull($this->sessionStore->loadSession(self::SESSION_ID));
         $this->assertSame(['https://rp2.example.com/bc'], $this->sentUris());
         $this->assertSame([self::CLIENT_ID], $this->warnings);
+    }
+
+    public function testABackChannelUriOfTheInternalNetworkIsNeverCalled(): void
+    {
+        $this->register(self::CLIENT_ID, 'https://internal.example.com/bc', null);
+        $this->register(self::SSO_CLIENT, 'http://rp2.example.com/bc', null);
+
+        $response = $this->logout(self::SESSION_ID);
+        $this->runJobs();
+
+        $this->assertLessThan(400, $response->getStatusCode());
+        $this->assertNull($this->sessionStore->loadSession(self::SESSION_ID));
+        $this->assertSame([], $this->sentUris(), 'neither an internal address nor plain http is notified (SSRF)');
+        $this->assertSame([self::CLIENT_ID, self::SSO_CLIENT], $this->warnings);
     }
 
     public function testInvalidRequestKeepsSessionAndNotifiesNobody(): void
@@ -378,12 +394,17 @@ class LogoutEndpointTest extends OidcIntegrationTestCase
     public function testSigningInAgainRenewsTheAuthTimeOfTheCsidSession(): void
     {
         $this->sessionStore->authenticatedAt(self::SESSION_ID, new \DateTimeImmutable('-2 hours'));
+        $sid = $this->sessionStore->loadSession(self::SESSION_ID)?->publicSid;
 
         $auth = $this->signIn('csid');
 
-        $this->assertSame(self::SESSION_ID, $auth->sessionId);
-        $this->assertEqualsWithDelta(time(), $this->sessionStore->loadSession(self::SESSION_ID)?->authTime?->getTimestamp(), 5);
-        $this->assertSame(['pwd'], $this->sessionStore->loadSession(self::SESSION_ID)?->amr);
+        // The same session, with a new cookie value: the store keeps only the key of the cookie,
+        // so the old value cannot be given back, and it no longer opens the session (OIDC-24).
+        $this->assertNotSame(self::SESSION_ID, $auth->sessionId);
+        $this->assertNull($this->sessionStore->loadSession(self::SESSION_ID));
+        $this->assertSame($sid, $this->sessionStore->loadSession($auth->sessionId)?->publicSid);
+        $this->assertEqualsWithDelta(time(), $this->sessionStore->loadSession($auth->sessionId)?->authTime?->getTimestamp(), 5);
+        $this->assertSame(['pwd'], $this->sessionStore->loadSession($auth->sessionId)?->amr);
     }
 
     /**
@@ -503,25 +524,25 @@ class LogoutEndpointTest extends OidcIntegrationTestCase
 
     private function register(string $code, ?string $backChannel, ?string $frontChannel, bool $frontChannelSession = false, bool $enabled = true, ?string $tenantUid = null): void
     {
-        $this->trustedClients[$code] = new TrustedClient(
+        $this->oauthClients[$code] = new OauthClient(
             uid: $code,
             code: $code,
             tenant: $tenantUid !== null ? new TenantRef($tenantUid) : null,
-            publicAllow: true,
-            tokenEndpointAuthMethod: TrustedClientTokenEndpointAuthMethodOptions::CLIENT_SECRET_BASIC,
+            tokenEndpointAuthMethod: OauthClientTokenEndpointAuthMethodOptions::CLIENT_SECRET_BASIC,
             dpopBoundAccessTokens: false,
             tlsClientCertificateBoundAccessTokens: false,
-            subjectType: TrustedClientSubjectTypeOptions::PUBLIC,
-            allowedRedirects: null,
+            subjectType: OauthClientSubjectTypeOptions::PUBLIC,
+            allowedLoginRedirects: null,
+            allowedLogoutRedirects: null,
             allowedAudiences: null,
-            isResourceServer: false,
+            introspectionAllowed: false,
             requirePushedAuthorizationRequests: false,
             requirePkce: false,
             enabled: $enabled,
-            m2mTokenTtlSeconds: 3600,
-            backChannelLogoutUri: $backChannel,
-            frontChannelLogoutUri: $frontChannel,
-            frontChannelLogoutSessionRequired: $frontChannelSession,
+            clientCredentialsTokenTtlSeconds: 3600,
+            backchannelLogoutUri: $backChannel,
+            frontchannelLogoutUri: $frontChannel,
+            frontchannelLogoutSessionRequired: $frontChannelSession,
         );
     }
 }

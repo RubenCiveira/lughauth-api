@@ -43,8 +43,8 @@ class UserPersonalApiKeyLastUsedAtVO
     }
     private static function readFromString(string $dateString): ?DateTimeImmutable
     {
-        // Expresión regular para ISO 8601 (con milisegundos y UTC)
-        $iso8601Pattern = '/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/';
+        // ISO 8601: a date, or a date time with optional fraction and zone (Z or offset, as ATOM writes)
+        $iso8601Pattern = '/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$/';
         // Validar que la cadena coincida con el formato ISO 8601
         if (preg_match($iso8601Pattern, $dateString)) {
             try {

@@ -6,7 +6,7 @@ declare(strict_types=1);
 namespace Civi\Lughauth\Features\Access\UserInvitation\Domain\ValueObject\Accessor;
 
 use Civi\Lughauth\Features\Access\UserInvitation\Domain\ValueObject\UserInvitationInvitedByVO;
-use Civi\Lughauth\Features\Access\User\Domain\UserRef;
+use Civi\Lughauth\Features\Identity\User\Domain\UserRef;
 
 trait UserInvitationInvitedByAccessor
 {

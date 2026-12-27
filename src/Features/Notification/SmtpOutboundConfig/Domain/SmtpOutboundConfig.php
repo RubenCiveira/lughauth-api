@@ -35,7 +35,7 @@ use Civi\Lughauth\Features\Notification\SmtpOutboundConfig\Domain\ValueObject\Ac
 use Civi\Lughauth\Features\Notification\SmtpOutboundConfig\Domain\Event\SmtpOutboundConfigCreateEvent;
 use Civi\Lughauth\Features\Notification\SmtpOutboundConfig\Domain\Event\SmtpOutboundConfigUpdateEvent;
 use Civi\Lughauth\Features\Notification\SmtpOutboundConfig\Domain\Event\SmtpOutboundConfigDeleteEvent;
-use Civi\Lughauth\Features\Access\Tenant\Domain\TenantRef;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
 
 class SmtpOutboundConfig extends SmtpOutboundConfigRef
 {

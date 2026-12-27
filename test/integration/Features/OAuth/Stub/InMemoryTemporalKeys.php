@@ -6,7 +6,9 @@ declare(strict_types=1);
 namespace Tests\integration\Features\OAuth\Stub;
 
 use Closure;
+use Civi\Lughauth\Features\OAuth\Session\Domain\Exception\AuthorizationCodeReplayed;
 use Civi\Lughauth\Features\OAuth\Session\Domain\Gateway\TemporalKeysGateway;
+use Civi\Lughauth\Features\OAuth\Session\Domain\IssuedTokens;
 use Civi\Lughauth\Features\OAuth\Session\Domain\TemporalAuthCode;
 
 class InMemoryTemporalKeys implements TemporalKeysGateway
@@ -14,6 +16,8 @@ class InMemoryTemporalKeys implements TemporalKeysGateway
     private readonly string $key;
     /** @var array<string, TemporalAuthCode> */
     private array $codes = [];
+    /** @var array<string, IssuedTokens|null> Redeemed codes, with the tokens issued with them */
+    private array $redeemed = [];
 
     public function __construct()
     {
@@ -57,6 +61,11 @@ class InMemoryTemporalKeys implements TemporalKeysGateway
         return base64_decode($data) ?: null;
     }
 
+    public function verifyFreshToken(string $token): ?string
+    {
+        return $this->verifyToken($token);
+    }
+
     public function registerTemporalAuthCode(TemporalAuthCode $code): string
     {
         $codeKey = bin2hex(random_bytes(32));
@@ -67,11 +76,22 @@ class InMemoryTemporalKeys implements TemporalKeysGateway
     public function consumeTemporalAuthCode(string $code, Closure $validate): ?TemporalAuthCode
     {
         $entry = $this->codes[$code] ?? null;
-        if ($entry !== null) {
-            $validate($entry);
-            unset($this->codes[$code]);
+        if ($entry === null) {
+            return null;
         }
+        $validate($entry);
+        if (array_key_exists($code, $this->redeemed)) {
+            throw new AuthorizationCodeReplayed($entry, $this->redeemed[$code]);
+        }
+        $this->redeemed[$code] = null;
         return $entry;
+    }
+
+    public function recordIssuedTokens(string $code, IssuedTokens $issued): void
+    {
+        if (array_key_exists($code, $this->redeemed)) {
+            $this->redeemed[$code] = $issued;
+        }
     }
 
     public function purgeExpiredCodes(): void

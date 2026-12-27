@@ -7,7 +7,7 @@ namespace Civi\Lughauth\Features\Access\Role\Application\Usecase\Update;
 
 use Civi\Lughauth\Features\Access\Role\Domain\ValueObject\Holder\RoleUidAttributeHolder;
 use Civi\Lughauth\Features\Access\Role\Domain\ValueObject\Holder\RoleNameAttributeHolder;
-use Civi\Lughauth\Features\Access\Role\Domain\ValueObject\Holder\RoleRelyingPartyAttributeHolder;
+use Civi\Lughauth\Features\Access\Role\Domain\ValueObject\Holder\RoleResourceServerAttributeHolder;
 use Civi\Lughauth\Features\Access\Role\Domain\ValueObject\Holder\RoleVersionAttributeHolder;
 use Civi\Lughauth\Features\Access\Role\Domain\RoleAttributes;
 
@@ -15,13 +15,13 @@ class RoleUpdateResult
 {
     use RoleUidAttributeHolder;
     use RoleNameAttributeHolder;
-    use RoleRelyingPartyAttributeHolder;
+    use RoleResourceServerAttributeHolder;
     use RoleVersionAttributeHolder;
 
     private const array UNSETS = [
       'uid' => 'unsetUid',
       'name' => 'unsetName',
-      'relyingParty' => 'unsetRelyingParty',
+      'resourceServer' => 'unsetResourceServer',
       'version' => 'unsetVersion',
     ];
 
@@ -30,7 +30,7 @@ class RoleUpdateResult
         if ($att) {
             $this->readUidFrom($att);
             $this->readNameFrom($att);
-            $this->readRelyingPartyFrom($att);
+            $this->readResourceServerFrom($att);
             $this->readVersionFrom($att);
         }
     }
@@ -39,7 +39,7 @@ class RoleUpdateResult
         $att = new RoleAttributes();
         $this->writeUidTo($att);
         $this->writeNameTo($att);
-        $this->writeRelyingPartyTo($att);
+        $this->writeResourceServerTo($att);
         $this->writeVersionTo($att);
         return $att;
     }
@@ -53,7 +53,7 @@ class RoleUpdateResult
     {
         $this->withDefaultUid();
         $this->withDefaultName();
-        $this->withDefaultRelyingParty();
+        $this->withDefaultResourceServer();
         $this->withDefaultVersion();
         return $this;
     }

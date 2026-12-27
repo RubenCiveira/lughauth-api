@@ -22,19 +22,20 @@ use Civi\Lughauth\Features\Access\UserInvitation\Domain\ValueObject\UserInvitati
 use Civi\Lughauth\Features\Access\UserInvitation\Domain\ValueObject\Accessor\UserInvitationStatusAccessor;
 use Civi\Lughauth\Features\Access\UserInvitation\Domain\ValueObject\UserInvitationCreatedAtVO;
 use Civi\Lughauth\Features\Access\UserInvitation\Domain\ValueObject\Accessor\UserInvitationCreatedAtAccessor;
-use Civi\Lughauth\Features\Access\UserInvitation\Domain\ValueObject\UserInvitationExpiredAtVO;
-use Civi\Lughauth\Features\Access\UserInvitation\Domain\ValueObject\Accessor\UserInvitationExpiredAtAccessor;
+use Civi\Lughauth\Features\Access\UserInvitation\Domain\ValueObject\UserInvitationExpiresAtVO;
+use Civi\Lughauth\Features\Access\UserInvitation\Domain\ValueObject\Accessor\UserInvitationExpiresAtAccessor;
 use Civi\Lughauth\Features\Access\UserInvitation\Domain\ValueObject\UserInvitationAcceptedAtVO;
 use Civi\Lughauth\Features\Access\UserInvitation\Domain\ValueObject\Accessor\UserInvitationAcceptedAtAccessor;
 use Civi\Lughauth\Features\Access\UserInvitation\Domain\ValueObject\UserInvitationAcceptedByVO;
 use Civi\Lughauth\Features\Access\UserInvitation\Domain\ValueObject\Accessor\UserInvitationAcceptedByAccessor;
 use Civi\Lughauth\Features\Access\UserInvitation\Domain\ValueObject\UserInvitationVersionVO;
 use Civi\Lughauth\Features\Access\UserInvitation\Domain\ValueObject\Accessor\UserInvitationVersionAccessor;
+use Civi\Lughauth\Features\Access\UserInvitation\Domain\Formula\StatusCalculator;
 use Civi\Lughauth\Features\Access\UserInvitation\Domain\Event\UserInvitationCreateEvent;
 use Civi\Lughauth\Features\Access\UserInvitation\Domain\Event\UserInvitationUpdateEvent;
 use Civi\Lughauth\Features\Access\UserInvitation\Domain\Event\UserInvitationDeleteEvent;
-use Civi\Lughauth\Features\Access\Tenant\Domain\TenantRef;
-use Civi\Lughauth\Features\Access\User\Domain\UserRef;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
+use Civi\Lughauth\Features\Identity\User\Domain\UserRef;
 
 class UserInvitation extends UserInvitationRef
 {
@@ -46,7 +47,7 @@ class UserInvitation extends UserInvitationRef
     use UserInvitationMetadataJsonAccessor;
     use UserInvitationStatusAccessor;
     use UserInvitationCreatedAtAccessor;
-    use UserInvitationExpiredAtAccessor;
+    use UserInvitationExpiresAtAccessor;
     use UserInvitationAcceptedAtAccessor;
     use UserInvitationAcceptedByAccessor;
     use UserInvitationVersionAccessor;
@@ -59,7 +60,7 @@ class UserInvitation extends UserInvitationRef
         UserInvitationInvitedByVO|UserRef $invitedBy,
         UserInvitationTokenHashVO|string $tokenHash,
         UserInvitationCreatedAtVO|\DateTimeImmutable $createdAt,
-        UserInvitationExpiredAtVO|\DateTimeImmutable $expiredAt,
+        UserInvitationExpiresAtVO|\DateTimeImmutable $expiresAt,
         UserInvitationRolesVO|string|null $roles = null,
         UserInvitationMetadataJsonVO|string|null $metadataJson = null,
         UserInvitationStatusVO|UserInvitationStatusOptions|null $status = null,
@@ -76,7 +77,7 @@ class UserInvitation extends UserInvitationRef
         $this->_metadataJson = null === $metadataJson ? UserInvitationMetadataJsonVO::empty() : UserInvitationMetadataJsonVO::from($metadataJson);
         $this->_status = null === $status ? UserInvitationStatusVO::empty() : UserInvitationStatusVO::from($status);
         $this->_createdAt = UserInvitationCreatedAtVO::from($createdAt);
-        $this->_expiredAt = UserInvitationExpiredAtVO::from($expiredAt);
+        $this->_expiresAt = UserInvitationExpiresAtVO::from($expiresAt);
         $this->_acceptedAt = null === $acceptedAt ? UserInvitationAcceptedAtVO::empty() : UserInvitationAcceptedAtVO::from($acceptedAt);
         $this->_acceptedBy = null === $acceptedBy ? UserInvitationAcceptedByVO::empty() : UserInvitationAcceptedByVO::from($acceptedBy);
         $this->_version = null === $version ? UserInvitationVersionVO::empty() : UserInvitationVersionVO::from($version);
@@ -92,7 +93,7 @@ class UserInvitation extends UserInvitationRef
         $value->_metadataJson = $values->getMetadataJsonOrCurrent($this->_metadataJson);
         $value->_status = $values->getStatusOrCurrent($this->_status);
         $value->_createdAt = $values->getCreatedAtOrCurrent($this->_createdAt);
-        $value->_expiredAt = $values->getExpiredAtOrCurrent($this->_expiredAt);
+        $value->_expiresAt = $values->getExpiresAtOrCurrent($this->_expiresAt);
         $value->_acceptedAt = $values->getAcceptedAtOrCurrent($this->_acceptedAt);
         $value->_acceptedBy = $values->getAcceptedByOrCurrent($this->_acceptedBy);
         $value->_version = $values->getVersionOrCurrent($this->_version);
@@ -100,17 +101,21 @@ class UserInvitation extends UserInvitationRef
     }
     public static function calculatedFields(): array
     {
-        return [];
+        return [ 'status'];
     }
     public static function create(UserInvitationAttributes $values): UserInvitation
     {
-        $value = $values->createNewInstance();
+        $calculated = clone $values;
+        $calculated->status(StatusCalculator::calculateStatus());
+        $value = $calculated->createNewInstance();
         $value->recordedEvents[] = new UserInvitationCreateEvent($value);
         return $value;
     }
     public function update(UserInvitationAttributes $values): UserInvitation
     {
-        $value = $this->replace($values);
+        $calculated = clone $values;
+        $calculated->status(StatusCalculator::calculateStatus($this));
+        $value = $this->replace($calculated);
         $value->recordedEvents[] = new UserInvitationUpdateEvent($value, $this);
         return $value;
     }
@@ -131,7 +136,7 @@ class UserInvitation extends UserInvitationRef
         $data['metadataJson'] = $this->getMetadataJson();
         $data['status'] = $this->getStatus();
         $data['createdAt'] = $this->getCreatedAt();
-        $data['expiredAt'] = $this->getExpiredAt();
+        $data['expiresAt'] = $this->getExpiresAt();
         $data['acceptedAt'] = $this->getAcceptedAt();
         $acceptedBy = $this->getAcceptedBy();
         if (null !== $acceptedBy) {
@@ -152,7 +157,7 @@ class UserInvitation extends UserInvitationRef
           ->metadataJson($this->_metadataJson)
           ->status($this->_status)
           ->createdAt($this->_createdAt)
-          ->expiredAt($this->_expiredAt)
+          ->expiresAt($this->_expiresAt)
           ->acceptedAt($this->_acceptedAt)
           ->acceptedBy($this->_acceptedBy)
           ->version($this->_version);

@@ -37,7 +37,7 @@ use Civi\Lughauth\Features\Access\UserWebauthnCredential\Domain\Event\UserWebaut
 use Civi\Lughauth\Features\Access\UserWebauthnCredential\Domain\Event\UserWebauthnCredentialDeleteEvent;
 use Civi\Lughauth\Features\Access\UserWebauthnCredential\Domain\Event\UserWebauthnCredentialEnableEvent;
 use Civi\Lughauth\Features\Access\UserWebauthnCredential\Domain\Event\UserWebauthnCredentialDisableEvent;
-use Civi\Lughauth\Features\Access\User\Domain\UserRef;
+use Civi\Lughauth\Features\Identity\User\Domain\UserRef;
 
 class UserWebauthnCredential extends UserWebauthnCredentialRef
 {

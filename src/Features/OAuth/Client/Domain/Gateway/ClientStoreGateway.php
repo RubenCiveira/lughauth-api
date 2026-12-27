@@ -17,7 +17,7 @@ use Civi\Lughauth\Features\OAuth\Client\Domain\ClientData;
  * already been checked upstream. All methods return null on any validation failure so that
  * callers can treat absence as an opaque rejection without leaking internal details.
  *
- * Implementations translate from the Access bounded context's TrustedClient entity into the
+ * Implementations translate from the Access bounded context's OauthClient entity into the
  * OAuth-specific ClientData value object, acting as an anti-corruption layer.
  *
  * Every lookup is made from a tenant, the name on the {tenant} path segment (task 022): the
@@ -62,4 +62,12 @@ interface ClientStoreGateway
      * logout never redirects through the wildcards accepted for the authorization redirect.
      */
     public function allowsPostLogoutRedirect(string $tenant, string $clientId, string $redirectUri): bool;
+
+    /**
+     * Every login and post-logout redirect URI registered by the client, empty when it does not
+     * exist or is disabled. Used to recognise the origin of an application of the session.
+     *
+     * @return string[]
+     */
+    public function registeredRedirectUris(string $tenant, string $clientId): array;
 }

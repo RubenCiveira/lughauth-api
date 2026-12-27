@@ -7,6 +7,7 @@ use PHPUnit\Framework\TestCase;
 use Civi\Lughauth\Features\OAuth\Session\Application\OAuthCleanupScheduler;
 use Civi\Lughauth\Features\OAuth\Session\Application\CleanupResult;
 use Civi\Lughauth\Features\OAuth\Session\Domain\Gateway\SessionStoreGateway;
+use Civi\Lughauth\Features\OAuth\Session\Domain\SessionInfo;
 use Civi\Lughauth\Features\OAuth\TokenSecurity\Domain\Gateway\ReplayJtiGateway;
 use Civi\Lughauth\Features\OAuth\TokenSecurity\Domain\Gateway\TokenRevocationGateway;
 use Civi\Lughauth\Features\OAuth\TokenSecurity\Domain\ReplayPurpose;
@@ -177,11 +178,11 @@ final class OAuthCleanupSchedulerUnitTest extends TestCase
             public function addSessionClient(string $state, string $issuer, string $clientId): void
             {
             }
-            public function findActiveSessionIdBySid(string $sid, string $issuer): ?string
+            public function reissueSessionBySid(string $sid, string $issuer): ?string
             {
                 return null;
             }
-            public function findActiveSessionIdByCsid(string $csid, string $issuer): ?string
+            public function findActiveSessionByCsid(string $csid, string $issuer): ?SessionInfo
             {
                 return null;
             }
@@ -268,8 +269,9 @@ final class OAuthCleanupSchedulerUnitTest extends TestCase
             {
                 return null;
             }
-            public function markVerified(\Civi\Lughauth\Features\OAuth\WebAuthn\Domain\WebAuthnChallenge $c): void
+            public function markVerified(\Civi\Lughauth\Features\OAuth\WebAuthn\Domain\WebAuthnChallenge $c): bool
             {
+                return true;
             }
             public function purgeExpired(): void
             {

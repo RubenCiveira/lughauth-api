@@ -21,6 +21,9 @@ use Civi\Lughauth\Features\OAuth\WebAuthn\Domain\Exception\WebAuthnException;
  * alg=-257) public keys, covering the algorithms required by all major platform
  * authenticators. Public keys are returned as PEM-encoded SubjectPublicKeyInfo
  * structures so they can be stored and later passed directly to openssl_verify.
+ *
+ * Both ceremonies require user presence and user verification (PIN or biometrics on the
+ * authenticator): a passkey is then possession plus a second factor, enough to sign in alone.
  */
 class WebAuthnVerifier
 {
@@ -71,6 +74,10 @@ class WebAuthnVerifier
 
         if (!($flags & self::FLAG_UP)) {
             throw WebAuthnException::verificationFailed('user presence not set');
+        }
+        // PIN or biometrics on the authenticator: with possession, two factors by itself.
+        if (!($flags & self::FLAG_UV)) {
+            throw WebAuthnException::verificationFailed('user verification not set');
         }
 
         $signCount = $this->extractSignCount($authDataRaw);
@@ -126,6 +133,10 @@ class WebAuthnVerifier
         $flags = ord($authDataRaw[32]);
         if (!($flags & self::FLAG_UP)) {
             throw WebAuthnException::verificationFailed('user presence not set');
+        }
+        // PIN or biometrics on the authenticator: with possession, two factors by itself.
+        if (!($flags & self::FLAG_UV)) {
+            throw WebAuthnException::verificationFailed('user verification not set');
         }
 
         $signCount = $this->extractSignCount($authDataRaw);

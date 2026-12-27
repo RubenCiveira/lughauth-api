@@ -23,6 +23,8 @@ class SecurityPlugin extends MicroPlugin
      * Startup order for the RBAC cache refresh.
      */
     public const int STARTUP_ORDER = 1000;
+    /** The secrets are checked before every other startup process. */
+    public const int SECRETS_STARTUP_ORDER = -100000;
 
     /**
      * Binds the reversible secret storage port to the local key ring implementation, and the
@@ -51,6 +53,12 @@ class SecurityPlugin extends MicroPlugin
     #[Override]
     public function registerStartup(StartupProcessor $processor): void
     {
+        // Before anything else: outside dev and test the generic key and pepper of the code
+        // are refused (InsecureConfigurationException), so the deployment does not start.
+        $processor->register(function (ContainerInterface $container) {
+            $container->get(ReversibleSecretStorage::class);
+            $container->get(SecretDigester::class);
+        }, SecurityPlugin::SECRETS_STARTUP_ORDER);
         $processor->register(function (ContainerInterface $container) {
             $handler = $container->get(Handler::class);
             $handler->flush();

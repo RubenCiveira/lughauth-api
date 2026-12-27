@@ -12,9 +12,9 @@ use Throwable;
 use DateTimeImmutable;
 use Civi\Lughauth\Shared\Value\Random;
 use Civi\Lughauth\Shared\Security\SecretDigester;
-use Civi\Lughauth\Features\Access\Tenant\Domain\TenantRef;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
 use InvalidArgumentException;
-use Civi\Lughauth\Features\Access\Tenant\Domain\Gateway\TenantQueryRepositoryGateway;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\Gateway\TenantQueryRepositoryGateway;
 use Civi\Lughauth\Features\Access\DcrInitialAccessToken\Domain\DcrInitialAccessToken;
 use Civi\Lughauth\Features\Access\DcrInitialAccessToken\Domain\DcrInitialAccessTokenAttributes;
 use Civi\Lughauth\Features\Access\DcrInitialAccessToken\Domain\Gateway\DcrInitialAccessTokenCommandRepositoryGateway;
@@ -43,7 +43,7 @@ final class DcrInitialAccessTokenSqlAdapter implements DcrInitialAccessTokenGate
     public function __construct(
         private readonly PDO $pdo,
         private readonly SecretDigester $digester,
-        private readonly TrustedClientFinder $finder,
+        private readonly OauthClientFinder $finder,
         private readonly TenantQueryRepositoryGateway $tenants,
         private readonly DcrInitialAccessTokenCommandRepositoryGateway $writer,
     ) {

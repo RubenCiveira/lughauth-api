@@ -31,8 +31,9 @@ interface MagicLinkGateway
     public function findByHash(string $tokenHash, string $tenantId): ?MagicLink;
 
     /**
-     * Stamps the magic-link record with the current timestamp to mark it as consumed.
-     * Subsequent calls with the same uid must be silently ignored (idempotent).
+     * Stamps the magic-link record with the current timestamp to mark it as consumed, only if no
+     * one did before. True for the one call that consumed it: of two concurrent submissions of the
+     * same link only one goes on (OIDC-29).
      */
-    public function markUsed(string $uid): void;
+    public function markUsed(string $uid): bool;
 }

@@ -129,6 +129,9 @@ class StartupProcessor
                     $this->logger->error('Error with startup ' . $th->getMessage(), [
                         'trace' => $th->getTraceAsString()
                     ]);
+                    if ($th instanceof FatalStartupError) {
+                        throw $th;
+                    }
                 }
 
             }

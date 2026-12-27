@@ -9,6 +9,7 @@ use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Civi\Lughauth\Shared\Context;
 use Civi\Lughauth\Shared\Exception\UnauthorizedException;
+use Civi\Lughauth\Shared\Security\AccessTokenClaims;
 use Civi\Lughauth\Features\OAuth\Client\Application\ClientAuthenticator;
 use Civi\Lughauth\Features\OAuth\Client\Domain\ClientAuthPolicy;
 use Civi\Lughauth\Features\OAuth\Client\Domain\ClientCredentials;
@@ -29,7 +30,9 @@ use OpenApi\Attributes as OA;
  * the endpoint returns a JSON object with active=true and a set of standard JWT claims extracted
  * from the token payload (sub, scope, exp, iss, etc.). Otherwise (invalid, expired, revoked, of
  * another tenant, or an ID or refresh token) only {"active": false} is returned — no additional
- * information is disclosed to avoid leaking token metadata.
+ * information is disclosed to avoid leaking token metadata. A token bound to a DPoP key is
+ * reported active with token_type DPoP and its cnf.jkt (RFC 9449 §6.2), so the resource server
+ * can require the proof.
  *
  * Relationships: depends on AccessTokenPolicy for verification and ClientAuthenticator for client
  * authentication.
@@ -118,7 +121,8 @@ class IntrospectionController
         }
 
         try {
-            $payload = $this->policy->verify($tenant, $token);
+            // The binding is reported (cnf), not required: the resource server checks the proof.
+            $payload = $this->policy->verifyIgnoringBinding($tenant, $token);
         } catch (UnauthorizedException) {
             return $this->jsonResponse($response, ['active' => false]);
         }
@@ -137,7 +141,12 @@ class IntrospectionController
         }
         $this->setIfNotEmpty($response, 'scope', $scope);
         $this->setIfNotEmpty($response, 'client_id', $payload['azp'] ?? null);
-        $this->setIfNotEmpty($response, 'token_type', $payload['typ'] ?? 'Bearer');
+        $jkt = AccessTokenClaims::boundKey($payload);
+        // A token bound to a DPoP key is a DPoP token, and the key is reported (RFC 9449 §6.2).
+        $this->setIfNotEmpty($response, 'token_type', $jkt !== null ? 'DPoP' : ($payload['typ'] ?? 'Bearer'));
+        if ($jkt !== null) {
+            $response['cnf'] = ['jkt' => $jkt];
+        }
         $this->setIfNotEmpty($response, 'exp', $payload['exp'] ?? null);
         $this->setIfNotEmpty($response, 'iat', $payload['iat'] ?? null);
         $this->setIfNotEmpty($response, 'nbf', $payload['nbf'] ?? null);

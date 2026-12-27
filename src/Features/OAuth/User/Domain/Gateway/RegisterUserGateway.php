@@ -28,7 +28,7 @@ interface RegisterUserGateway
      * Used by the HTTP driver to conditionally render the registration form without
      * exposing tenant configuration to the presentation layer.
      */
-    public function allowRegister(string $tenant): bool;
+    public function selfRegistrationEnabled(string $tenant): bool;
 
     /**
      * Returns the terms-of-service text the user must accept before registering, or null.

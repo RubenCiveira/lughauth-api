@@ -7,7 +7,7 @@ namespace Civi\Lughauth\Features\Access\UserGroupMembership\Infrastructure\Drive
 
 use OpenApi\Attributes as OA;
 
-#[OA\Schema(title: "User group membership", description: "user-group-membership")]
+#[OA\Schema(title: "User group membership", description: "Groups a user belongs to, globally or for a specific resource server or client; published in the tokens.")]
 class UserGroupMembershipApiListDTO
 {
     #[OA\Property(

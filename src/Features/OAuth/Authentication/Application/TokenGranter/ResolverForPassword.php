@@ -8,6 +8,8 @@ namespace Civi\Lughauth\Features\OAuth\Authentication\Application\TokenGranter;
 use Override;
 use Civi\Lughauth\Features\OAuth\Authentication\Domain\AuthenticationRequest;
 use Civi\Lughauth\Features\OAuth\Authentication\Domain\AuthenticationResult;
+use Civi\Lughauth\Features\OAuth\Authentication\Domain\Exception\LoginException;
+use Civi\Lughauth\Features\OAuth\Common\Application\FailedAttemptsByIp;
 use Civi\Lughauth\Features\OAuth\User\Application\Usecase\LoginUsecase;
 
 /**
@@ -19,11 +21,18 @@ use Civi\Lughauth\Features\OAuth\User\Application\Usecase\LoginUsecase;
  *
  * Authentication is fully delegated to LoginUsecase, which applies the same validation rules
  * and security policies (lockout, MFA requirements, etc.) as the interactive login flow.
+ *
+ * The login rejects an unknown user or a wrong password by throwing a LoginException: it is turned
+ * into a failed result here, so the token endpoint answers invalid_grant (RFC 6749 §5.2) and a
+ * wrong password counts for the limit per IP (OIDC-07). Both answer the same, so the endpoint does
+ * not tell which accounts exist.
  */
 class ResolverForPassword implements TokenGranterStrategy
 {
-    public function __construct(private readonly LoginUsecase $userLoginGateway)
-    {
+    public function __construct(
+        private readonly LoginUsecase $userLoginGateway,
+        private readonly FailedAttemptsByIp $attempts
+    ) {
 
     }
 
@@ -44,6 +53,21 @@ class ResolverForPassword implements TokenGranterStrategy
     #[Override]
     public function authenticate(string $tenant, AuthenticationRequest $client, array $params): AuthenticationResult
     {
-        return $this->userLoginGateway->validatedUserData($tenant, $params['username'], $params['password'], $client);
+        // The limit per IP of the HTML login also covers this grant (OIDC-07).
+        if ($this->attempts->exhausted($tenant)) {
+            return AuthenticationResult::wrongCredentials($tenant, '');
+        }
+        try {
+            $result = $this->userLoginGateway->validatedUserData($tenant, $params['username'], $params['password'], $client);
+        } catch (LoginException $ex) {
+            $result = $ex->auth;
+        }
+        if ($result->error === AuthenticationResult::ERR_WRONG_CREDENTIAL) {
+            $this->attempts->failed($tenant);
+        }
+        if (in_array($result->error, [AuthenticationResult::ERR_WRONG_CREDENTIAL, AuthenticationResult::ERR_UNKNOW_USER], true)) {
+            return AuthenticationResult::wrongCredentials($tenant, '');
+        }
+        return $result;
     }
 }

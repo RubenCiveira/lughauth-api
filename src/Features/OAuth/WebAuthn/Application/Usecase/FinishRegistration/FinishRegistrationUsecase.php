@@ -7,9 +7,11 @@ namespace Civi\Lughauth\Features\OAuth\WebAuthn\Application\Usecase\FinishRegist
 
 use DateTimeImmutable;
 use Ramsey\Uuid\Uuid;
-use Civi\Lughauth\Features\Access\User\Domain\Gateway\UserQueryRepositoryGateway;
-use Civi\Lughauth\Features\Access\Tenant\Domain\Gateway\TenantQueryRepositoryGateway;
+use Civi\Lughauth\Features\Identity\User\Domain\Gateway\UserQueryRepositoryGateway;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\Gateway\TenantQueryRepositoryGateway;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
 use Civi\Lughauth\Features\OAuth\WebAuthn\Domain\WebAuthnCredential;
+use Civi\Lughauth\Features\OAuth\WebAuthn\Domain\Gateway\PasskeyNoticeGateway;
 use Civi\Lughauth\Features\OAuth\WebAuthn\Domain\Gateway\WebAuthnChallengeGateway;
 use Civi\Lughauth\Features\OAuth\WebAuthn\Domain\Gateway\WebAuthnCredentialGateway;
 use Civi\Lughauth\Features\OAuth\WebAuthn\Domain\Exception\WebAuthnException;
@@ -27,6 +29,9 @@ use Civi\Lughauth\Shared\Exception\NotFoundException;
  * human-readable device name may be supplied by the client to help the user manage
  * their registered passkeys. After this call returns, the user may authenticate
  * using the newly registered passkey through the authentication ceremony.
+ *
+ * The challenge is single use and belongs to the user it was handed to: the caller passes the
+ * user of the browser session, never a user named in the request.
  */
 final class FinishRegistrationUsecase
 {
@@ -36,6 +41,7 @@ final class FinishRegistrationUsecase
         private readonly WebAuthnChallengeGateway $challengeGateway,
         private readonly WebAuthnCredentialGateway $credentialGateway,
         private readonly WebAuthnVerifier $verifier,
+        private readonly PasskeyNoticeGateway $notices,
     ) {
     }
 
@@ -47,6 +53,7 @@ final class FinishRegistrationUsecase
     public function finish(
         string $challengeId,
         string $tenantName,
+        string $sessionUserUid,
         array $clientCredential,
         string $origin,
         string $rpId,
@@ -69,14 +76,26 @@ final class FinishRegistrationUsecase
             throw WebAuthnException::verificationFailed('wrong challenge type');
         }
 
+        if ($challenge->verified) {
+            throw WebAuthnException::challengeUsed();
+        }
+
         $userUid = $challenge->userUid ?? '';
+        // The challenge was handed to the user of the session: no one else may answer it.
+        if ($userUid === '' || $userUid !== $sessionUserUid) {
+            throw WebAuthnException::verificationFailed('challenge of another user');
+        }
         $user = $this->users->findOneByUid($userUid);
         if (!$user) {
             throw new NotFoundException('user ' . $userUid);
         }
 
         $result = $this->verifier->verifyRegistration($clientCredential, $challenge->challenge, $origin, $rpId);
+        if (!$this->challengeGateway->markVerified($challenge->markVerified($userUid, (string) $user->getName()))) {
+            throw WebAuthnException::challengeUsed();
+        }
 
+        $now = new DateTimeImmutable();
         $this->credentialGateway->store(new WebAuthnCredential(
             uid: Uuid::uuid4()->toString(),
             tenantId: $tenantId,
@@ -88,9 +107,14 @@ final class FinishRegistrationUsecase
             aaguid: $result['aaguid'] ?? null,
             deviceName: $deviceName,
             transports: $result['transports'] ?? null,
-            createdAt: new DateTimeImmutable(),
+            createdAt: $now,
             lastUsedAt: null,
             enabled: true,
         ));
+        // The owner learns of every new passkey (OIDC-22).
+        $email = (string) $user->getEmail();
+        if ($email !== '') {
+            $this->notices->passkeyAdded(new TenantRef($tenantId), $email, (string) $user->getName(), $deviceName, $now);
+        }
     }
 }

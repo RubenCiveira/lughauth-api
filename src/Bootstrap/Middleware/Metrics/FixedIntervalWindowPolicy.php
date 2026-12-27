@@ -39,6 +39,14 @@ final class FixedIntervalWindowPolicy implements TimeWindowPolicy
             return false;
         }
 
+        // Inside the window nothing is opened: the file is rewritten when the window expires, so its
+        // modification time is the start of the current window (a stat instead of an exclusive lock
+        // that every request of every worker would queue on).
+        $modified = @filemtime($lockFile);
+        if ($modified !== false && $modified <= $now + 300 && ($now - $modified) < $interval) {
+            return false;
+        }
+
         // Abre/crea sin truncar
         $h = @fopen($lockFile, 'c+'); // crea si no existe
         if (!$h) {

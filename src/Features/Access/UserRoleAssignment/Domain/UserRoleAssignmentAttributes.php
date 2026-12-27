@@ -7,8 +7,8 @@ namespace Civi\Lughauth\Features\Access\UserRoleAssignment\Domain;
 
 use Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\ValueObject\Holder\UserRoleAssignmentUidAttributeHolder;
 use Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\ValueObject\Holder\UserRoleAssignmentUserAttributeHolder;
-use Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\ValueObject\Holder\UserRoleAssignmentRelyingPartyAttributeHolder;
-use Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\ValueObject\Holder\UserRoleAssignmentTrustedClientAttributeHolder;
+use Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\ValueObject\Holder\UserRoleAssignmentResourceServerAttributeHolder;
+use Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\ValueObject\Holder\UserRoleAssignmentOauthClientAttributeHolder;
 use Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\ValueObject\Holder\UserRoleAssignmentRolesAttributeHolder;
 use Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\ValueObject\Holder\UserRoleAssignmentVersionAttributeHolder;
 use Civi\Lughauth\Shared\Value\Validation\ConstraintFailList;
@@ -17,16 +17,16 @@ class UserRoleAssignmentAttributes
 {
     use UserRoleAssignmentUidAttributeHolder;
     use UserRoleAssignmentUserAttributeHolder;
-    use UserRoleAssignmentRelyingPartyAttributeHolder;
-    use UserRoleAssignmentTrustedClientAttributeHolder;
+    use UserRoleAssignmentResourceServerAttributeHolder;
+    use UserRoleAssignmentOauthClientAttributeHolder;
     use UserRoleAssignmentRolesAttributeHolder;
     use UserRoleAssignmentVersionAttributeHolder;
 
     private const array UNSETS = [
       'uid' => 'unsetUid',
       'user' => 'unsetUser',
-      'relyingParty' => 'unsetRelyingParty',
-      'trustedClient' => 'unsetTrustedClient',
+      'resourceServer' => 'unsetResourceServer',
+      'oauthClient' => 'unsetOauthClient',
       'roles' => 'unsetRoles',
       'version' => 'unsetVersion',
     ];
@@ -36,8 +36,8 @@ class UserRoleAssignmentAttributes
         $errors = new ConstraintFailList();
         $uid = $this->uidTryBuildInitial($errors);
         $user = $this->userTryBuildInitial($errors);
-        $relyingParty = $this->relyingPartyTryBuildInitial($errors);
-        $trustedClient = $this->trustedClientTryBuildInitial($errors);
+        $resourceServer = $this->resourceServerTryBuildInitial($errors);
+        $oauthClient = $this->oauthClientTryBuildInitial($errors);
         $roles = $this->rolesTryBuildInitial($errors);
         $version = $this->versionTryBuildInitial($errors);
         if ($errors->hasErrors()) {
@@ -49,8 +49,8 @@ class UserRoleAssignmentAttributes
         return new UserRoleAssignment(
             uid: $uid,
             user: $user,
-            relyingParty: $relyingParty,
-            trustedClient: $trustedClient,
+            resourceServer: $resourceServer,
+            oauthClient: $oauthClient,
             roles: $roles,
             version: $version,
         );
@@ -61,8 +61,8 @@ class UserRoleAssignmentAttributes
         $errorsList = new ConstraintFailList();
         $this->withAssertedUidRules($value, $errorsList);
         $this->withAssertedUserRules($value, $errorsList);
-        $this->withAssertedRelyingPartyRules($value, $errorsList);
-        $this->withAssertedTrustedClientRules($value, $errorsList);
+        $this->withAssertedResourceServerRules($value, $errorsList);
+        $this->withAssertedOauthClientRules($value, $errorsList);
         $this->withAssertedRolesRules($value, $errorsList);
         $this->withAssertedVersionRules($value, $errorsList);
         if ($errorsList->hasErrors()) {
@@ -80,8 +80,8 @@ class UserRoleAssignmentAttributes
     {
         $this->withDefaultUid();
         $this->withDefaultUser();
-        $this->withDefaultRelyingParty();
-        $this->withDefaultTrustedClient();
+        $this->withDefaultResourceServer();
+        $this->withDefaultOauthClient();
         $this->withDefaultRoles();
         $this->withDefaultVersion();
         return $this;

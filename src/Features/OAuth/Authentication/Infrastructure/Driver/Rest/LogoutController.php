@@ -5,9 +5,10 @@ declare(strict_types=1);
 
 namespace Civi\Lughauth\Features\OAuth\Authentication\Infrastructure\Driver\Rest;
 
+use Civi\Lughauth\Features\OAuth\Authentication\Infrastructure\Driver\Html\Services\CspNonce;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
-use Civi\Lughauth\Features\Access\TrustedClient\Domain\TrustedClient;
+use Civi\Lughauth\Features\Access\OauthClient\Domain\OauthClient;
 use Civi\Lughauth\Features\OAuth\Authentication\Application\BackChannelLogoutDispatcher;
 use Civi\Lughauth\Features\OAuth\Authentication\Application\IdTokenHintVerifier;
 use Civi\Lughauth\Features\OAuth\Authentication\Application\SessionManager;
@@ -16,7 +17,7 @@ use Civi\Lughauth\Features\OAuth\Client\Application\ClientAuthenticator;
 use Civi\Lughauth\Features\OAuth\Client\Domain\ClientAuthPolicy;
 use Civi\Lughauth\Features\OAuth\Client\Domain\ClientCredentials;
 use Civi\Lughauth\Features\OAuth\Client\Domain\Gateway\ClientStoreGateway;
-use Civi\Lughauth\Features\OAuth\Client\Infrastructure\Driven\TrustedClientFinder;
+use Civi\Lughauth\Features\OAuth\Client\Infrastructure\Driven\OauthClientFinder;
 use Civi\Lughauth\Features\OAuth\Authentication\Domain\ValueObject\UiLocale;
 use Civi\Lughauth\Features\OAuth\Authentication\Infrastructure\Driver\Html\Services\OidcCookieManager;
 use Civi\Lughauth\Features\OAuth\Theme\Application\DecorateHtml;
@@ -53,7 +54,7 @@ use OpenApi\Attributes as OA;
  *
  * Relationships: depends on SessionManager and SessionStoreGateway for session lookup and
  * removal, ClientStoreGateway for the post-logout redirect URIs, ClientAuthenticator for revocation, IdTokenHintVerifier for the id_token_hint,
- * RevokeTokenUsecase for revocation, TrustedClientFinder for the participants' logout URIs, and
+ * RevokeTokenUsecase for revocation, OauthClientFinder for the participants' logout URIs, and
  * BackChannelLogoutDispatcher for back-channel notifications.
  */
 class LogoutController
@@ -69,11 +70,12 @@ class LogoutController
         private readonly ClientAuthenticator $authenticator,
         private readonly IdTokenHintVerifier $hints,
         private readonly RevokeTokenUsecase $revokeTokenUsecase,
-        private readonly TrustedClientFinder $trustedClients,
+        private readonly OauthClientFinder $oauthClients,
         private readonly BackChannelLogoutDispatcher $backChannelLogout,
         private readonly DecorateHtml $decorator,
         private readonly MessageProvider $messages,
         private readonly OidcCookieManager $cookies,
+        private readonly CspNonce $nonce,
     ) {
     }
 
@@ -179,11 +181,11 @@ class LogoutController
         // Collect the participants' front-channel URIs and render iframe page if any are registered
         $frontChannelUris = [];
         foreach ($participants as $client) {
-            $uri = $client->getFrontChannelLogoutUri();
+            $uri = $client->getFrontchannelLogoutUri();
             if (!$client->isEnabled() || $uri === null || $uri === '') {
                 continue;
             }
-            if ($client->isFrontChannelLogoutSessionRequired()) {
+            if ($client->isFrontchannelLogoutSessionRequired()) {
                 $uri .= (str_contains($uri, '?') ? '&' : '?') . http_build_query(['iss' => $issuer, 'sid' => $sid]);
             }
             $frontChannelUris[] = $uri;
@@ -276,13 +278,13 @@ class LogoutController
      * Resolves the RPs that opened or joined the session through SSO, as seen from the session's
      * tenant: its own clients and the global ones, never a client of another tenant (task 022).
      *
-     * @return TrustedClient[]
+     * @return OauthClient[]
      */
     private function participants(string $tenant, SessionInfo $session): array
     {
         $clients = [];
         foreach ($session->clients() as $code) {
-            $client = $this->trustedClients->findForTenantName($tenant, $code);
+            $client = $this->oauthClients->findForTenantName($tenant, $code);
             if ($client !== null) {
                 $clients[] = $client;
             }
@@ -377,6 +379,7 @@ class LogoutController
             $redirectTarget .= $sep . 'state=' . urlencode($state);
         }
         $redirectTarget = htmlspecialchars($redirectTarget, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        $nonce = $this->nonce->attribute();
 
         $html = <<<HTML
         <!DOCTYPE html>
@@ -384,7 +387,7 @@ class LogoutController
         <head><meta charset="UTF-8"><title>Logging out…</title></head>
         <body>
         {$iframes}
-        <script>
+        <script{$nonce}>
         setTimeout(function () { window.location.replace("{$redirectTarget}"); }, 2000);
         </script>
         </body>

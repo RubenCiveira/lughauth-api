@@ -58,6 +58,62 @@ final class PdoFileStorageUnitTest extends TestCase
     }
 
     /**
+     * Ensures a two-step upload is readable and committable only once its bytes arrive.
+     */
+    public function testTwoStepUpload(): void
+    {
+        /* Arrange: build a SQLite-backed storage. */
+        $pdo = $this->createSqlite();
+        $storage = new PdoFileStorage($pdo);
+
+        /* Act: reserve the upload and try to read it before the bytes arrive. */
+        $ticket = $storage->prepareTempUpload('plan.png', 'image/png', 7);
+        $beforeBytes = $storage->retrieveTempFile($ticket->key);
+
+        $stream = fopen('php://temp', 'r+');
+        fwrite($stream, 'payload');
+        rewind($stream);
+        $received = $storage->receiveTempUpload($ticket->key, $stream);
+        $again = $storage->receiveTempUpload($ticket->key, $stream);
+        $temp = $storage->retrieveTempFile($ticket->key);
+        $storage->commitContent($ticket->key);
+        $file = $storage->retrieveFile($ticket->key);
+
+        /* Assert: the reservation has no direct url and works once received. */
+        $this->assertNull($ticket->uploadUrl);
+        $this->assertSame('PUT', $ticket->method);
+        $this->assertGreaterThan(time() * 1000, $ticket->expiresAt);
+        $this->assertNull($beforeBytes);
+        $this->assertTrue($received);
+        $this->assertFalse($again);
+        $this->assertNotNull($temp);
+        $this->assertSame('plan.png', $temp->name);
+        $this->assertSame('image/png', $temp->mime);
+        $this->assertNotNull($file);
+
+        fclose($stream);
+    }
+
+    /**
+     * Ensures a reservation without bytes is not committed.
+     */
+    public function testReservationWithoutBytesIsNotCommitted(): void
+    {
+        /* Arrange: reserve an upload without sending its bytes. */
+        $pdo = $this->createSqlite();
+        $storage = new PdoFileStorage($pdo);
+        $ticket = $storage->prepareTempUpload('plan.png', 'image/png', null);
+
+        /* Act: commit it. */
+        $storage->commitContent($ticket->key);
+        $row = $pdo->query("SELECT temp FROM _filestorer WHERE code = '{$ticket->key->key}'")->fetch(PDO::FETCH_ASSOC);
+
+        /* Assert: it stays pending and cannot be read as a file. */
+        $this->assertSame(2, (int) $row['temp']);
+        $this->assertNull($storage->retrieveFile($ticket->key));
+    }
+
+    /**
      * Ensures temp overflow cleanup removes excess entries.
      */
     public function testClearTempRemovesOverflow(): void

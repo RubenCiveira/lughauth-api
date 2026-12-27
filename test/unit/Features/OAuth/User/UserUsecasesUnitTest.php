@@ -12,7 +12,7 @@ use Civi\Lughauth\Features\OAuth\User\Domain\Gateway\RegisterUserGateway;
 use Civi\Lughauth\Features\OAuth\User\Domain\Gateway\UserRegistrationMailGateway;
 use Civi\Lughauth\Features\OAuth\User\Domain\RecoveryNotificationData;
 use Civi\Lughauth\Features\OAuth\User\Domain\RegistrationNotificationData;
-use Civi\Lughauth\Features\Access\Tenant\Domain\TenantRef;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
 
 final class UserUsecasesUnitTest extends TestCase
 {
@@ -81,9 +81,9 @@ final class UserUsecasesUnitTest extends TestCase
 
     public function test_register_user_allow_register_delegates(): void
     {
-        $gateway = $this->makeRegisterUserGateway(allowRegister: true);
+        $gateway = $this->makeRegisterUserGateway(selfRegistrationEnabled: true);
         $usecase = new RegisterUserUsecase($gateway, $this->makeRegistrationMailer());
-        $this->assertTrue($usecase->allowRegister('tenant'));
+        $this->assertTrue($usecase->selfRegistrationEnabled('tenant'));
     }
 
     public function test_register_user_get_register_consent_delegates(): void
@@ -175,7 +175,7 @@ final class UserUsecasesUnitTest extends TestCase
             public function __construct(private $onSend)
             {
             }
-            public function sendPasswordRecovery(string $toEmail, string $userName, \Civi\Lughauth\Features\Access\Tenant\Domain\TenantRef $tenant, string $recoveryUrl, \DateTimeImmutable $expiresAt): void
+            public function sendPasswordRecovery(string $toEmail, string $userName, \Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef $tenant, string $recoveryUrl, \DateTimeImmutable $expiresAt): void
             {
                 if ($this->onSend) {
                     ($this->onSend)();
@@ -185,22 +185,22 @@ final class UserUsecasesUnitTest extends TestCase
     }
 
     private function makeRegisterUserGateway(
-        bool $allowRegister = false,
+        bool $selfRegistrationEnabled = false,
         ?string $registerConsent = null,
         ?RegistrationNotificationData $requestResult = null,
         ?string $verifyResult = null,
     ): RegisterUserGateway {
-        return new class ($allowRegister, $registerConsent, $requestResult, $verifyResult) implements RegisterUserGateway {
+        return new class ($selfRegistrationEnabled, $registerConsent, $requestResult, $verifyResult) implements RegisterUserGateway {
             public function __construct(
-                private bool $allowRegister,
+                private bool $selfRegistrationEnabled,
                 private ?string $registerConsent,
                 private ?RegistrationNotificationData $requestResult,
                 private ?string $verifyResult,
             ) {
             }
-            public function allowRegister(string $tenant): bool
+            public function selfRegistrationEnabled(string $tenant): bool
             {
-                return $this->allowRegister;
+                return $this->selfRegistrationEnabled;
             }
             public function getRegisterConsent(string $tenant): ?string
             {
@@ -223,7 +223,7 @@ final class UserUsecasesUnitTest extends TestCase
             public function __construct(private $onSend)
             {
             }
-            public function sendRegistrationVerification(string $toEmail, string $userName, \Civi\Lughauth\Features\Access\Tenant\Domain\TenantRef $tenant, string $activateUrl): void
+            public function sendRegistrationVerification(string $toEmail, string $userName, \Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef $tenant, string $activateUrl): void
             {
                 if ($this->onSend) {
                     ($this->onSend)();

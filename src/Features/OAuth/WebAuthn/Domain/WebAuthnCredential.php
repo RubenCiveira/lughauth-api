@@ -77,6 +77,8 @@ final class WebAuthnCredential
          * for audit history but must not be accepted during authentication ceremonies.
          */
         public readonly bool $enabled,
+        /** Name the user sees, unique among the credentials of the user; null until stored. */
+        public readonly ?string $name = null,
     ) {
     }
 
@@ -100,6 +102,7 @@ final class WebAuthnCredential
             createdAt: $this->createdAt,
             lastUsedAt: $lastUsedAt,
             enabled: $this->enabled,
+            name: $this->name,
         );
     }
 }

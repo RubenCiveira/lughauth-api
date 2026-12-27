@@ -8,10 +8,10 @@ namespace Civi\Lughauth\Features\Access\UserRoleAssignment\Domain;
 use Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\ValueObject\UserRoleAssignmentUidVO;
 use Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\ValueObject\UserRoleAssignmentUserVO;
 use Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\ValueObject\Accessor\UserRoleAssignmentUserAccessor;
-use Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\ValueObject\UserRoleAssignmentRelyingPartyVO;
-use Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\ValueObject\Accessor\UserRoleAssignmentRelyingPartyAccessor;
-use Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\ValueObject\UserRoleAssignmentTrustedClientVO;
-use Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\ValueObject\Accessor\UserRoleAssignmentTrustedClientAccessor;
+use Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\ValueObject\UserRoleAssignmentResourceServerVO;
+use Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\ValueObject\Accessor\UserRoleAssignmentResourceServerAccessor;
+use Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\ValueObject\UserRoleAssignmentOauthClientVO;
+use Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\ValueObject\Accessor\UserRoleAssignmentOauthClientAccessor;
 use Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\ValueObject\UserRoleAssignmentRolesListRef;
 use Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\ValueObject\UserRoleAssignmentRolesVO;
 use Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\ValueObject\Accessor\UserRoleAssignmentRolesAccessor;
@@ -20,15 +20,15 @@ use Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\ValueObject\Accessor
 use Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\Event\UserRoleAssignmentCreateEvent;
 use Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\Event\UserRoleAssignmentUpdateEvent;
 use Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\Event\UserRoleAssignmentDeleteEvent;
-use Civi\Lughauth\Features\Access\User\Domain\UserRef;
-use Civi\Lughauth\Features\Access\RelyingParty\Domain\RelyingPartyRef;
-use Civi\Lughauth\Features\Access\TrustedClient\Domain\TrustedClientRef;
+use Civi\Lughauth\Features\Identity\User\Domain\UserRef;
+use Civi\Lughauth\Features\Access\ResourceServer\Domain\ResourceServerRef;
+use Civi\Lughauth\Features\Access\OauthClient\Domain\OauthClientRef;
 
 class UserRoleAssignment extends UserRoleAssignmentRef
 {
     use UserRoleAssignmentUserAccessor;
-    use UserRoleAssignmentRelyingPartyAccessor;
-    use UserRoleAssignmentTrustedClientAccessor;
+    use UserRoleAssignmentResourceServerAccessor;
+    use UserRoleAssignmentOauthClientAccessor;
     use UserRoleAssignmentRolesAccessor;
     use UserRoleAssignmentVersionAccessor;
     private array $recordedEvents = [];
@@ -37,14 +37,14 @@ class UserRoleAssignment extends UserRoleAssignmentRef
         UserRoleAssignmentUidVO|string $uid,
         UserRoleAssignmentUserVO|UserRef $user,
         UserRoleAssignmentRolesVO|UserRoleAssignmentRolesListRef| array |null $roles,
-        UserRoleAssignmentRelyingPartyVO|RelyingPartyRef|null $relyingParty = null,
-        UserRoleAssignmentTrustedClientVO|TrustedClientRef|null $trustedClient = null,
+        UserRoleAssignmentResourceServerVO|ResourceServerRef|null $resourceServer = null,
+        UserRoleAssignmentOauthClientVO|OauthClientRef|null $oauthClient = null,
         UserRoleAssignmentVersionVO|int|null $version = null,
     ) {
         parent::__construct($uid);
         $this->_user = UserRoleAssignmentUserVO::from($user);
-        $this->_relyingParty = null === $relyingParty ? UserRoleAssignmentRelyingPartyVO::empty() : UserRoleAssignmentRelyingPartyVO::from($relyingParty);
-        $this->_trustedClient = null === $trustedClient ? UserRoleAssignmentTrustedClientVO::empty() : UserRoleAssignmentTrustedClientVO::from($trustedClient);
+        $this->_resourceServer = null === $resourceServer ? UserRoleAssignmentResourceServerVO::empty() : UserRoleAssignmentResourceServerVO::from($resourceServer);
+        $this->_oauthClient = null === $oauthClient ? UserRoleAssignmentOauthClientVO::empty() : UserRoleAssignmentOauthClientVO::from($oauthClient);
         $this->_roles = UserRoleAssignmentRolesVO::from($roles);
         $this->_version = null === $version ? UserRoleAssignmentVersionVO::empty() : UserRoleAssignmentVersionVO::from($version);
     }
@@ -52,8 +52,8 @@ class UserRoleAssignment extends UserRoleAssignmentRef
     {
         $value = clone $this;
         $value->_user = $values->getUserOrCurrent($this->_user);
-        $value->_relyingParty = $values->getRelyingPartyOrCurrent($this->_relyingParty);
-        $value->_trustedClient = $values->getTrustedClientOrCurrent($this->_trustedClient);
+        $value->_resourceServer = $values->getResourceServerOrCurrent($this->_resourceServer);
+        $value->_oauthClient = $values->getOauthClientOrCurrent($this->_oauthClient);
         $value->_roles = $values->getRolesOrCurrent($this->_roles);
         $value->_version = $values->getVersionOrCurrent($this->_version);
         return $value;
@@ -85,13 +85,13 @@ class UserRoleAssignment extends UserRoleAssignmentRef
         $data = [];
         $data['uid'] = $this->uid();
         $data['user'] = [ '$ref' => $this->getUser()->uid() ];
-        $relyingParty = $this->getRelyingParty();
-        if (null !== $relyingParty) {
-            $data['relyingParty'] = ['$ref' => $relyingParty->uid() ];
+        $resourceServer = $this->getResourceServer();
+        if (null !== $resourceServer) {
+            $data['resourceServer'] = ['$ref' => $resourceServer->uid() ];
         }
-        $trustedClient = $this->getTrustedClient();
-        if (null !== $trustedClient) {
-            $data['trustedClient'] = ['$ref' => $trustedClient->uid() ];
+        $oauthClient = $this->getOauthClient();
+        if (null !== $oauthClient) {
+            $data['oauthClient'] = ['$ref' => $oauthClient->uid() ];
         }
         $roles = $this->getRoles();
         if (null !== $roles) {
@@ -117,8 +117,8 @@ class UserRoleAssignment extends UserRoleAssignmentRef
         return (new UserRoleAssignmentAttributes())
           ->uid($this->uid())
           ->user($this->_user)
-          ->relyingParty($this->_relyingParty)
-          ->trustedClient($this->_trustedClient)
+          ->resourceServer($this->_resourceServer)
+          ->oauthClient($this->_oauthClient)
           ->roles($this->_roles)
           ->version($this->_version);
     }

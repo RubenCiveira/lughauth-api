@@ -18,6 +18,7 @@ use Civi\Lughauth\Features\OAuth\Authentication\Domain\StepName;
 use Civi\Lughauth\Features\OAuth\Authentication\Domain\StepResult;
 use Civi\Lughauth\Features\OAuth\Authentication\Domain\Exception\LoginException;
 use Civi\Lughauth\Shared\Infrastructure\Translation\MessageProvider;
+use Civi\Lughauth\Shared\Security\ReversibleSecretStorage;
 
 /**
  * Login step form for enrolling a new TOTP-based multi-factor authentication device.
@@ -25,33 +26,41 @@ use Civi\Lughauth\Shared\Infrastructure\Translation\MessageProvider;
  * This form is shown when the authentication pipeline determines that the user must set up
  * MFA for the first time (ERR_NEW_MFA_REQUIRED). It retrieves a fresh TOTP seed from
  * PublicMfa, optionally presenting a QR-code image and a textual seed to the user for
- * import into an authenticator app. The seed is encrypted and round-tripped through the
- * form so the server can verify the first OTP code without persisting the seed prematurely.
+ * import into an authenticator app. The seed is round-tripped through the form so the server
+ * can verify the first OTP code without persisting it prematurely, sealed with the server key
+ * (ReversibleSecretStorage) for this tenant and user and for ENROLMENT_SECONDS: the browser can
+ * neither read another seed into the field nor choose its own, since it does not have that key
+ * (OIDC-05; before, it was ciphered with the key the page itself published).
  *
  * Only after the user submits a valid OTP code that matches the seed is the seed persisted
  * and the MFA challenge marked as satisfied. A reset button on the form allows generating a
  * new seed if the user needs to restart enrollment.
  *
  * Relationships: uses PublicMfa to generate and verify TOTP data, AuthenticateUser for
- * post-enrolment pre-authentication, HtmlSecurer for encryption and CSRF injection, and
+ * post-enrolment pre-authentication, ReversibleSecretStorage for the seed, HtmlSecurer for CSRF
+ * injection, and
  * DecorateHtml for themed page output.
  */
 class NewMfaForm implements StepForm
 {
+    /** How long a seed shown for enrolment can be confirmed. */
+    private const int ENROLMENT_SECONDS = 600;
+
     public function __construct(
         private readonly MessageProvider $messages,
         private readonly AuthenticateUser $authenticator,
         private readonly PublicMfa $publicMfa,
         private readonly DecorateHtml $decorator,
-        private readonly HtmlSecurer $securer
+        private readonly HtmlSecurer $securer,
+        private readonly ReversibleSecretStorage $secrets,
     ) {
     }
 
     /**
      * Renders the MFA enrollment page with a QR code or seed text and the OTP input field.
      *
-     * Fetches a new TOTP seed from PublicMfa, encrypts it for safe round-tripping in the
-     * hidden form field, and emits the QR/message if provided, together with an input for
+     * Fetches a new TOTP seed from PublicMfa, seals it with the server key for the hidden form
+     * field, and emits the QR/message if provided, together with an input for
      * the verification code and a back link.
      */
     #[Override]
@@ -86,7 +95,7 @@ class NewMfaForm implements StepForm
         );
 
         $error = $error !== '' ? '<p class="error">' . $error . '</p>' : '';
-        $seed = $this->securer->encrypt($token->seed);
+        $seed = htmlspecialchars($this->sealSeed($input->context->tenant, $input->challenges->username ?? '', $token->seed), ENT_QUOTES);
         $message = $token->message !== null && $token->message !== '' ? "<h2>" . $token->message . "</h2>" : "";
         $image = $token->image !== null && $token->image !== '' ? "<img src=\"" . $token->image . "\" />" : "";
 
@@ -130,7 +139,7 @@ class NewMfaForm implements StepForm
     /**
      * Verifies the submitted OTP code against the round-tripped seed and finalises MFA enrolment.
      *
-     * Decrypts the hidden seed field, validates the OTP via PublicMfa, and if successful
+     * Opens the sealed seed of the hidden field, validates the OTP via PublicMfa, and if successful
      * persists the seed and marks the MFA challenge as satisfied before calling preAuthenticate.
      * Throws LoginException with a wrong-code result when validation fails.
      */
@@ -139,7 +148,7 @@ class NewMfaForm implements StepForm
     {
         $this->assertEnrolmentPending($input);
         $csid = (string) ($input->body['csid'] ?? '');
-        $seed = isset($input->body['seed']) ? $this->securer->decrypt((string) $input->body['seed']) : '';
+        $seed = $this->openSeed($input->context->tenant, $input->challenges->username ?? '', (string) ($input->body['seed'] ?? ''));
         $code = $input->body['mfa_code'] ?? '';
 
         if ($seed !== null && $seed !== '' && $this->publicMfa->verifyNewOpt($input->context->tenant, $input->challenges->username ?? '', $seed, $code)) {
@@ -173,5 +182,35 @@ class NewMfaForm implements StepForm
         if (!$input->challenges->isIdentified() || !$this->authenticator->mfaEnrolmentPending($tenant, $username, $mfaRequested)) {
             throw new LoginException(auth: AuthenticationResult::wrongCredentials($tenant, $username));
         }
+    }
+
+    /** The seed sealed for this tenant and user, with the moment it stops being accepted. */
+    private function sealSeed(string $tenant, string $username, string $seed): string
+    {
+        return $this->secrets->seal(
+            (string) json_encode(['seed' => $seed, 'exp' => time() + self::ENROLMENT_SECONDS]),
+            self::seedContext($tenant, $username)
+        );
+    }
+
+    /** The seed of a sealed value of this tenant and user still in time, null otherwise. */
+    private function openSeed(string $tenant, string $username, string $sealed): ?string
+    {
+        if ($sealed === '' || $username === '') {
+            return null;
+        }
+        try {
+            $value = json_decode($this->secrets->open($sealed, self::seedContext($tenant, $username)), true);
+        } catch (\InvalidArgumentException) {
+            return null;
+        }
+        return is_array($value) && is_string($value['seed'] ?? null) && is_int($value['exp'] ?? null) && $value['exp'] >= time()
+            ? $value['seed']
+            : null;
+    }
+
+    private static function seedContext(string $tenant, string $username): string
+    {
+        return 'mfa-enrolment|' . $tenant . '|' . $username;
     }
 }

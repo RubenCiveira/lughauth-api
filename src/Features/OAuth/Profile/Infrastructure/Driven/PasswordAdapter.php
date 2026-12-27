@@ -10,7 +10,7 @@ use Throwable;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
 use Civi\Lughauth\Shared\Observability\TracerAwareTrait;
 use Civi\Lughauth\Shared\Security\PasswordHasher;
-use Civi\Lughauth\Features\Access\User\Domain\Gateway\UserCommandRepositoryGateway;
+use Civi\Lughauth\Features\Identity\User\Domain\Gateway\UserCommandRepositoryGateway;
 use Civi\Lughauth\Features\OAuth\Authentication\Domain\AuthenticationResult;
 use Civi\Lughauth\Features\OAuth\Authentication\Domain\Exception\LoginException;
 use Civi\Lughauth\Features\OAuth\Common\Infrastructure\Driven\UserLoaderAdapter;
@@ -67,6 +67,21 @@ class PasswordAdapter implements PasswordGateway
             throw $ex;
         } finally {
             $span->end();
+        }
+    }
+
+    #[Override]
+    public function verify(string $userUid, string $tenant, string $password): bool
+    {
+        if ($password === '') {
+            return false;
+        }
+        try {
+            $theTenant = $this->users->checkTenant($tenant, $userUid);
+            $theUser = $this->users->checkUserSubjet($theTenant, $userUid);
+            return $theUser->verifyPassword($this->hasher, $password);
+        } catch (Throwable) {
+            return false;
         }
     }
 }

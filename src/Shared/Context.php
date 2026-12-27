@@ -86,7 +86,8 @@ class Context
     public function getConnection(): Connection
     {
         if ($this->connection == null) {
-            $this->connection = Connection::remoteHttp(0);
+            // With the configuration, so the forwarded headers of a trusted proxy count.
+            $this->connection = Connection::remoteHttp(0, '', $this->config);
         }
         return $this->connection;
     }
@@ -183,12 +184,14 @@ class Context
     public function getInstanceData(): array
     {
         $pid = getmypid();
+        $config = $this->config;
+        // The same identity as the telemetry resource (Micro::withTelementry): app.id.* overrides it.
         return [
-            'service.name' => $this->config->get('app.id.name', 'phylax'),
-            'service.namespace' => $this->config->get('app.id.namespace', 'backoffice'),
-            'service.version' => $this->config->get('app.id.version', '1.0.0'),
-            'service.instance.id' => $this->config->get('app.id.instance', php_uname('n') . '-' . (false === $pid ? (string)$pid : '0')),
-            'deployment.environment' => $this->config->get('app.id.enviroment', 'prod'),
+            'service.name' => (string) $config->get('app.id.name', $config->get('app.name', 'app')),
+            'service.namespace' => (string) $config->get('app.id.namespace', $config->get('app.telemetry.service-namespace', '')),
+            'service.version' => (string) $config->get('app.id.version', $config->get('app.version', '1')),
+            'service.instance.id' => (string) $config->get('app.id.instance', php_uname('n') . '-' . (false === $pid ? '0' : (string) $pid)),
+            'deployment.environment' => (string) $config->get('app.id.enviroment', RuntimeProfile::of($config)),
         ];
     }
 }

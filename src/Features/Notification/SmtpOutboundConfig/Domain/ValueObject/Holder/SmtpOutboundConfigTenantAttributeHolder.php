@@ -7,7 +7,7 @@ namespace Civi\Lughauth\Features\Notification\SmtpOutboundConfig\Domain\ValueObj
 
 use Civi\Lughauth\Shared\Value\Validation\ConstraintFailList;
 use Civi\Lughauth\Features\Notification\SmtpOutboundConfig\Domain\ValueObject\SmtpOutboundConfigTenantVO;
-use Civi\Lughauth\Features\Access\Tenant\Domain\TenantRef;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
 
 trait SmtpOutboundConfigTenantAttributeHolder
 {

@@ -20,7 +20,7 @@ use Civi\Lughauth\Features\Access\UserWebauthnCredential\Domain\UserWebauthnCred
 use Civi\Lughauth\Features\Access\UserWebauthnCredential\Domain\UserWebauthnCredentialRef;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
 use Civi\Lughauth\Shared\Observability\TracerAwareTrait;
-use Civi\Lughauth\Features\Access\User\Domain\UserRef;
+use Civi\Lughauth\Features\Identity\User\Domain\UserRef;
 
 class UserWebauthnCredentialPdoConnector
 {
@@ -343,6 +343,11 @@ class UserWebauthnCredentialPdoConnector
                     $params[] = new SqlParam(name: 'userNameName', value: $filterUserAndName['name'], type: SqlParam::STR);
                     $query .= ' and ( ' . implode(' and ', $userAndNameParts) . ')';
                 }
+                $filterName = $filter->name();
+                if (null !== $filterName) {
+                    $query .= ' and "access_user_webauthn_credential"."name" = :name ';
+                    $params[] = new SqlParam(name: 'name', value: $filterName, type: SqlParam::STR);
+                }
                 $filterUser = $filter->user();
                 if (null !== $filterUser) {
                     $query .= ' and "access_user_webauthn_credential"."user" = :user ';
@@ -355,7 +360,7 @@ class UserWebauthnCredentialPdoConnector
                 }
                 $filterUserTenantAccessible = $filter->userTenantAccessible();
                 if (null !== $filterUserTenantAccessible) {
-                    $join .= ' LEFT JOIN "access_user" as "userTenantAccessibleUser" ON "userTenantAccessibleUser"."uid" = "access_user_webauthn_credential"."user" LEFT JOIN "access_tenant" as "userTenantAccessibleTenant" ON "userTenantAccessibleTenant"."uid" = "userTenantAccessibleUser"."tenant"';
+                    $join .= ' LEFT JOIN "identity_user" as "userTenantAccessibleUser" ON "userTenantAccessibleUser"."uid" = "access_user_webauthn_credential"."user" LEFT JOIN "identity_tenant" as "userTenantAccessibleTenant" ON "userTenantAccessibleTenant"."uid" = "userTenantAccessibleUser"."tenant"';
                     $query .= ' and "userTenantAccessibleTenant"."uid" = :userTenantAccessible';
                     $params[] = new SqlParam(name: 'userTenantAccessible', value: $filterUserTenantAccessible, type: SqlParam::STR);
                 }

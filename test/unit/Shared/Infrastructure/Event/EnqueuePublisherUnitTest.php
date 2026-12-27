@@ -39,6 +39,20 @@ final class EnqueuePublisherUnitTest extends TestCase
     }
 
     /**
+     * Ensures events are not stored when the broker has no topic: they would be marked as
+     * published without being sent.
+     */
+    public function testEmitChangeSkipsWhenTopicMissing(): void
+    {
+        $config = $this->createConfig('amqp://test', null);
+        $template = $this->createMock(SqlTemplate::class);
+        $template->expects($this->never())->method('execute');
+
+        $publisher = new EnqueuePublisher($config, $template, $this->createTraceContext());
+        $publisher->emitChange($this->createEvent(['id' => '1'], ['id' => '1']));
+    }
+
+    /**
      * Ensures diff payloads are stored and queued for publishing.
      */
     public function testEmitChangeStoresDiffAndClears(): void

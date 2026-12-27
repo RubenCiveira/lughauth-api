@@ -19,7 +19,7 @@ use Civi\Lughauth\Features\Notification\Message\Domain\Message;
 use Civi\Lughauth\Features\Notification\Message\Domain\MessageRef;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
 use Civi\Lughauth\Shared\Observability\TracerAwareTrait;
-use Civi\Lughauth\Features\Access\Tenant\Domain\TenantRef;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
 
 class MessagePdoConnector
 {
@@ -300,7 +300,7 @@ class MessagePdoConnector
                 }
                 $filterTenantAccessible = $filter->tenantAccessible();
                 if (null !== $filterTenantAccessible) {
-                    $join .= ' LEFT JOIN "access_tenant" as "tenantAccessibleTenant" ON "tenantAccessibleTenant"."uid" = "notification_message"."tenant"';
+                    $join .= ' LEFT JOIN "identity_tenant" as "tenantAccessibleTenant" ON "tenantAccessibleTenant"."uid" = "notification_message"."tenant"';
                     $query .= ' and "tenantAccessibleTenant"."uid" = :tenantAccessible';
                     $params[] = new SqlParam(name: 'tenantAccessible', value: $filterTenantAccessible, type: SqlParam::STR);
                 }

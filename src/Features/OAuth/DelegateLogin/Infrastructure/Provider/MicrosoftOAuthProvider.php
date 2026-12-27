@@ -76,7 +76,7 @@ class MicrosoftOAuthProvider implements DelegatedLoginProvider
         return new DelegatedProviderDescription(
             id: $this->id,
             name: 'Microsoft',
-            logo: $this->assetsPath . '/socials/microsoft.png'
+            logo: $this->assetsPath . '/socials/outlook.png'
         );
     }
 

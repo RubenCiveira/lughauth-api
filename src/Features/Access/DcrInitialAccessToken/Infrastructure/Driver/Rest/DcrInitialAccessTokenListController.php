@@ -16,7 +16,7 @@ use Civi\Lughauth\Features\Access\DcrInitialAccessToken\Domain\DcrInitialAccessT
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
 use Civi\Lughauth\Shared\Observability\TracerAwareTrait;
 use Civi\Lughauth\Features\Access\DcrInitialAccessToken\Application\Usecase\List\DcrInitialAccessTokenListUsecase;
-use Civi\Lughauth\Features\Access\Tenant\Domain\TenantRef;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
 
 class DcrInitialAccessTokenListController
 {

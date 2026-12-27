@@ -7,8 +7,8 @@ namespace Civi\Lughauth\Features\OAuth\UserInvitation\Application\Usecase\Resend
 
 use DateTimeImmutable;
 use Civi\Lughauth\Shared\Security\SecretDigester;
-use Civi\Lughauth\Features\Access\Tenant\Domain\TenantRef;
-use Civi\Lughauth\Features\Access\User\Domain\Gateway\UserQueryRepositoryGateway;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
+use Civi\Lughauth\Features\Identity\User\Domain\Gateway\UserQueryRepositoryGateway;
 use Civi\Lughauth\Features\Access\UserInvitation\Domain\UserInvitationStatusOptions;
 use Civi\Lughauth\Features\Access\UserInvitation\Domain\ValueObject\UserInvitationTokenHashVO;
 use Civi\Lughauth\Features\Access\UserInvitation\Domain\Gateway\UserInvitationCommandRepositoryGateway;
@@ -50,7 +50,7 @@ class InvitationResendUsecase
 
         $attrs = $invitation->toAttributes()
             ->tokenHash($tokenHash)
-            ->expiredAt($expiresAt);
+            ->expiresAt($expiresAt);
         $this->writeGateway->update($invitation, $invitation->update($attrs));
 
         $tenantId  = $tenantRef->uid() ?? '';

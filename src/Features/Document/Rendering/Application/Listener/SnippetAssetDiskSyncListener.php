@@ -6,8 +6,8 @@ declare(strict_types=1);
 namespace Civi\Lughauth\Features\Document\Rendering\Application\Listener;
 
 use Civi\Lughauth\Features\Document\Rendering\Application\Service\DocumentAssetDumpService;
-use Civi\Lughauth\Features\Document\SnippetAsset\Domain\Event\SnippetAssetDeleteEvent;
-use Civi\Lughauth\Features\Document\SnippetAsset\Domain\Event\SnippetAssetEvent;
+use Civi\Lughauth\Features\Template\SnippetAsset\Domain\Event\SnippetAssetDeleteEvent;
+use Civi\Lughauth\Features\Template\SnippetAsset\Domain\Event\SnippetAssetEvent;
 
 /**
  * Keeps the local .assets/snippets/ directory in sync with the database.

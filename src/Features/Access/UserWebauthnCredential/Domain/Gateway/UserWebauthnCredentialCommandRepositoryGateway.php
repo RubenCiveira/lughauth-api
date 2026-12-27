@@ -6,7 +6,7 @@ declare(strict_types=1);
 namespace Civi\Lughauth\Features\Access\UserWebauthnCredential\Domain\Gateway;
 
 use Closure;
-use Civi\Lughauth\Features\Access\User\Domain\UserRef;
+use Civi\Lughauth\Features\Identity\User\Domain\UserRef;
 use Civi\Lughauth\Features\Access\UserWebauthnCredential\Domain\UserWebauthnCredential;
 use Civi\Lughauth\Features\Access\UserWebauthnCredential\Domain\UserWebauthnCredentialRef;
 

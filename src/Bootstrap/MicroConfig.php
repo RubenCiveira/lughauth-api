@@ -5,6 +5,8 @@ declare(strict_types=1);
 
 namespace Civi\Lughauth\Bootstrap;
 
+use Civi\Lughauth\Shared\AppConfig;
+
 /**
  * Configuration class for enabling or disabling microservice features.
  *
@@ -12,6 +14,10 @@ namespace Civi\Lughauth\Bootstrap;
  * are activated in the microservice infrastructure. Each feature flag
  * determines whether a specific middleware or subsystem is wired into
  * the application container and request pipeline.
+ *
+ * Every flag is read from the configuration (`app.features.<name>`, so
+ * `APP_FEATURES_METRICS=false` in the environment turns the metrics off) and
+ * is enabled when the key is absent.
  *
  * @property-read bool $withRate       Enables rate limiting middleware to throttle requests.
  * @property-read bool $withMetrics    Enables Prometheus metrics collection and export.
@@ -39,17 +45,19 @@ class MicroConfig
     public readonly bool $withAudit;
 
     /**
-     * Initializes the configuration with all features enabled by default.
+     * Reads the feature flags from the configuration; without one, every feature is enabled.
      *
      * Override this class or pass a custom instance to {@see Micro::__construct()}
-     * to selectively disable features for specific deployment environments.
+     * to force the flags from code.
+     *
+     * @param AppConfig|null $config Configuration with the `app.features.*` keys.
      */
-    public function __construct()
+    public function __construct(?AppConfig $config = null)
     {
-        $this->withRate = true;
-        $this->withMetrics = true;
-        $this->withManagement = true;
-        $this->withTelemetry = true;
-        $this->withAudit = true;
+        $this->withRate = $config?->is('app.features.rate', true) ?? true;
+        $this->withMetrics = $config?->is('app.features.metrics', true) ?? true;
+        $this->withManagement = $config?->is('app.features.management', true) ?? true;
+        $this->withTelemetry = $config?->is('app.features.telemetry', true) ?? true;
+        $this->withAudit = $config?->is('app.features.audit', true) ?? true;
     }
 }

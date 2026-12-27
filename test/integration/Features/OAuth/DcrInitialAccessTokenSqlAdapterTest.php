@@ -6,15 +6,15 @@ declare(strict_types=1);
 namespace Tests\integration\Features\OAuth;
 
 use PDO;
+use Tests\integration\Features\OAuth\Support\OAuthDatabase;
 use Civi\Lughauth\Features\Access\DcrInitialAccessToken\Domain\Gateway\DcrInitialAccessTokenCommandRepositoryGateway;
-use Civi\Lughauth\Features\Access\Tenant\Domain\Gateway\TenantQueryRepositoryGateway;
-use Civi\Lughauth\Features\Access\Tenant\Domain\Tenant;
-use Civi\Lughauth\Features\Access\TrustedClient\Domain\Gateway\TrustedClientQueryRepositoryGateway;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\Gateway\TenantQueryRepositoryGateway;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\Tenant;
+use Civi\Lughauth\Features\Access\OauthClient\Domain\Gateway\OauthClientQueryRepositoryGateway;
 use Civi\Lughauth\Features\OAuth\Client\Domain\DcrInitialAccess;
 use Civi\Lughauth\Features\OAuth\Client\Domain\Exception\DynamicClientException;
 use Civi\Lughauth\Features\OAuth\Client\Infrastructure\Driven\DcrInitialAccessTokenSqlAdapter;
-use Civi\Lughauth\Features\OAuth\Client\Infrastructure\Driven\TrustedClientFinder;
-use Civi\Lughauth\Shared\AppConfig;
+use Civi\Lughauth\Features\OAuth\Client\Infrastructure\Driven\OauthClientFinder;
 use Civi\Lughauth\Shared\Security\SecretDigester;
 use PHPUnit\Framework\TestCase;
 
@@ -33,7 +33,7 @@ final class DcrInitialAccessTokenSqlAdapterTest extends TestCase
     protected function setUp(): void
     {
         $this->pdo = $this->connect();
-        $uid = $this->pdo->query('SELECT uid FROM access_tenant ORDER BY uid LIMIT 1')->fetchColumn();
+        $uid = $this->pdo->query('SELECT uid FROM identity_tenant ORDER BY uid LIMIT 1')->fetchColumn();
         if (!is_string($uid)) {
             $this->markTestSkipped('No tenant on the integration database');
         }
@@ -50,7 +50,7 @@ final class DcrInitialAccessTokenSqlAdapterTest extends TestCase
             $tenant->method('uid')->willReturn($uid);
             return $tenant;
         });
-        $finder = new TrustedClientFinder($this->createStub(TrustedClientQueryRepositoryGateway::class), $tenants);
+        $finder = new OauthClientFinder($this->createStub(OauthClientQueryRepositoryGateway::class), $tenants);
         $this->adapter = new DcrInitialAccessTokenSqlAdapter(
             $this->pdo,
             $this->digester,
@@ -174,17 +174,6 @@ final class DcrInitialAccessTokenSqlAdapterTest extends TestCase
 
     private function connect(): PDO
     {
-        $config = new AppConfig();
-        $dsn = $config->get('database.url');
-        if (!is_string($dsn) || !str_starts_with($dsn, 'mysql:')) {
-            $this->markTestSkipped('MySQL integration database not configured');
-        }
-        try {
-            return new PDO($dsn, $config->get('database.username'), $config->get('database.password'), [
-                PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-            ]);
-        } catch (\PDOException) {
-            $this->markTestSkipped('MySQL integration database not available');
-        }
+        return OAuthDatabase::connect('access_dcr_initial_access_token');
     }
 }

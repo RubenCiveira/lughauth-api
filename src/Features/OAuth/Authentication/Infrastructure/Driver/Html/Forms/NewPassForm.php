@@ -23,8 +23,9 @@ use Civi\Lughauth\Features\OAuth\User\Application\Usecase\ChangePasswordUsecase;
  *
  * This step is triggered when the authentication pipeline returns ERR_NEW_PASSWORD_REQUIRED,
  * which typically happens when an account has an expired or temporary password. The form asks
- * the user for both their current (old) password and a new one; both fields are encrypted in
- * the browser by HtmlSecurer before submission so plaintext values are never transmitted.
+ * the user for both their current (old) password and a new one; each travels as a plain form
+ * field: TLS protects it in transit, and a script-side cipher with a key the page itself
+ * publishes would add nothing (OIDC-05).
  *
  * On submission the ChangePasswordUsecase validates the old credential and applies the new
  * one. If the change succeeds, AuthenticateUser pre-authenticates the user and the flow
@@ -57,8 +58,8 @@ class NewPassForm implements StepForm
     public function authenticate(StepInput $input): StepResult
     {
         $body = $input->body ?? [];
-        $oldpass = $this->securer->decrypt($body["old_pass"]) ?? '';
-        $newpass = $this->securer->decrypt($body["new_pass"]) ?? '';
+        $oldpass = (string) ($body['old_pass'] ?? '');
+        $newpass = (string) ($body['new_pass'] ?? '');
         $csid = (string) ($body['csid'] ?? '');
         if ($this->changePassword->forceUpdatePassword($input->context->tenant, $input->challenges->username ?? '', $oldpass, $newpass)) {
             $auth = $this->authenticator->preAuthenticate(
@@ -79,8 +80,7 @@ class NewPassForm implements StepForm
     /**
      * Renders the forced-password-change form with old-password and new-password fields.
      *
-     * Injects CSRF signing and in-browser field encryption scripts so that both passwords
-     * are ciphered before the form is submitted. Displays any error message from the previous
+     * Injects the CSRF signing script. Displays any error message from the previous
      * authentication attempt.
      */
     #[Override]
@@ -91,8 +91,6 @@ class NewPassForm implements StepForm
         $js = $this->securer->configureScripts([
             $this->securer->addSign("sign"),
             $this->securer->focusOn("type_old_pass"),
-            $this->securer->cypher([['from' => 'type_old_pass', 'to' => 'old_pass'],
-                        ['from' => 'type_new_pass', 'to' => 'new_pass']], 'chpass'),
         ]);
         $translator = $this->messages->messages('forms', $locale, __DIR__ . '/../../Translations');
 
@@ -123,14 +121,12 @@ class NewPassForm implements StepForm
                     {$error}
                     <form id="chpass" method="POST">
                         <input type="hidden" name="csid" id="sign" />
-                        <input type="hidden" name="new_pass" id="new_pass" value="" />
-                        <input type="hidden" name="old_pass" id="old_pass" value="" />
                         <input type="hidden" name="step" value="{$step}" />
                         <label> {$old}
-                            <input type="password" id="type_old_pass" value="" />
+                            <input type="password" id="type_old_pass" name="old_pass" autocomplete="current-password" value="" />
                         </label>
                         <label> {$new}
-                            <input type="password" id="type_new_pass" value="" />
+                            <input type="password" id="type_new_pass" name="new_pass" autocomplete="new-password" value="" />
                         </label>
                         <input class="primary-button" type="submit" value="{$send}" />
                     </form>

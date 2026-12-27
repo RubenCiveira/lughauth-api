@@ -104,7 +104,7 @@ final class SliderUnitTest extends TestCase
      * Runs Slider over an in-memory sorted source of ints, reading the first page with the
      * same lookahead the repository adapters use.
      */
-    private function slide(array $source, int $limit, Closure $accept): Civi\Lughauth\Shared\Value\Pagination\SlidePage
+    private function slide(array $source, int $limit, Closure $accept): \Civi\Lughauth\Shared\Value\Pagination\SlidePage
     {
         $this->reads = [];
         $requested = $limit + max(1, (int) ceil($limit * 0.05));

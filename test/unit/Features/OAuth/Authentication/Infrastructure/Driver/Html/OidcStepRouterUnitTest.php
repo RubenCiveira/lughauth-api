@@ -29,8 +29,11 @@ use Civi\Lughauth\Features\OAuth\Authentication\Infrastructure\Driver\Html\Forms
 use Civi\Lughauth\Features\OAuth\Authentication\Infrastructure\Driver\Html\Forms\RegisterUserForm;
 use Civi\Lughauth\Features\OAuth\Authentication\Infrastructure\Driver\Html\Forms\WebAuthnLoginForm;
 use Civi\Lughauth\Features\OAuth\Authentication\Infrastructure\Driver\Html\Forms\MagicLinkLoginForm;
+use Civi\Lughauth\Features\OAuth\Authentication\Infrastructure\Driver\Html\Forms\MagicLinkVerifyForm;
 use Civi\Lughauth\Features\OAuth\Client\Domain\ClientData;
 use Civi\Lughauth\Features\OAuth\User\Domain\PublicLoginAuthResponse;
+use Civi\Lughauth\Features\OAuth\Authentication\Domain\Exception\LoginException;
+use Civi\Lughauth\Features\OAuth\Common\Application\FailedAttemptsByIp;
 
 /**
  * Unit tests for {@see OidcStepRouter}.
@@ -75,6 +78,8 @@ final class OidcStepRouterUnitTest extends TestCase
             $this->createMock(RegisterUserForm::class),
             $this->createMock(WebAuthnLoginForm::class),
             $this->createMock(MagicLinkLoginForm::class),
+            $this->createMock(MagicLinkVerifyForm::class),
+            $this->createStub(\Civi\Lughauth\Features\OAuth\Common\Application\FailedAttemptsByIp::class),
             StepName::LOGIN->value
         );
 
@@ -103,6 +108,8 @@ final class OidcStepRouterUnitTest extends TestCase
             $this->createMock(RegisterUserForm::class),
             $this->createMock(WebAuthnLoginForm::class),
             $this->createMock(MagicLinkLoginForm::class),
+            $this->createMock(MagicLinkVerifyForm::class),
+            $this->createStub(\Civi\Lughauth\Features\OAuth\Common\Application\FailedAttemptsByIp::class),
             StepName::LOGIN->value
         );
 
@@ -131,6 +138,8 @@ final class OidcStepRouterUnitTest extends TestCase
             $this->createMock(RegisterUserForm::class),
             $this->createMock(WebAuthnLoginForm::class),
             $this->createMock(MagicLinkLoginForm::class),
+            $this->createMock(MagicLinkVerifyForm::class),
+            $this->createStub(\Civi\Lughauth\Features\OAuth\Common\Application\FailedAttemptsByIp::class),
             StepName::LOGIN->value
         );
 
@@ -161,6 +170,8 @@ final class OidcStepRouterUnitTest extends TestCase
             $this->createMock(RegisterUserForm::class),
             $this->createMock(WebAuthnLoginForm::class),
             $this->createMock(MagicLinkLoginForm::class),
+            $this->createMock(MagicLinkVerifyForm::class),
+            $this->createStub(\Civi\Lughauth\Features\OAuth\Common\Application\FailedAttemptsByIp::class),
             StepName::LOGIN->value
         );
 
@@ -225,6 +236,8 @@ final class OidcStepRouterUnitTest extends TestCase
             $this->createMock(RegisterUserForm::class),
             $this->createMock(WebAuthnLoginForm::class),
             $this->createMock(MagicLinkLoginForm::class),
+            $this->createMock(MagicLinkVerifyForm::class),
+            $this->createStub(\Civi\Lughauth\Features\OAuth\Common\Application\FailedAttemptsByIp::class),
             StepName::LOGIN->value
         );
 
@@ -285,6 +298,8 @@ final class OidcStepRouterUnitTest extends TestCase
             $this->createMock(RegisterUserForm::class),
             $this->createMock(WebAuthnLoginForm::class),
             $this->createMock(MagicLinkLoginForm::class),
+            $this->createMock(MagicLinkVerifyForm::class),
+            $this->createStub(\Civi\Lughauth\Features\OAuth\Common\Application\FailedAttemptsByIp::class),
             'nonexistent_step'
         );
 
@@ -322,5 +337,93 @@ final class OidcStepRouterUnitTest extends TestCase
         $result = $router->run($input, new Response(), null, null, null);
 
         $this->assertNull($result);
+    }
+
+    /**
+     * An IP that spent its failures gets the generic error and the form checks nothing (OIDC-07).
+     */
+    public function testRunRefusesAnExhaustedIpWithoutAuthenticating(): void
+    {
+        $form = $this->createMock(LoginForm::class);
+        $form->expects($this->never())->method('authenticate');
+        $attempts = $this->createMock(FailedAttemptsByIp::class);
+        $attempts->method('exhausted')->with('tenant1')->willReturn(true);
+        $attempts->expects($this->never())->method('failed');
+
+        try {
+            $this->limitedRouter($form, $attempts)->run($this->loginInput(), new Response(), null, StepName::LOGIN->value, 'csid-123');
+            $this->fail('An exhausted IP must be refused');
+        } catch (LoginException $ex) {
+            $this->assertSame(AuthenticationResult::ERR_WRONG_CREDENTIAL, $ex->auth->error);
+        }
+    }
+
+    /**
+     * A rejected credential counts for the IP of the request.
+     */
+    public function testRunCountsAWrongCredentialForTheIp(): void
+    {
+        $form = $this->createMock(LoginForm::class);
+        $form->method('authenticate')->willThrowException(new LoginException(AuthenticationResult::wrongCredentials('tenant1', 'user-1')));
+        $attempts = $this->createMock(FailedAttemptsByIp::class);
+        $attempts->expects($this->once())->method('failed')->with('tenant1');
+
+        $this->expectException(LoginException::class);
+        $this->limitedRouter($form, $attempts)->run($this->loginInput(), new Response(), null, StepName::LOGIN->value, 'csid-123');
+    }
+
+    /**
+     * A pending step of a normal sign-in, like the consent, is not a failed attempt.
+     */
+    public function testRunDoesNotCountAPendingStep(): void
+    {
+        $form = $this->createMock(LoginForm::class);
+        $form->method('authenticate')->willThrowException(new LoginException(AuthenticationResult::consentRequired('must_accept')));
+        $attempts = $this->createMock(FailedAttemptsByIp::class);
+        $attempts->expects($this->never())->method('failed');
+
+        $this->expectException(LoginException::class);
+        $this->limitedRouter($form, $attempts)->run($this->loginInput(), new Response(), null, StepName::LOGIN->value, 'csid-123');
+    }
+
+    private function limitedRouter(LoginForm $form, FailedAttemptsByIp $attempts): OidcStepRouter
+    {
+        return new OidcStepRouter(
+            $this->createMock(TermsAndGdprConsentForm::class),
+            $this->createMock(ScopeConsentForm::class),
+            $form,
+            $this->createMock(NewMfaForm::class),
+            $this->createMock(NewPassForm::class),
+            $this->createMock(UseMfaForm::class),
+            $this->createMock(RecoverPassForm::class),
+            $this->createMock(DelegateForm::class),
+            $this->createMock(RegisterUserForm::class),
+            $this->createMock(WebAuthnLoginForm::class),
+            $this->createMock(MagicLinkLoginForm::class),
+            $this->createMock(MagicLinkVerifyForm::class),
+            $attempts,
+            StepName::LOGIN->value
+        );
+    }
+
+    private function loginInput(): StepInput
+    {
+        $request = (new ServerRequestFactory())->createServerRequest('POST', '/oauth/openid/tenant1/authorize');
+        $config = $this->createMock(AppConfig::class);
+        $config->method('get')->willReturn('https://example.com');
+        $flow = OidcFlowContext::fromRequest($request, 'tenant1', new Context(new ContainerBuilder(), $config));
+        return new StepInput(
+            context: $flow,
+            authRequest: new AuthenticationRequest(
+                client: new ClientData('client-123', ['code'], true),
+                scope: 'openid',
+                redirect: 'https://client.example/callback',
+                responseType: 'code',
+                audiences: ['client-123']
+            ),
+            challenges: new ChallengesState(withMfa: false, session: false, username: 'user-1'),
+            body: ['step' => StepName::LOGIN->value],
+            request: $request
+        );
     }
 }

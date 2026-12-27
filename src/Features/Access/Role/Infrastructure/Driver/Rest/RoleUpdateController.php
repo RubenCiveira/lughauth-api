@@ -16,8 +16,8 @@ use Civi\Lughauth\Shared\Infrastructure\Sql\SqlTemplate;
 use Civi\Lughauth\Features\Access\Role\Application\Usecase\Update\RoleUpdateUsecase;
 use Civi\Lughauth\Features\Access\Role\Domain\ValueObject\RoleUidVO;
 use Civi\Lughauth\Features\Access\Role\Domain\ValueObject\RoleNameVO;
-use Civi\Lughauth\Features\Access\Role\Domain\ValueObject\RoleRelyingPartyVO;
-use Civi\Lughauth\Features\Access\RelyingParty\Domain\RelyingPartyRef;
+use Civi\Lughauth\Features\Access\Role\Domain\ValueObject\RoleResourceServerVO;
+use Civi\Lughauth\Features\Access\ResourceServer\Domain\ResourceServerRef;
 use Civi\Lughauth\Features\Access\Role\Domain\ValueObject\RoleVersionVO;
 use Civi\Lughauth\Shared\Value\Validation\ConstraintFailList;
 use Civi\Lughauth\Features\Access\Role\Application\Usecase\Update\RoleUpdateParams;
@@ -93,8 +93,8 @@ class RoleUpdateController
             if (null !== $valueName) {
                 $value->name($valueName);
             }
-            if (in_array('relyingParty', array_keys($body))) {
-                $value->relyingParty(RoleRelyingPartyVO::tryFrom(isset($body['relyingParty']['$ref']) ? new RelyingPartyRef($body['relyingParty']['$ref']) : null, $errorsList));
+            if (in_array('resourceServer', array_keys($body))) {
+                $value->resourceServer(RoleResourceServerVO::tryFrom(isset($body['resourceServer']['$ref']) ? new ResourceServerRef($body['resourceServer']['$ref']) : null, $errorsList));
             }
             $value->version(RoleVersionVO::tryFrom($body['version'] ?? null, $errorsList));
             if ($errorsList->hasErrors()) {
@@ -113,11 +113,11 @@ class RoleUpdateController
         $this->logDebug("Map entity to output dto for Role");
         $span = $this->startSpan("Map entity to output dto for Role");
         try {
-            $relyingParty = $value->getRelyingParty();
+            $resourceServer = $value->getResourceServer();
             $dto = new RoleApiDTO();
             $dto->uid = $value->getUid();
             $dto->name = $value->getName();
-            $dto->relyingParty = $relyingParty ? ['$ref' => $relyingParty->uid()] : null;
+            $dto->resourceServer = $resourceServer ? ['$ref' => $resourceServer->uid()] : null;
             $dto->version = $value->getVersion();
             return $dto;
         } catch (Throwable $ex) {

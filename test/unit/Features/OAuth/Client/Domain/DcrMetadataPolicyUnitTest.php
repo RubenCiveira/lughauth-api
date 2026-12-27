@@ -31,9 +31,127 @@ final class DcrMetadataPolicyUnitTest extends TestCase
         yield 'unknown response type' => [new DynamicClientRequest($cb, responseTypes: ['magic']), 'invalid_client_metadata'];
         yield 'code without authorization_code' => [new DynamicClientRequest($cb, grantTypes: ['refresh_token']), 'invalid_client_metadata'];
         yield 'auth method not allowed by tenant' => [new DynamicClientRequest($cb, tokenEndpointAuthMethod: 'client_secret_post'), 'invalid_client_metadata'];
-        yield 'auth method not supported' => [new DynamicClientRequest($cb, tokenEndpointAuthMethod: 'private_key_jwt'), 'invalid_client_metadata'];
+        $rsa = ['kty' => 'RSA', 'n' => 'sXch', 'e' => 'AQAB'];
+        $ec = ['kty' => 'EC', 'crv' => 'P-256', 'x' => 'f83O', 'y' => 'x_FE', 'use' => 'sig'];
+        $jwt = fn (array $keys = [], ?string $uri = null, ?string $alg = null): DynamicClientRequest => new DynamicClientRequest(
+            $cb,
+            tokenEndpointAuthMethod: 'private_key_jwt',
+            jwks: $keys === [] ? null : ['keys' => $keys],
+            jwksUri: $uri,
+            tokenEndpointAuthSigningAlg: $alg,
+        );
+        yield 'private_key_jwt without keys' => [$jwt(), 'invalid_client_metadata'];
+        yield 'private_key_jwt with inline keys' => [$jwt([$rsa, $ec], alg: 'ES256'), null];
+        yield 'private_key_jwt with a jwks_uri' => [$jwt(uri: 'https://app.example.com/jwks'), null];
+        yield 'jwks and jwks_uri together' => [$jwt([$rsa], 'https://app.example.com/jwks'), 'invalid_client_metadata'];
+        yield 'jwks_uri over http' => [$jwt(uri: 'http://localhost/jwks'), 'invalid_client_metadata'];
+        yield 'jwks with a private key' => [$jwt([$rsa + ['d' => 'secret']]), 'invalid_client_metadata'];
+        yield 'jwks with a symmetric key' => [$jwt([['kty' => 'oct', 'k' => 'c2VjcmV0']]), 'invalid_client_metadata'];
+        yield 'jwks key without modulus' => [$jwt([['kty' => 'RSA', 'e' => 'AQAB']]), 'invalid_client_metadata'];
+        yield 'jwks with too many keys' => [$jwt(array_fill(0, 11, $rsa)), 'invalid_client_metadata'];
+        yield 'jwks that is not a set' => [new DynamicClientRequest($cb, jwks: ['kty' => 'RSA']), 'invalid_client_metadata'];
+        yield 'symmetric assertion algorithm' => [$jwt([$rsa], alg: 'HS256'), 'invalid_client_metadata'];
+        yield 'encrypted id token' => [new DynamicClientRequest($cb, jwks: ['keys' => [$rsa]], idTokenEncryptedResponseAlg: 'RSA-OAEP-256', idTokenEncryptedResponseEnc: 'A256GCM'), null];
+        yield 'encrypted userinfo by jwks_uri' => [new DynamicClientRequest($cb, jwksUri: 'https://app.example.com/jwks', userinfoSignedResponseAlg: 'RS256', userinfoEncryptedResponseAlg: 'RSA-OAEP'), null];
+        yield 'encryption without keys' => [new DynamicClientRequest($cb, idTokenEncryptedResponseAlg: 'RSA-OAEP'), 'invalid_client_metadata'];
+        yield 'encryption with only signing keys' => [new DynamicClientRequest($cb, jwks: ['keys' => [$ec, $rsa + ['use' => 'sig']]], idTokenEncryptedResponseAlg: 'RSA-OAEP'), 'invalid_client_metadata'];
+        yield 'enc without alg' => [new DynamicClientRequest($cb, jwks: ['keys' => [$rsa]], userinfoEncryptedResponseEnc: 'A128GCM'), 'invalid_client_metadata'];
+        yield 'unsupported key management' => [new DynamicClientRequest($cb, jwks: ['keys' => [$rsa]], idTokenEncryptedResponseAlg: 'RSA1_5'), 'invalid_client_metadata'];
+        yield 'unsupported content encryption' => [new DynamicClientRequest($cb, jwks: ['keys' => [$rsa]], idTokenEncryptedResponseAlg: 'RSA-OAEP', idTokenEncryptedResponseEnc: 'A128CBC'), 'invalid_client_metadata'];
+        yield 'unsupported userinfo signature' => [new DynamicClientRequest($cb, userinfoSignedResponseAlg: 'none'), 'invalid_client_metadata'];
         yield 'script redirect' => [new DynamicClientRequest(['javascript:alert(1)']), 'invalid_redirect_uri'];
         yield 'relative redirect' => [new DynamicClientRequest(['/cb']), 'invalid_redirect_uri'];
+        yield 'plain http redirect' => [new DynamicClientRequest(['http://app.example.com/cb']), 'invalid_redirect_uri'];
+        yield 'loopback http redirect' => [new DynamicClientRequest(['http://localhost:4200/cb']), null];
+        yield 'native app scheme' => [new DynamicClientRequest(['com.example.app:/cb']), null];
+        yield 'wildcard redirect' => [new DynamicClientRequest(['https://app.example.com/*']), 'invalid_redirect_uri'];
+        yield 'redirect with fragment' => [new DynamicClientRequest(['https://app.example.com/cb#x']), 'invalid_redirect_uri'];
+        yield 'post logout redirect' => [new DynamicClientRequest($cb, postLogoutRedirectUris: ['https://app.example.com/bye']), null];
+        yield 'script post logout redirect' => [new DynamicClientRequest($cb, postLogoutRedirectUris: ['javascript:alert(1)']), 'invalid_redirect_uri'];
+        yield 'http backchannel logout' => [new DynamicClientRequest($cb, backchannelLogoutUri: 'http://app.example.com/logout'), 'invalid_client_metadata'];
+        yield 'relative logo' => [new DynamicClientRequest($cb, logoUri: '/logo.png'), 'invalid_client_metadata'];
+        yield 'jarm with RS256' => [new DynamicClientRequest($cb, authorizationSignedResponseAlg: 'RS256'), null];
+        yield 'jarm with HS256' => [new DynamicClientRequest($cb, authorizationSignedResponseAlg: 'HS256'), 'invalid_client_metadata'];
+        yield 'dpop bound with code' => [new DynamicClientRequest($cb, dpopBoundAccessTokens: true), null];
+        yield 'dpop bound with token' => [new DynamicClientRequest($cb, grantTypes: ['authorization_code', 'implicit'], responseTypes: ['code token'], dpopBoundAccessTokens: true), 'invalid_client_metadata'];
+        yield 'public subject' => [new DynamicClientRequest($cb, subjectType: 'public'), null];
+        yield 'pairwise subject' => [new DynamicClientRequest($cb, subjectType: 'pairwise'), 'invalid_client_metadata'];
+        yield 'unknown subject type' => [new DynamicClientRequest($cb, subjectType: 'opaque'), 'invalid_client_metadata'];
+        yield 'sector identifier' => [new DynamicClientRequest($cb, sectorIdentifierUri: 'https://app.example.com/sector.json'), 'invalid_client_metadata'];
+    }
+
+    public function testAPairwiseClientNeedsTheSaltAndASingleRedirectHost(): void
+    {
+        $rules = new DcrRegistrationRules(DcrRegistrationRules::OPEN, ['authorization_code'], ['client_secret_basic'], pairwiseSubjects: true);
+        $policy = new DcrMetadataPolicy();
+
+        $policy->validate(new DynamicClientRequest(['https://app.example.com/cb', 'https://app.example.com/other'], subjectType: 'pairwise'), $rules);
+        try {
+            $policy->validate(new DynamicClientRequest(['https://a.example.com/cb', 'https://b.example.com/cb'], subjectType: 'pairwise'), $rules);
+            self::fail('two redirect hosts must be rejected');
+        } catch (DynamicClientException $e) {
+            self::assertSame('A pairwise client needs its redirect URIs on a single host', $e->getMessage());
+        }
+        try {
+            $policy->validate(new DynamicClientRequest(['com.example.app:/cb'], subjectType: 'pairwise'), $rules);
+            self::fail('a redirect without host must be rejected');
+        } catch (DynamicClientException $e) {
+            self::assertSame('A pairwise client needs its redirect URIs on a single host', $e->getMessage());
+        }
+        $this->expectException(DynamicClientException::class);
+        $policy->validate(new DynamicClientRequest(['https://app.example.com/cb'], subjectType: 'pairwise', sectorIdentifierUri: 'https://app.example.com/s.json'), $rules);
+    }
+
+    public function testSubjectMetadataMustBeAString(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('subject_type must be a string');
+
+        DynamicClientRequest::fromArray(['redirect_uris' => ['https://app.example.com/cb'], 'subject_type' => ['pairwise']]);
+    }
+
+    public function testKeyMetadataIsReadFromTheRegistrationDocument(): void
+    {
+        $request = DynamicClientRequest::fromArray([
+            'redirect_uris' => ['https://app.example.com/cb'],
+            'token_endpoint_auth_method' => 'private_key_jwt',
+            'jwks' => ['keys' => [['kty' => 'RSA', 'n' => 'sXch', 'e' => 'AQAB']]],
+            'token_endpoint_auth_signing_alg' => 'PS256',
+            'id_token_encrypted_response_alg' => 'RSA-OAEP-256',
+            'userinfo_encrypted_response_enc' => '',
+        ]);
+
+        $this->assertSame([['kty' => 'RSA', 'n' => 'sXch', 'e' => 'AQAB']], $request->jwks['keys']);
+        $this->assertSame('PS256', $request->tokenEndpointAuthSigningAlg);
+        $this->assertSame('RSA-OAEP-256', $request->idTokenEncryptedResponseAlg);
+        $this->assertNull($request->userinfoEncryptedResponseEnc);
+        $this->assertNull($request->jwksUri);
+    }
+
+    public function testJwksMustBeAnObjectAndTheAlgorithmsStrings(): void
+    {
+        foreach ([['jwks' => [['kty' => 'RSA']]], ['jwks' => 'keys'], ['jwks_uri' => ['https://a']], ['id_token_encrypted_response_alg' => 1]] as $member) {
+            try {
+                DynamicClientRequest::fromArray(['redirect_uris' => ['https://app.example.com/cb']] + $member);
+                $this->fail('accepted ' . json_encode($member));
+            } catch (\InvalidArgumentException) {
+                $this->addToAssertionCount(1);
+            }
+        }
+    }
+
+    public function testPairwiseIsRejectedWithoutTheSalt(): void
+    {
+        $rules = new DcrRegistrationRules(DcrRegistrationRules::OPEN, ['authorization_code'], ['client_secret_basic']);
+        try {
+            (new DcrMetadataPolicy())->validate(
+                DynamicClientRequest::fromArray(['redirect_uris' => ['https://app.example.com/cb'], 'subject_type' => 'pairwise']),
+                $rules,
+            );
+            self::fail('pairwise must be rejected');
+        } catch (DynamicClientException $e) {
+            self::assertStringContainsString('pairwise subjects are not available', $e->getMessage());
+        }
     }
 
     #[DataProvider('requests')]

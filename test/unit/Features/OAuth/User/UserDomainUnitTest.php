@@ -8,7 +8,7 @@ use Civi\Lughauth\Features\OAuth\User\Domain\PublicLoginAuthResponse;
 use Civi\Lughauth\Features\OAuth\User\Domain\RecoveryNotificationData;
 use Civi\Lughauth\Features\OAuth\User\Domain\RegistrationNotificationData;
 use Civi\Lughauth\Features\OAuth\Authentication\Domain\AuthenticationResult;
-use Civi\Lughauth\Features\Access\Tenant\Domain\TenantRef;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
 
 final class UserDomainUnitTest extends TestCase
 {

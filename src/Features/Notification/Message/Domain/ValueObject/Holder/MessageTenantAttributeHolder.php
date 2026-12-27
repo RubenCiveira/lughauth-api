@@ -7,7 +7,7 @@ namespace Civi\Lughauth\Features\Notification\Message\Domain\ValueObject\Holder;
 
 use Civi\Lughauth\Shared\Value\Validation\ConstraintFailList;
 use Civi\Lughauth\Features\Notification\Message\Domain\ValueObject\MessageTenantVO;
-use Civi\Lughauth\Features\Access\Tenant\Domain\TenantRef;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
 
 trait MessageTenantAttributeHolder
 {

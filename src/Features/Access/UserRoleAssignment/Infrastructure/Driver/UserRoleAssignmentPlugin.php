@@ -58,8 +58,8 @@ class UserRoleAssignmentPlugin extends MicroPlugin
             $handler->registerResourceAction("user-role-assignment", "delete", "WRITE");
 
             $handler->registerResourceAttribute("user-role-assignment", "user", "MANAGE");
-            $handler->registerResourceAttribute("user-role-assignment", "relyingParty", "MANAGE");
-            $handler->registerResourceAttribute("user-role-assignment", "trustedClient", "MANAGE");
+            $handler->registerResourceAttribute("user-role-assignment", "resourceServer", "MANAGE");
+            $handler->registerResourceAttribute("user-role-assignment", "oauthClient", "MANAGE");
             $handler->registerResourceAttribute("user-role-assignment", "roles", "MANAGE");
             $handler->registerResourceAttribute("user-role-assignment", "version", "MANAGE");
         }, StartupProcessor::before(SecurityPlugin::STARTUP_ORDER));

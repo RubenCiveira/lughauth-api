@@ -108,12 +108,7 @@ final class OidcDomainUnitTest extends TestCase
         foreach ([
             'backchannel_authentication_endpoint',
             'backchannel_token_delivery_modes_supported',
-            'check_session_iframe',
             'mtls_endpoint_aliases',
-            'id_token_encryption_alg_values_supported',
-            'userinfo_signing_alg_values_supported',
-            'userinfo_encryption_alg_values_supported',
-            'authorization_signing_alg_values_supported',
             'authorization_encryption_alg_values_supported',
             'request_object_encryption_alg_values_supported',
         ] as $field) {
@@ -121,6 +116,13 @@ final class OidcDomainUnitTest extends TestCase
         }
         $this->assertSame(['public'], $arr['subject_types_supported']);
         $this->assertFalse($arr['claims_parameter_supported']);
+        // DPoP and the responses signed or encrypted for a client (ClientResponses) are implemented.
+        $this->assertSame(['RS256', 'ES256', 'PS256'], $arr['dpop_signing_alg_values_supported']);
+        $this->assertSame(['RSA-OAEP', 'RSA-OAEP-256'], $arr['id_token_encryption_alg_values_supported']);
+        $this->assertSame(['A128CBC-HS256', 'A256CBC-HS512', 'A128GCM', 'A256GCM'], $arr['id_token_encryption_enc_values_supported']);
+        $this->assertSame(['RS256'], $arr['userinfo_signing_alg_values_supported']);
+        $this->assertSame(['RSA-OAEP', 'RSA-OAEP-256'], $arr['userinfo_encryption_alg_values_supported']);
+        $this->assertSame(['A128CBC-HS256', 'A256CBC-HS512', 'A128GCM', 'A256GCM'], $arr['userinfo_encryption_enc_values_supported']);
         $this->assertSame(['urn:lugh:acr:1fa', 'urn:lugh:acr:mfa'], $arr['acr_values_supported']);
     }
 
@@ -133,7 +135,8 @@ final class OidcDomainUnitTest extends TestCase
         $arr = $this->config()->toArray();
 
         $this->assertSame(['code', 'code id_token', 'code token', 'code id_token token'], $arr['response_types_supported']);
-        $this->assertSame(['query', 'fragment', 'form_post'], $arr['response_modes_supported']);
+        $this->assertSame(['query', 'fragment', 'form_post', 'jwt', 'query.jwt', 'fragment.jwt', 'form_post.jwt'], $arr['response_modes_supported']);
+        $this->assertSame(['RS256'], $arr['authorization_signing_alg_values_supported']);
         $this->assertTrue($arr['authorization_response_iss_parameter_supported']);
     }
 

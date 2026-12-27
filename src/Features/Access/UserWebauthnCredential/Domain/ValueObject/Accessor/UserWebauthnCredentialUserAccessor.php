@@ -6,7 +6,7 @@ declare(strict_types=1);
 namespace Civi\Lughauth\Features\Access\UserWebauthnCredential\Domain\ValueObject\Accessor;
 
 use Civi\Lughauth\Features\Access\UserWebauthnCredential\Domain\ValueObject\UserWebauthnCredentialUserVO;
-use Civi\Lughauth\Features\Access\User\Domain\UserRef;
+use Civi\Lughauth\Features\Identity\User\Domain\UserRef;
 
 trait UserWebauthnCredentialUserAccessor
 {

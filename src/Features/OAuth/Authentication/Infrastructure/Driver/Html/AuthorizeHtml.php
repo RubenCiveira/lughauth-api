@@ -29,6 +29,7 @@ use Civi\Lughauth\Shared\Security\AcrValues;
 use Civi\Lughauth\Features\OAuth\Authentication\Domain\SessionDecision;
 use Civi\Lughauth\Features\OAuth\Authentication\Domain\StepName;
 use Civi\Lughauth\Features\OAuth\Authentication\Domain\ValueObject\Prompt;
+use Civi\Lughauth\Features\OAuth\Authentication\Infrastructure\Driver\Html\Services\PageSecurityHeaders;
 use Civi\Lughauth\Features\OAuth\Theme\Application\DecorateHtml;
 use Civi\Lughauth\Features\OAuth\Authentication\Infrastructure\Driver\Html\Services\AuthorizationResponseWriter;
 use Civi\Lughauth\Features\OAuth\Authentication\Infrastructure\Driver\Html\Services\HtmlSecurer;
@@ -38,6 +39,8 @@ use Civi\Lughauth\Features\OAuth\Authentication\Domain\OidcUrlBuilder;
 use Civi\Lughauth\Features\OAuth\Authentication\Domain\Exception\LoginException;
 use Civi\Lughauth\Features\OAuth\Authentication\Domain\ValueObject\PkceChallenge;
 use Civi\Lughauth\Features\OAuth\Authentication\Domain\ValueObject\ResponseMode;
+use Civi\Lughauth\Features\OAuth\Authentication\Domain\ValueObject\ResourceIndicators;
+use Civi\Lughauth\Features\OAuth\Authentication\Application\SubjectResolver;
 use Civi\Lughauth\Features\OAuth\Authentication\Domain\ValueObject\ResponseType;
 use Civi\Lughauth\Features\OAuth\Authentication\Domain\ValueObject\ScopeSet;
 use Civi\Lughauth\Features\OAuth\Client\Domain\ClientData;
@@ -104,6 +107,7 @@ class AuthorizeHtml
         private readonly SessionSufficiencyPolicy $sessionPolicy,
         private readonly IdTokenHintVerifier $hints,
         private readonly AcrValues $acrValues,
+        private readonly ?SubjectResolver $subjects = null,
     ) {
     }
 
@@ -199,8 +203,9 @@ class AuthorizeHtml
      *
      * Verifies the CSRF token (csid), reloads the session, and immediately completes
      * the authorization flow without showing any login UI. If the session has expired, no longer
-     * serves the request (SessionSufficiencyPolicy) or the csid is invalid, the user is redirected
-     * back to the login form. prompt=consent renders the scope consent step first, and with
+     * serves the request (SessionSufficiencyPolicy), the csid is invalid or it carries another
+     * browser fingerprint than the one the session was opened with, the user is redirected back to
+     * the login form (login_required for prompt=none), and the session itself is kept. prompt=consent renders the scope consent step first, and with
      * prompt=none any step that needs the user becomes an error for the client instead.
      *
      * When sessionAuthenticated requires an intermediate step (e.g. terms consent), the step
@@ -231,7 +236,8 @@ class AuthorizeHtml
             return $requestError;
         }
         $authRequest = $this->buildAuthRequest($flow, $client);
-        $csid = $this->securer->verifyToken($body['csid'] ?? '');
+        // the key of the browser that opened the session, signing the challenge of this page
+        $csid = $this->securer->verifyFreshToken($body['csid'] ?? '');
         if ($csid === null) {
             $this->logWarning('OIDC check-session invalid csid', [
                 'tenant' => $tenant,
@@ -240,6 +246,15 @@ class AuthorizeHtml
             return $this->redirectToLogin($response, $flow, $authRequest);
         }
         $sess = $this->sessions->findActiveSession($flow->sessionId ?? '', $flow->issuer);
+        if ($sess !== null && !hash_equals($sess->csid, $csid)) {
+            // Another browser holds the cookie. The session stays, so whoever copied the cookie
+            // cannot end the session of the browser that opened it. The fingerprint is never logged.
+            $this->logWarning('OIDC check-session from a browser that did not open the session', [
+                'tenant' => $tenant,
+                'sid' => $sess->publicSid,
+            ]);
+            return $this->redirectToLogin($response, $flow, $authRequest);
+        }
         if ($sess && $this->sessionPolicy->decide($flow, $sess, null, $this->verifiedHint($flow)) === SessionDecision::Reuse) {
             $this->logDebug('OIDC check-session session loaded', [
                 'tenant' => $tenant,
@@ -448,8 +463,11 @@ class AuthorizeHtml
      *   (invalid_request, task 031);
      * - an id_token_hint that is not an ID token of this tenant issued to the client (invalid_request,
      *   task 067);
-     * - an audience not registered for the client (invalid_target): only approved audiences reach
-     *   the code;
+     * - a resource indicator that is not an absolute URI without fragment, or an audience or
+     *   resource not registered for the client (invalid_target, RFC 8707): only approved audiences
+     *   reach the code;
+     * - an access token in the front channel (response_type with token) for a client whose
+     *   access tokens are bound to DPoP keys, which has no proof there (unauthorized_client);
      * - PKCE missing for a client that requires it (public or require-pkce), incomplete (a method
      *   without challenge) or not a valid S256 challenge (invalid_request). The token endpoint
      *   applies the same PKCE policy when the code is redeemed.
@@ -461,10 +479,17 @@ class AuthorizeHtml
             $responseType->isEmpty() => 'invalid_request',
             !$responseType->isSupported() => 'unsupported_response_type',
             !$responseType->isAmong($client->responseTypes) => 'unauthorized_client',
+            // A DPoP-bound client never gets a Bearer token, and the front channel has no proof to bind it to.
+            $client->dpopBoundAccessTokens && $responseType->has('token') => 'unauthorized_client',
+            // A pairwise client without sector, or a server without salt, gets no subject at all.
+            $this->subjects !== null && !$this->subjects->canServe($client) => 'unauthorized_client',
             ResponseMode::resolve($responseType, $flow->requestedResponseMode) === null => 'invalid_request',
+            // JARM responses are signed with the tenant key: RS256 is the only algorithm.
+            $flow->responseMode()->isJwt() && !in_array($client->authorizationSignedResponseAlg, [null, '', 'RS256'], true) => 'invalid_request',
             $responseType->has('id_token') && (!ScopeSet::fromString($flow->scope)->has('openid') || $flow->nonce === '') => 'invalid_request',
             !$flow->prompts()->isValid() || !$flow->hasValidMaxAge() => 'invalid_request',
             $flow->idTokenHint !== null && $this->verifiedHint($flow) === null => 'invalid_request',
+            !ResourceIndicators::allValid($flow->resources) => 'invalid_target',
             !$client->allowsAudiences($flow->audiences) => 'invalid_target',
             default => $this->pkceError($flow, $client),
         };
@@ -571,7 +596,8 @@ class AuthorizeHtml
 
     private function resolveRequest(ServerRequestInterface $request, string $tenant): ResolvedAuthorizationRequest
     {
-        return $this->requestResolver->resolve($tenant, $this->context->getIssuer($tenant), $request->getQueryParams());
+        $query = ResourceIndicators::withRepeated($request->getQueryParams(), $request->getUri()->getQuery());
+        return $this->requestResolver->resolve($tenant, $this->context->getIssuer($tenant), $query);
     }
 
     /**
@@ -796,6 +822,10 @@ class AuthorizeHtml
             . "<input type=\"hidden\" name=\"csid\" id=\"sign\" />"
             . "<input type=\"submit\" style=\"display:none\" />"
             . "</form>", $flow->locale, 'index', $flow->tenant));
-        return $response;
+        // A silent renewal runs in an iframe of the application: only its origin may frame it.
+        return $response->withHeader(
+            PageSecurityHeaders::CSP,
+            PageSecurityHeaders::framedBy($flow->prompts()->has(Prompt::NONE), $flow->redirect)
+        );
     }
 }

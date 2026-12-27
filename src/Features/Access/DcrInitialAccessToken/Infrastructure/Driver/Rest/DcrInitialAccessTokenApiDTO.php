@@ -7,20 +7,20 @@ namespace Civi\Lughauth\Features\Access\DcrInitialAccessToken\Infrastructure\Dri
 
 use OpenApi\Attributes as OA;
 
-#[OA\Schema(title: "Dcr initial access token", description: "dcr-initial-access-token")]
+#[OA\Schema(title: "Dcr initial access token", description: "Initial access token that authorizes dynamic client registration in a tenant whose policy is token_required (RFC 7591).")]
 class DcrInitialAccessTokenApiDTO
 {
     #[OA\Property(
         property: "uid",
         title: "uid",
-        description:"El uid de dcr initial access token",
+        description: 'Unique identifier of the token.',
         type: "string"
     )]
     public ?string $uid = null;
     #[OA\Property(
         property: "tenant",
         title: "tenant",
-        description:"El tenant de dcr initial access token",
+        description: 'Tenant where the token allows registering clients.',
         type: "object",
         properties: [
           new OA\Property(property: "\$ref", type: "string")
@@ -30,56 +30,56 @@ class DcrInitialAccessTokenApiDTO
     #[OA\Property(
         property: "description",
         title: "description",
-        description:"El description de dcr initial access token",
+        description: 'Note that explains what the token was issued for.',
         type: "string"
     )]
     public ?string $description = null;
     #[OA\Property(
         property: "tokenHash",
         title: "token hash",
-        description:"El token hash de dcr initial access token",
+        description: 'Digest of the token; the raw value is shown only when it is created.',
         type: "string"
     )]
     public ?string $tokenHash = null;
     #[OA\Property(
         property: "expiresAt",
         title: "expires at",
-        description:"El expires at de dcr initial access token",
+        description: 'When the token stops being valid.',
         type: "string"
     )]
     public ?string $expiresAt = null;
     #[OA\Property(
         property: "maxUses",
         title: "max uses",
-        description:"El max uses de dcr initial access token",
+        description: 'Number of clients that can be registered with the token.',
         type: "string"
     )]
     public ?int $maxUses = null;
     #[OA\Property(
         property: "uses",
         title: "uses",
-        description:"El uses de dcr initial access token",
+        description: 'Number of clients already registered with the token.',
         type: "string"
     )]
     public ?int $uses = null;
     #[OA\Property(
         property: "allowedGrantTypes",
         title: "allowed grant types",
-        description:"Overrides tenant-config.dcr-allowed-grant-types when set",
+        description: 'Overrides tenant-config.dcr-allowed-grant-types when set.',
         type: "string"
     )]
     public ?string $allowedGrantTypes = null;
     #[OA\Property(
         property: "revokedAt",
         title: "revoked at",
-        description:"El revoked at de dcr initial access token",
+        description: 'When the token was revoked; empty while it is valid.',
         type: "string"
     )]
     public ?string $revokedAt = null;
     #[OA\Property(
         property: "version",
         title: "version",
-        description:"Campo con el número de version de dcr initial access token para controlar bloqueos optimistas",
+        description: 'Campo con el número de version de dcr initial access token para controlar bloqueos optimistas',
         type: "string"
     )]
     public ?int $version = null;

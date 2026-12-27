@@ -36,17 +36,82 @@ class AppConfig
      */
     public function __construct(string $path = __DIR__ . '/../..')
     {
-        if (file_exists($path . '/.env')) {
-            Dotenv::createImmutable($path)->load();
+        [$env, $this->conf] = $this->load($path);
+        // Immutable, as Dotenv::createImmutable: the real environment wins over the .env file.
+        foreach ($env as $key => $value) {
+            if (!array_key_exists($key, $_ENV) && !array_key_exists($key, $_SERVER)) {
+                $_ENV[$key] = $value;
+                $_SERVER[$key] = $value;
+            }
         }
-        if (file_exists($path . '/config/application.yaml')) {
-            $this->conf = $this->flattenArray(Yaml::parseFile($path . '/config/application.yaml'));
-        } else {
-            $this->conf = [];
-        }
-        $this->develop = true;
+        // Error details (messages and traces) are only shown in the dev and test profiles.
+        $this->develop = RuntimeProfile::allowsGenericSecrets($this);
         $this->name = $_ENV['APP_NAME'] ?? 'app';
         $this->managementEndpoint = '/management';
+    }
+
+    /**
+     * Reads the .env entries and the flattened YAML, from a cache when there is one.
+     *
+     * Parsing both files costs a few milliseconds on every request. When the application has a
+     * var/ folder the result is kept in var/cache/config-<key>.php, where OPcache serves it without
+     * parsing: the key is the size and modification time of both files, so editing either one
+     * makes a new cache file (OPcache never revalidates a file it already has).
+     *
+     * @return array{0: array<string, string>, 1: array<string, mixed>}
+     */
+    private function load(string $path): array
+    {
+        $envFile = $path . '/.env';
+        $yamlFile = $path . '/config/application.yaml';
+        $cacheDir = $path . '/var/cache';
+        $cacheFile = null;
+        if (is_dir($path . '/var')) {
+            $key = '';
+            foreach ([$envFile, $yamlFile] as $file) {
+                $key .= is_file($file) ? filesize($file) . ':' . filemtime($file) . ';' : '-;';
+            }
+            $cacheFile = $cacheDir . '/config-' . md5($path . '|' . $key) . '.php';
+            if (is_file($cacheFile)) {
+                $cached = include $cacheFile;
+                if (is_array($cached) && isset($cached['env'], $cached['conf'])) {
+                    return [$cached['env'], $cached['conf']];
+                }
+            }
+        }
+        $env = is_file($envFile) ? Dotenv::parse((string) file_get_contents($envFile)) : [];
+        $env = array_map(static fn ($value): string => (string) $value, $env);
+        $conf = is_file($yamlFile) ? $this->flattenArray(Yaml::parseFile($yamlFile)) : [];
+        if ($cacheFile !== null) {
+            $this->writeCache($cacheDir, $cacheFile, ['env' => $env, 'conf' => $conf]);
+        }
+        return [$env, $conf];
+    }
+
+    /**
+     * Writes the cache atomically (temporary file and rename) and removes the stale ones.
+     *
+     * @param array<string, mixed> $data
+     */
+    private function writeCache(string $cacheDir, string $cacheFile, array $data): void
+    {
+        if (!is_dir($cacheDir) && !@mkdir($cacheDir, 0777, true) && !is_dir($cacheDir)) {
+            return;
+        }
+        $temp = $cacheFile . '.' . getmypid() . '.tmp';
+        if (@file_put_contents($temp, '<?php return ' . var_export($data, true) . ";\n") === false) {
+            return;
+        }
+        @chmod($temp, 0640);
+        if (!@rename($temp, $cacheFile)) {
+            @unlink($temp);
+            return;
+        }
+        foreach (glob($cacheDir . '/config-*.php') ?: [] as $stale) {
+            if ($stale !== $cacheFile) {
+                @unlink($stale);
+            }
+        }
     }
 
     /**
@@ -69,8 +134,8 @@ class AppConfig
     /**
      * Checks whether a configuration flag is enabled.
      *
-     * A value is considered disabled only when it is exactly `"false"`, `"0"`, or
-     * `"disabled"` (case-insensitive). Any other non-empty value is treated as enabled.
+     * A value is considered disabled when it is empty (a YAML `false`), `"false"`, `"0"`, or
+     * `"disabled"`. Any other non-empty value is treated as enabled.
      *
      * @param string $name Dot-notation key for the boolean flag.
      * @param bool   $def  Default state when the key is absent.
@@ -79,7 +144,8 @@ class AppConfig
     public function is(string $name, bool $def = false): bool
     {
         $val = $this->get($name, $def ? 'enabled' : 'disabled');
-        return 'false' !== $val && '0' !== $val && 'disabled' !== $val;
+        // A YAML `false` is flattened to '' (string cast): it is disabled too.
+        return '' !== $val && 'false' !== $val && '0' !== $val && 'disabled' !== $val;
     }
 
     /**

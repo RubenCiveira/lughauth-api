@@ -34,8 +34,8 @@ use Civi\Lughauth\Features\OAuth\User\Application\Usecase\ChangePasswordUsecase;
  * During authentication, when a username is present in the body, a time-limited recovery URL
  * is generated via OidcUrlBuilder and the change request is dispatched via ChangePasswordUsecase.
  * When a code is present instead, the code and new password are validated and, on success, the
- * user is immediately pre-authenticated and the flow continues. Both the code and the new
- * password are encrypted in the browser before transmission.
+ * user is immediately pre-authenticated and the flow continues. The code and the new password
+ * are plain form fields, protected by TLS (OIDC-05).
  *
  * Relationships: delegates recovery logic to ChangePasswordUsecase, uses OidcUrlBuilder to
  * construct callback URLs, calls AuthenticateUser for post-recovery pre-authentication, and
@@ -82,8 +82,8 @@ class RecoverPassForm implements StepForm
             throw new LoginException(AuthenticationResult::waitNewpass($url));
         }
 
-        $code = $this->securer->decrypt($body["code"] ?? '');
-        $newpass  = $this->securer->decrypt($body["new_pass"] ?? '');
+        $code = self::filled($body, 'code');
+        $newpass  = self::filled($body, 'new_pass');
         $csid = (string) ($body['csid'] ?? '');
         if ($code === null || $newpass === null) {
             throw new LoginException(auth: AuthenticationResult::waitNewpass('', 'Invalid recover request'));
@@ -189,8 +189,6 @@ class RecoverPassForm implements StepForm
         $js = $this->securer->configureScripts([
             $this->securer->addSign("sign"),
             $this->securer->focusOn("type_code"),
-            $this->securer->cypher([['from' => 'type_code', 'to' => 'code'],
-                ['from' => 'type_new_pass', 'to' => 'new_pass']], 'recform'),
         ]);
         $translator = $this->messages->messages('forms', $locale, __DIR__ . '/../../Translations');
 
@@ -210,7 +208,8 @@ class RecoverPassForm implements StepForm
             ["<input class=\"inline\" type=\"submit\" value=\"" . $translator->get("recoverpass.code.back-label") . "\" />"]
         );
         $error = $error !== '' ? '<p class="error">' . $error . '</p>' : '';
-        $defaultCode = $params['_use_code'] ?? '';
+        // The code of the e-mail link comes from the query: escaped, never written as raw HTML.
+        $defaultCode = htmlspecialchars((string) ($params['_use_code'] ?? ''), ENT_QUOTES);
         $step = StepName::RECOVER_PASS->value;
         $response->getBody()->write($this->decorator->getFullPage(
             $request,
@@ -222,13 +221,11 @@ class RecoverPassForm implements StepForm
                     <form id="recform" method="POST">
                         <input type="hidden" name="csid" id="sign" />
                         <input type="hidden" name="step" value="{$step}" />
-                        <input type="hidden" name="code" id="code" value="" />
-                        <input type="hidden" name="new_pass" id="new_pass" value="" />
                         <label>{$code}
-                            <input type="text" id="type_code" value="{$defaultCode}" />
+                            <input type="text" id="type_code" name="code" autocomplete="one-time-code" value="{$defaultCode}" />
                         </label>
                         <label>{$pass}
-                            <input type="password" id="type_new_pass" id="new_pass" value="" />
+                            <input type="password" id="type_new_pass" name="new_pass" autocomplete="new-password" value="" />
                         </label>
                         <input class="primary-button" type="submit" value="{$send}" />
                     </form>
@@ -249,8 +246,6 @@ class RecoverPassForm implements StepForm
         $js = $this->securer->configureScripts([
             $this->securer->addSign("sign"),
             $this->securer->focusOn("type_code"),
-            $this->securer->cypher([['from' => 'type_code', 'to' => 'code'],
-                ['from' => 'type_new_pass', 'to' => 'new_pass']], 'recform'),
         ]);
         $translator = $this->messages->messages('forms', $locale, __DIR__ . '/../../Translations');
 
@@ -290,5 +285,12 @@ class RecoverPassForm implements StepForm
             $tenant
         ));
         return $response;
+    }
+
+    /** A non-empty text field of the form, null when absent or empty. */
+    private static function filled(array $body, string $field): ?string
+    {
+        $value = $body[$field] ?? null;
+        return is_string($value) && $value !== '' ? $value : null;
     }
 }

@@ -18,7 +18,7 @@ use Civi\Lughauth\Shared\Infrastructure\LongTask\TaskKey;
 use Civi\Lughauth\Features\Access\DcrInitialAccessToken\Application\Usecase\Delete\DcrInitialAccessTokenDeleteUsecase;
 use Civi\Lughauth\Features\Access\DcrInitialAccessToken\Domain\Gateway\DcrInitialAccessTokenFilter;
 use Civi\Lughauth\Features\Access\DcrInitialAccessToken\Infrastructure\Driver\Batch\DcrInitialAccessTokenTaskDelete;
-use Civi\Lughauth\Features\Access\Tenant\Domain\TenantRef;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
 
 class DcrInitialAccessTokenDeleteController
 {

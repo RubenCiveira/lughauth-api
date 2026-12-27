@@ -20,8 +20,8 @@ use Civi\Lughauth\Features\Access\UserInvitation\Domain\UserInvitation;
 use Civi\Lughauth\Features\Access\UserInvitation\Domain\UserInvitationRef;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
 use Civi\Lughauth\Shared\Observability\TracerAwareTrait;
-use Civi\Lughauth\Features\Access\Tenant\Domain\TenantRef;
-use Civi\Lughauth\Features\Access\User\Domain\UserRef;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
+use Civi\Lughauth\Features\Identity\User\Domain\UserRef;
 use Civi\Lughauth\Features\Access\UserInvitation\Domain\ValueObject\UserInvitationTokenHashVO;
 use Civi\Lughauth\Features\Access\UserInvitation\Domain\ValueObject\UserInvitationStatusVO;
 
@@ -138,7 +138,7 @@ class UserInvitationPdoConnector
         $span = $this->startSpan("Execute insert sql query for User invitation");
         try {
             try {
-                $this->db->execute('INSERT INTO "access_user_invitation" ( "uid", "tenant", "email", "roles", "invited_by", "token_hash", "metadata_json", "status", "created_at", "expired_at", "accepted_at", "accepted_by", "version") VALUES ( :uid, :tenant, :email, :roles, :invitedBy, :tokenHash, :metadataJson, :status, :createdAt, :expiredAt, :acceptedAt, :acceptedBy, :version)', [
+                $this->db->execute('INSERT INTO "access_user_invitation" ( "uid", "tenant", "email", "roles", "invited_by", "token_hash", "metadata_json", "status", "created_at", "expires_at", "accepted_at", "accepted_by", "version") VALUES ( :uid, :tenant, :email, :roles, :invitedBy, :tokenHash, :metadataJson, :status, :createdAt, :expiresAt, :acceptedAt, :acceptedBy, :version)', [
                      new SqlParam(name: 'uid', value: $entity->uid(), type: SqlParam::STR),
                      new SqlParam(name: 'tenant', value: $entity->getTenant()->uid(), type: SqlParam::STR),
                      new SqlParam(name: 'email', value: $entity->getEmail(), type: SqlParam::STR),
@@ -148,7 +148,7 @@ class UserInvitationPdoConnector
                      new SqlParam(name: 'metadataJson', value: $entity->getMetadataJson(), type: SqlParam::TEXT),
                      new SqlParam(name: 'status', value: $entity->getStatus()?->value, type: SqlParam::STR),
                      new SqlParam(name: 'createdAt', value: $entity->getCreatedAt(), type: SqlParam::STR),
-                     new SqlParam(name: 'expiredAt', value: $entity->getExpiredAt(), type: SqlParam::STR),
+                     new SqlParam(name: 'expiresAt', value: $entity->getExpiresAt(), type: SqlParam::STR),
                      new SqlParam(name: 'acceptedAt', value: $entity->getAcceptedAt(), type: SqlParam::STR),
                      new SqlParam(name: 'acceptedBy', value: $entity->getAcceptedBy()?->uid(), type: SqlParam::STR),
                      new SqlParam(name: 'version', value: 0, type: SqlParam::INT)
@@ -178,7 +178,7 @@ class UserInvitationPdoConnector
         $span = $this->startSpan("Execute update sql query for User invitation");
         try {
             try {
-                $result = $this->db->execute('UPDATE "access_user_invitation" SET "tenant" = :tenant , "email" = :email , "roles" = :roles , "invited_by" = :invitedBy , "token_hash" = :tokenHash , "metadata_json" = :metadataJson , "status" = :status , "created_at" = :createdAt , "expired_at" = :expiredAt , "accepted_at" = :acceptedAt , "accepted_by" = :acceptedBy , "version" = :version WHERE "uid" = :uid and "version" = :_lock_version', [
+                $result = $this->db->execute('UPDATE "access_user_invitation" SET "tenant" = :tenant , "email" = :email , "roles" = :roles , "invited_by" = :invitedBy , "token_hash" = :tokenHash , "metadata_json" = :metadataJson , "status" = :status , "created_at" = :createdAt , "expires_at" = :expiresAt , "accepted_at" = :acceptedAt , "accepted_by" = :acceptedBy , "version" = :version WHERE "uid" = :uid and "version" = :_lock_version', [
                      new SqlParam(name: 'uid', value: $update->uid(), type: SqlParam::STR),
                      new SqlParam(name: 'tenant', value: $update->getTenant()->uid(), type: SqlParam::STR),
                      new SqlParam(name: 'email', value: $update->getEmail(), type: SqlParam::STR),
@@ -188,7 +188,7 @@ class UserInvitationPdoConnector
                      new SqlParam(name: 'metadataJson', value: $update->getMetadataJson(), type: SqlParam::TEXT),
                      new SqlParam(name: 'status', value: $update->getStatus()?->value, type: SqlParam::STR),
                      new SqlParam(name: 'createdAt', value: $update->getCreatedAt(), type: SqlParam::STR),
-                     new SqlParam(name: 'expiredAt', value: $update->getExpiredAt(), type: SqlParam::STR),
+                     new SqlParam(name: 'expiresAt', value: $update->getExpiresAt(), type: SqlParam::STR),
                      new SqlParam(name: 'acceptedAt', value: $update->getAcceptedAt(), type: SqlParam::STR),
                      new SqlParam(name: 'acceptedBy', value: $update->getAcceptedBy()?->uid(), type: SqlParam::STR),
                      new SqlParam(name: 'version', value: ($update->getVersion() ?? 0) + 1, type: SqlParam::INT),
@@ -293,7 +293,7 @@ class UserInvitationPdoConnector
             if ($creation &&  $this->db->exists('SELECT  "uid" from "access_user_invitation" where "uid" = :uid', $values)) {
                 throw ConstraintException::ofError('not-unique', array_keys($values), array_values($values));
             }
-            $values = ['tokenHash' => $entity->getTokenHash(), 'uid' => $entity->uid()];
+            $values = ['tokenHash' => $entity->getStoredTokenHash(), 'uid' => $entity->uid()];
             if ($this->db->exists('SELECT  "token_hash" from "access_user_invitation" where "token_hash" = :tokenHash and "uid" != :uid', $values)) {
                 throw ConstraintException::ofError('not-unique', ['tokenHash'], [$entity->getTokenHash()]);
             }
@@ -375,7 +375,7 @@ class UserInvitationPdoConnector
                 }
                 $filterTenantAccessible = $filter->tenantAccessible();
                 if (null !== $filterTenantAccessible) {
-                    $join .= ' LEFT JOIN "access_tenant" as "tenantAccessibleTenant" ON "tenantAccessibleTenant"."uid" = "access_user_invitation"."tenant"';
+                    $join .= ' LEFT JOIN "identity_tenant" as "tenantAccessibleTenant" ON "tenantAccessibleTenant"."uid" = "access_user_invitation"."tenant"';
                     $query .= ' and "tenantAccessibleTenant"."uid" = :tenantAccessible';
                     $params[] = new SqlParam(name: 'tenantAccessible', value: $filterTenantAccessible, type: SqlParam::STR);
                 }
@@ -458,9 +458,9 @@ class UserInvitationPdoConnector
             if (null === $createdAt) {
                 throw ConstraintException::ofError('not-null', ['createdAt'], [null]);
             }
-            $expiredAt = $row['expired_at'] ? new \DateTimeImmutable($row['expired_at']) : null;
-            if (null === $expiredAt) {
-                throw ConstraintException::ofError('not-null', ['expiredAt'], [null]);
+            $expiresAt = $row['expires_at'] ? new \DateTimeImmutable($row['expires_at']) : null;
+            if (null === $expiresAt) {
+                throw ConstraintException::ofError('not-null', ['expiresAt'], [null]);
             }
             $acceptedAt = $row['accepted_at'] ? new \DateTimeImmutable($row['accepted_at']) : null;
             $acceptedBy = isset($row['accepted_by']) ? new UserRef(uid: $row['accepted_by']) : null;
@@ -475,7 +475,7 @@ class UserInvitationPdoConnector
                 metadataJson: $metadataJson,
                 status: $status,
                 createdAt: $createdAt,
-                expiredAt: $expiredAt,
+                expiresAt: $expiresAt,
                 acceptedAt: $acceptedAt,
                 acceptedBy: $acceptedBy,
                 version: $version,

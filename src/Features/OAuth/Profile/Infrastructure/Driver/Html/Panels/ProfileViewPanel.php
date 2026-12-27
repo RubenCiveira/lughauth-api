@@ -163,7 +163,7 @@ class ProfileViewPanel
         string $sessionsUrl,
         string $recoveryCodesUrl,
         string $consentsUrl,
-        string $passkeysUrl,
+        ?string $passkeysUrl,
         string $dataExportUrl,
         string $deleteAccountUrl,
         array $t = [],
@@ -174,7 +174,7 @@ class ProfileViewPanel
         $familyName = htmlspecialchars($profile?->familyName ?? '');
         $nickname = htmlspecialchars($profile?->nickname ?? '');
         $preferredUsername = htmlspecialchars($profile?->preferredUsername ?? '');
-        $pictureUrl = htmlspecialchars($profile?->pictureUrl ?? '');
+        $pictureUrl = htmlspecialchars(self::safeImageUrl($profile?->pictureUrl ?? ''));
         $websiteUrl = htmlspecialchars($profile?->websiteUrl ?? '');
         $phoneNumber = htmlspecialchars($profile?->phoneNumber ?? '');
         $locale = htmlspecialchars($profile?->locale ?? '');
@@ -185,7 +185,7 @@ class ProfileViewPanel
         $avatar = $pictureUrl !== ''
             ? "<img src=\"{$pictureUrl}\" alt=\"\" class=\"profile-avatar\" />"
             : '<div class="profile-avatar-placeholder"><span class="profile-avatar-initials">'
-                . $this->computeInitials($givenName, $familyName, $preferredUsername)
+                . htmlspecialchars($this->computeInitials($profile?->givenName ?? '', $profile?->familyName ?? '', $profile?->preferredUsername ?? ''))
                 . '</span></div>';
 
         $name = trim("{$givenName} {$familyName}");
@@ -201,8 +201,8 @@ class ProfileViewPanel
 
         $menu = self::DROPDOWN_STYLE
             . '<div class="profile-actions-menu">'
-            . '<button type="button" class="profile-actions-trigger"'
-            . ' onclick="this.parentElement.classList.toggle(\'open\');event.stopPropagation()">'
+            // profile.js opens and closes it: no inline script under the CSP (OIDC-03).
+            . '<button type="button" class="profile-actions-trigger">'
             . self::ICON_GEAR . '<span>' . htmlspecialchars($t['actions'] ?? 'Actions') . '</span>' . self::ICON_CHEVRON
             . '</button>'
             . '<div class="profile-actions-dropdown">'
@@ -212,22 +212,19 @@ class ProfileViewPanel
             . $this->menuItem(htmlspecialchars($sessionsUrl), self::ICON_MONITOR, $t['manageSessions'] ?? 'Manage sessions', '')
             . $this->menuItem(htmlspecialchars($recoveryCodesUrl), self::ICON_KEY, $t['recoveryCodes'] ?? 'Recovery codes', '')
             . $this->menuItem(htmlspecialchars($consentsUrl), self::ICON_CHECK, $t['manageConsents'] ?? 'Manage consents', '')
-            . $this->menuItem(htmlspecialchars($passkeysUrl), self::ICON_FINGERPRINT, $t['managePasskeys'] ?? 'Passkeys', '')
+            . ($passkeysUrl !== null ? $this->menuItem(htmlspecialchars($passkeysUrl), self::ICON_FINGERPRINT, $t['managePasskeys'] ?? 'Passkeys', '') : '')
             . $this->menuItem(htmlspecialchars($dataExportUrl), self::ICON_DOWNLOAD, $t['downloadMyData'] ?? 'Download my data', '')
             . ($inviteUrl !== null ? $this->menuItem(htmlspecialchars($inviteUrl), self::ICON_INVITE, $t['inviteUser'] ?? 'Invite a user', '') : '')
             . '<div class="profile-menu-separator"></div>'
             . $this->menuItem(htmlspecialchars($deleteAccountUrl), self::ICON_TRASH, $t['deleteAccount'] ?? 'Delete account', 'menu-item-danger')
-            . '</div></div>'
-            . '<script>document.addEventListener(\'click\',function(e){'
-            . 'var m=document.querySelector(\'.profile-actions-menu\');'
-            . 'if(m&&!m.contains(e.target))m.classList.remove(\'open\');});</script>';
+            . '</div></div>';
 
         return '<h1>' . ($t['title'] ?? 'My profile') . '</h1>'
             . $backBtn
             . '<div class="profile-view">'
             . '<div class="profile-header">'
             . $avatar
-            . '<div class="profile-display-name">' . htmlspecialchars($displayName) . '</div>'
+            . '<div class="profile-display-name">' . $displayName . '</div>'
             . $menu
             . '</div>'
             . '<dl class="profile-fields">'
@@ -252,16 +249,31 @@ class ProfileViewPanel
             . $icon . '<span>' . htmlspecialchars($label) . '</span></a>';
     }
 
+    /**
+     * Only http(s) and data:image URLs are shown as the avatar; anything else (javascript:, ...) is dropped.
+     */
+    private static function safeImageUrl(string $url): string
+    {
+        $url = trim($url);
+        return preg_match('#^(https?://|data:image/)#i', $url) === 1 ? $url : '';
+    }
+
+    /**
+     * Initials from the raw (unescaped) names; the caller escapes the result.
+     */
     private function computeInitials(string $givenName, string $familyName, string $preferredUsername): string
     {
+        $givenName = trim($givenName);
+        $familyName = trim($familyName);
+        $preferredUsername = trim($preferredUsername);
         if ($givenName !== '' && $familyName !== '') {
-            return strtoupper(mb_substr($givenName, 0, 1)) . strtoupper(mb_substr($familyName, 0, 1));
+            return mb_strtoupper(mb_substr($givenName, 0, 1)) . mb_strtoupper(mb_substr($familyName, 0, 1));
         }
         if ($givenName !== '') {
-            return strtoupper(mb_substr($givenName, 0, 1));
+            return mb_strtoupper(mb_substr($givenName, 0, 1));
         }
         if ($preferredUsername !== '') {
-            return strtoupper(mb_substr($preferredUsername, 0, 1));
+            return mb_strtoupper(mb_substr($preferredUsername, 0, 1));
         }
         return '?';
     }

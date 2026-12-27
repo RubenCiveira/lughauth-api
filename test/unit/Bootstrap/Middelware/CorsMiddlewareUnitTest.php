@@ -10,6 +10,7 @@ use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Server\RequestHandlerInterface;
 use Civi\Lughauth\Shared\AppConfig;
 use Civi\Lughauth\Bootstrap\Middleware\CorsMiddleware;
+use Civi\Lughauth\Shared\Security\InsecureConfigurationException;
 
 /**
  * Unit tests for CorsMiddleware.
@@ -99,6 +100,241 @@ final class CorsMiddlewareUnitTest extends TestCase
          * Assert: verify no CORS headers were applied.
          */
         $this->assertSame('', $response->getHeaderLine('Access-Control-Allow-Origin'));
+    }
+
+    /**
+     * A listed origin gets its Origin back, with credentials.
+     */
+    public function testAListedOriginIsEchoedWithCredentials(): void
+    {
+        $middleware = new CorsMiddleware($this->settings(['app.profile' => 'prod', 'app.http.cors.origin' => 'https://app.example, https://admin.example/']));
+
+        $response = $middleware($this->from('GET', 'https://admin.example'), $this->handler());
+
+        $this->assertSame('https://admin.example', $response->getHeaderLine('Access-Control-Allow-Origin'));
+        $this->assertSame('true', $response->getHeaderLine('Access-Control-Allow-Credentials'));
+        $this->assertStringContainsString('Origin', $response->getHeaderLine('Vary'));
+    }
+
+    /**
+     * The generated configuration (config/application.yaml): "*" without credentials, which starts
+     * in any profile.
+     */
+    public function testTheGeneratedConfigurationStartsOutsideDevAndAnswersAnyOriginWithoutCredentials(): void
+    {
+        $values = ['app.profile' => 'prod', 'app.http.cors.origin' => '*', 'app.http.cors.allow.credentials' => 'false'];
+        $middleware = new CorsMiddleware($this->settings($values));
+
+        $response = $middleware($this->from('GET', 'https://front.example'), $this->handler());
+
+        $this->assertSame('*', $response->getHeaderLine('Access-Control-Allow-Origin'));
+        $this->assertSame('', $response->getHeaderLine('Access-Control-Allow-Credentials'));
+    }
+
+    /**
+     * An origin outside the list gets no CORS headers.
+     */
+    public function testAnOriginOutsideTheListIsNotAllowed(): void
+    {
+        $middleware = new CorsMiddleware($this->settings(['app.profile' => 'prod', 'app.http.cors.origin' => 'https://app.example']));
+
+        $response = $middleware($this->from('GET', 'https://evil.example'), $this->handler());
+
+        $this->assertSame('', $response->getHeaderLine('Access-Control-Allow-Origin'));
+        $this->assertSame('', $response->getHeaderLine('Access-Control-Allow-Credentials'));
+    }
+
+    /**
+     * Without credentials and without a list, any origin may call, with "*", in every profile.
+     */
+    public function testWithoutCredentialsAndWithoutAListAnyOriginGetsTheWildcard(): void
+    {
+        foreach ([[], ['app.http.cors.origin' => '*']] as $origin) {
+            $middleware = new CorsMiddleware($this->settings(['app.profile' => 'prod', 'app.http.cors.allow.credentials' => false] + $origin));
+
+            $response = $middleware($this->from('GET', 'https://evil.example'), $this->handler());
+
+            $this->assertSame('*', $response->getHeaderLine('Access-Control-Allow-Origin'));
+            $this->assertSame('', $response->getHeaderLine('Access-Control-Allow-Credentials'));
+        }
+    }
+
+    /**
+     * Without a list, in dev and test, any origin is echoed with credentials, as before.
+     */
+    public function testWithoutAListInDevAnyOriginIsEchoed(): void
+    {
+        $middleware = new CorsMiddleware($this->settings(['app.profile' => 'dev']));
+
+        $response = $middleware($this->from('OPTIONS', 'http://localhost:5173'), $this->handler());
+
+        $this->assertSame(204, $response->getStatusCode());
+        $this->assertSame('http://localhost:5173', $response->getHeaderLine('Access-Control-Allow-Origin'));
+        $this->assertSame('true', $response->getHeaderLine('Access-Control-Allow-Credentials'));
+    }
+
+    /**
+     * With credentials turned off, a listed origin is echoed without them.
+     */
+    public function testCredentialsCanBeTurnedOff(): void
+    {
+        $middleware = new CorsMiddleware($this->settings(['app.profile' => 'prod', 'app.http.cors.origin' => 'https://app.example', 'app.http.cors.allow.credentials' => 'false']));
+
+        $response = $middleware($this->from('GET', 'https://app.example'), $this->handler());
+
+        $this->assertSame('https://app.example', $response->getHeaderLine('Access-Control-Allow-Origin'));
+        $this->assertSame('', $response->getHeaderLine('Access-Control-Allow-Credentials'));
+    }
+
+    /**
+     * Outside dev and test, credentials without a list (or with "*") do not start, naming the key.
+     */
+    public function testCredentialsWithoutAListDoNotStartOutsideDevAndTest(): void
+    {
+        foreach ([[], ['app.http.cors.origin' => '*']] as $origin) {
+            try {
+                new CorsMiddleware($this->settings(['app.profile' => 'prod'] + $origin));
+                $this->fail('it must not start');
+            } catch (InsecureConfigurationException $ex) {
+                $this->assertStringContainsString('app.http.cors.origin', $ex->getMessage());
+            }
+        }
+    }
+
+    /**
+     * The check lets through a list, dev and test, no credentials, and CORS turned off.
+     */
+    public function testTheCheckLetsTheSafeConfigurationsStart(): void
+    {
+        foreach ([
+            ['app.profile' => 'prod', 'app.http.cors.origin' => 'https://app.example'],
+            ['app.profile' => 'dev'],
+            ['app.profile' => 'test', 'app.http.cors.origin' => '*'],
+            ['app.profile' => 'prod', 'app.http.cors.allow.credentials' => 'false'],
+        ] as $values) {
+            CorsMiddleware::check($this->settings($values));
+        }
+        CorsMiddleware::check($this->config(false));
+        $this->addToAssertionCount(1);
+    }
+
+    /**
+     * The table of the provider, the same in every stack.
+     *
+     * @return array<string, array{string, string}>
+     */
+    public static function providerPaths(): array
+    {
+        return [
+            'discovery' => ['/oauth/openid/acme/.well-known/openid-configuration', CorsMiddleware::PUBLIC],
+            'root discovery' => ['/.well-known/openid-configuration', CorsMiddleware::PUBLIC],
+            'jwks' => ['/oauth/openid/acme/jwks', CorsMiddleware::PUBLIC],
+            'global jwks' => ['/oauth/jwks', CorsMiddleware::PUBLIC],
+            'token' => ['/oauth/openid/acme/token', CorsMiddleware::PUBLIC],
+            'revoke' => ['/oauth/openid/acme/revoke', CorsMiddleware::PUBLIC],
+            'revocation' => ['/oauth/openid/acme/revocation', CorsMiddleware::PUBLIC],
+            'userinfo' => ['/oauth/openid/acme/userinfo', CorsMiddleware::PUBLIC],
+            'behind a base path' => ['/sso/oauth/openid/acme/token', CorsMiddleware::PUBLIC],
+            'authorize' => ['/oauth/openid/acme/authorize', CorsMiddleware::NONE],
+            'profile' => ['/oauth/openid/acme/me', CorsMiddleware::NONE],
+            'closing a session' => ['/oauth/openid/acme/me/sessions/revoke/s-1', CorsMiddleware::NONE],
+            'session check' => ['/oauth/openid/acme/session-check', CorsMiddleware::NONE],
+            'introspect' => ['/oauth/openid/acme/introspect', CorsMiddleware::NONE],
+            'par' => ['/oauth/openid/acme/par', CorsMiddleware::NONE],
+            'register' => ['/oauth/openid/acme/register', CorsMiddleware::NONE],
+            'device' => ['/oauth/openid/acme/device', CorsMiddleware::NONE],
+            'page behind a base path' => ['/sso/oauth/openid/acme/me', CorsMiddleware::NONE],
+            'api' => ['/api/things', CorsMiddleware::APP],
+            'the word without being a segment' => ['/api/oauthclients', CorsMiddleware::APP],
+        ];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('providerPaths')]
+    public function testThePolicyOfEachPath(string $path, string $policy): void
+    {
+        $this->assertSame($policy, CorsMiddleware::policyFor($path));
+    }
+
+    /**
+     * The public endpoints answer any origin, never with credentials, in every profile.
+     */
+    public function testThePublicEndpointsAnswerAnyOriginWithoutCredentials(): void
+    {
+        foreach (['prod', 'dev'] as $profile) {
+            $middleware = new CorsMiddleware($this->settings(['app.profile' => $profile, 'app.http.cors.origin' => 'https://app.example']));
+            foreach (['GET', 'OPTIONS'] as $method) {
+                $response = $middleware($this->from($method, 'https://other.example', '/oauth/openid/acme/token'), $this->handler());
+
+                $this->assertSame('*', $response->getHeaderLine('Access-Control-Allow-Origin'), $profile . ' ' . $method);
+                $this->assertSame('', $response->getHeaderLine('Access-Control-Allow-Credentials'), $profile . ' ' . $method);
+                $this->assertStringContainsString('Authorization', $response->getHeaderLine('Access-Control-Allow-Headers'));
+            }
+        }
+    }
+
+    /**
+     * The other paths of the provider get no CORS header, not even a listed origin, not even in dev.
+     */
+    public function testTheOtherPathsOfTheProviderGetNoCors(): void
+    {
+        foreach (['prod', 'dev'] as $profile) {
+            $middleware = new CorsMiddleware($this->settings(['app.profile' => $profile, 'app.http.cors.origin' => 'https://app.example']));
+            foreach (['GET', 'OPTIONS'] as $method) {
+                $response = $middleware($this->from($method, 'https://app.example', '/oauth/openid/acme/me'), $this->handler());
+
+                $this->assertSame('', $response->getHeaderLine('Access-Control-Allow-Origin'), $profile . ' ' . $method);
+                $this->assertSame('', $response->getHeaderLine('Access-Control-Allow-Credentials'), $profile . ' ' . $method);
+            }
+        }
+    }
+
+    /**
+     * A path of the application that only contains the word keeps the credentials of the list.
+     */
+    public function testOnlyAnOauthSegmentCounts(): void
+    {
+        $middleware = new CorsMiddleware($this->settings(['app.profile' => 'prod', 'app.http.cors.origin' => 'https://app.example']));
+
+        $response = $middleware($this->from('GET', 'https://app.example', '/api/oauthclients'), $this->handler());
+
+        $this->assertSame('https://app.example', $response->getHeaderLine('Access-Control-Allow-Origin'));
+        $this->assertSame('true', $response->getHeaderLine('Access-Control-Allow-Credentials'));
+    }
+
+    /**
+     * @param array<string, mixed> $values
+     */
+    private function settings(array $values): AppConfig
+    {
+        return new class ($values) extends AppConfig {
+            /** @param array<string, mixed> $values */
+            public function __construct(private readonly array $values)
+            {
+                $this->develop = true;
+                $this->name = 'app';
+                $this->managementEndpoint = '/management';
+            }
+
+            public function is(string $name, bool $def = false): bool
+            {
+                return $name === 'app.http.cors.enabled' ? true : $def;
+            }
+
+            public function get(string $name, mixed $def = null): mixed
+            {
+                return $this->values[$name] ?? $def;
+            }
+        };
+    }
+
+    private function from(string $method, string $origin, string $path = '/api/things'): ServerRequestInterface
+    {
+        $request = $this->createStub(ServerRequestInterface::class);
+        $request->method('getMethod')->willReturn($method);
+        $request->method('getUri')->willReturn(new \Slim\Psr7\Uri('https', 'idp.example', null, $path));
+        $request->method('hasHeader')->willReturn(true);
+        $request->method('getHeaderLine')->willReturnCallback(static fn (string $name): string => strtolower($name) === 'origin' ? $origin : '');
+        return $request;
     }
 
     private function config(bool $enabled): AppConfig

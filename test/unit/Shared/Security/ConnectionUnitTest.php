@@ -91,8 +91,7 @@ namespace {
              * Arrange: add X-Forwarded-For header and enable proxy support.
              */
             $_SERVER['HTTP_X_FORWARDED_FOR'] = '10.0.0.123, 10.0.0.124';
-            $config = $this->createMock(AppConfig::class);
-            $config->method('get')->willReturn('true');
+            $config = $this->proxyConfig();
 
             /*
              * Act: build a Connection from the proxied HTTP environment.
@@ -100,9 +99,9 @@ namespace {
             $connection = Connection::remoteHttp(0, 'proxiedApp', $config);
 
             /*
-             * Assert: verify the client IP uses the first forwarded address.
+             * Assert: the last entry, the one the proxy appended; the first ones come from the client.
              */
-            $this->assertSame('10.0.0.123', $connection->getSource());
+            $this->assertSame('10.0.0.124', $connection->getSource());
         }
 
         /**
@@ -116,8 +115,7 @@ namespace {
             unset($_SERVER['HTTP_X_FORWARDED_FOR']);
             $_SERVER['HTTP_X_REAL_IP'] = '10.0.0.200';
 
-            $config = $this->createMock(AppConfig::class);
-            $config->method('get')->willReturn('true');
+            $config = $this->proxyConfig();
 
             /*
              * Act: build a Connection from the proxied HTTP environment.
@@ -233,6 +231,87 @@ namespace {
              * Assert: verify the IP is reported as outside the range.
              */
             $this->assertFalse($inRange);
+        }
+
+        /** A configuration with the forwarded headers allowed and, optionally, the trusted proxies. */
+        private function proxyConfig(string|array $trusted = '', string $allow = 'true'): AppConfig
+        {
+            $config = $this->createStub(AppConfig::class);
+            $config->method('get')->willReturnCallback(
+                static fn (string $name, mixed $default = null): mixed => match ($name) {
+                    'app.http.proxy.allow-forwarded' => $allow,
+                    'app.http.proxy.trusted' => $trusted,
+                    default => $default,
+                }
+            );
+            return $config;
+        }
+
+        public function testWithoutAllowForwardedTheHeadersAreIgnored(): void
+        {
+            $server = ['REMOTE_ADDR' => '203.0.113.9', 'HTTP_X_FORWARDED_FOR' => '198.51.100.1', 'HTTP_X_REAL_IP' => '198.51.100.2'];
+
+            $this->assertSame('203.0.113.9', Connection::clientIp($server, $this->proxyConfig('', 'false')));
+            $this->assertSame('203.0.113.9', Connection::clientIp($server, null));
+        }
+
+        public function testAForgedFirstEntryIsNotTheClient(): void
+        {
+            $config = $this->proxyConfig();
+
+            $this->assertSame('203.0.113.7', Connection::clientIp(
+                ['REMOTE_ADDR' => '10.0.0.1', 'HTTP_X_FORWARDED_FOR' => '1.2.3.4, 203.0.113.7'],
+                $config
+            ));
+        }
+
+        public function testTheTrustedProxiesAreSkippedFromTheEnd(): void
+        {
+            $config = $this->proxyConfig('10.0.0.0/8, 172.16.0.5');
+
+            $this->assertSame('203.0.113.7', Connection::clientIp(
+                ['REMOTE_ADDR' => '10.0.0.1', 'HTTP_X_FORWARDED_FOR' => '1.2.3.4, 203.0.113.7, 172.16.0.5, 10.1.2.3'],
+                $config
+            ));
+            // A list in the configuration works as well as a comma-separated string.
+            $this->assertSame('203.0.113.7', Connection::clientIp(
+                ['REMOTE_ADDR' => '10.0.0.1', 'HTTP_X_FORWARDED_FOR' => '203.0.113.7, 10.9.9.9'],
+                $this->proxyConfig(['10.0.0.0/8'])
+            ));
+        }
+
+        public function testAPeerThatIsNotATrustedProxyCannotForward(): void
+        {
+            $config = $this->proxyConfig('10.0.0.0/8');
+
+            $this->assertSame('198.51.100.20', Connection::clientIp(
+                ['REMOTE_ADDR' => '198.51.100.20', 'HTTP_X_FORWARDED_FOR' => '203.0.113.7', 'HTTP_X_REAL_IP' => '203.0.113.8'],
+                $config
+            ));
+        }
+
+        public function testWithoutForwardedForTheRealIpOfATrustedProxyCounts(): void
+        {
+            $this->assertSame('203.0.113.8', Connection::clientIp(
+                ['REMOTE_ADDR' => '10.0.0.1', 'HTTP_X_REAL_IP' => ' 203.0.113.8 '],
+                $this->proxyConfig('10.0.0.0/8')
+            ));
+        }
+
+        public function testRangesOfIpv4AndIpv6(): void
+        {
+            $this->assertTrue(Connection::ipInRange('10.20.30.40', '10.0.0.0/8'));
+            $this->assertTrue(Connection::ipInRange('172.16.0.5', '172.16.0.5'));
+            $this->assertFalse(Connection::ipInRange('172.16.0.6', '172.16.0.5'));
+            $this->assertTrue(Connection::ipInRange('192.168.1.130', '192.168.1.128/25'));
+            $this->assertFalse(Connection::ipInRange('192.168.1.127', '192.168.1.128/25'));
+            $this->assertTrue(Connection::ipInRange('2001:db8::1', '2001:db8::/32'));
+            $this->assertFalse(Connection::ipInRange('2001:db9::1', '2001:db8::/32'));
+            $this->assertFalse(Connection::ipInRange('10.0.0.1', '2001:db8::/32'));
+            $this->assertFalse(Connection::ipInRange('not-an-ip', '10.0.0.0/8'));
+            $this->assertFalse(Connection::ipInRange('10.0.0.1', '10.0.0.0/33'));
+            $this->assertFalse(Connection::ipInRange('10.0.0.1', '10.0.0.0/x'));
+            $this->assertTrue(Connection::ipInRange('10.0.0.1', '0.0.0.0/0'));
         }
     }
 

@@ -12,6 +12,7 @@ login:
   magic-link-text: "Prefer to sign in without a password? Click {0}"
   magic-link-label: here
   enter: Sign in
+  passkey-label: Sign in with a passkey
 
 recover:
   title: Recover password
@@ -138,6 +139,8 @@ error:
   unable_to_change: There was an error while changing the password.
   wrong_auth_code: The verification code is not valid, try again.
   missing_scopes_consent: You must approve the required permissions.
+  passkey_failed: The passkey could not be verified.
+  magic_link_invalid: This sign-in link is not valid, has expired or has already been used. Ask for a new one.
 
 magic-link:
   ask:
@@ -152,14 +155,10 @@ magic-link:
     help: "If your email is registered, you will receive a sign-in link shortly. The link expires in 15 minutes."
     back-text: "Click {0} to go back to the sign-in page"
     back-label: here
-
-webauthn:
-  title: Sign in with a passkey
-  help: Use the passkey or security key registered on this device to sign in.
-  authenticate: Use passkey
-  error-format: "Error: {0}"
-  back-text: Click {0} to cancel and go back to the sign-in page
-  back-label: here
+  verify:
+    title: "Sign in with the email link"
+    help: "Confirm to sign in with the link you received. It can be used only once."
+    confirm: "Sign in"
 
 delegated:
   title: Signing in

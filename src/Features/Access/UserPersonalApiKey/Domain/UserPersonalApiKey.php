@@ -32,7 +32,7 @@ use Civi\Lughauth\Features\Access\UserPersonalApiKey\Domain\Event\UserPersonalAp
 use Civi\Lughauth\Features\Access\UserPersonalApiKey\Domain\Event\UserPersonalApiKeyDeleteEvent;
 use Civi\Lughauth\Features\Access\UserPersonalApiKey\Domain\Event\UserPersonalApiKeyTouchEvent;
 use Civi\Lughauth\Features\Access\UserPersonalApiKey\Domain\Event\UserPersonalApiKeyRevokeEvent;
-use Civi\Lughauth\Features\Access\User\Domain\UserRef;
+use Civi\Lughauth\Features\Identity\User\Domain\UserRef;
 
 class UserPersonalApiKey extends UserPersonalApiKeyRef
 {

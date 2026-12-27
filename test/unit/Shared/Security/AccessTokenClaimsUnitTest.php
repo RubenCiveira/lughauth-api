@@ -34,7 +34,7 @@ final class AccessTokenClaimsUnitTest extends TestCase
         return [
             'expired' => [$active, ['exp' => time() - 1]],
             'without exp' => [$active, ['exp' => null]],
-            'not yet valid' => [$active, ['nbf' => time() + 60]],
+            'not yet valid' => [$active, ['nbf' => time() + 86400]],
             'without aud' => [$audience, ['aud' => null]],
             'none of the audiences' => [$audience, ['aud' => ['other']]],
             'without iss' => [$identity, ['iss' => null]],

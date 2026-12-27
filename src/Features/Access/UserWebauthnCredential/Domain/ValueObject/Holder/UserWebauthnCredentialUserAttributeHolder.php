@@ -7,7 +7,7 @@ namespace Civi\Lughauth\Features\Access\UserWebauthnCredential\Domain\ValueObjec
 
 use Civi\Lughauth\Shared\Value\Validation\ConstraintFailList;
 use Civi\Lughauth\Features\Access\UserWebauthnCredential\Domain\ValueObject\UserWebauthnCredentialUserVO;
-use Civi\Lughauth\Features\Access\User\Domain\UserRef;
+use Civi\Lughauth\Features\Identity\User\Domain\UserRef;
 
 trait UserWebauthnCredentialUserAttributeHolder
 {

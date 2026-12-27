@@ -7,7 +7,11 @@ namespace Civi\Lughauth\Features\OAuth\Profile\Infrastructure\Driver\Html\Panels
 
 class DataExportPanel
 {
-    public function render(string $exportUrl, string $cancelUrl, bool $requested, array $t = []): string
+    /**
+     * @param array{needed?: bool, withOtp?: bool}|null $reauth the confirmation the download asks for
+     *        (OIDC-32), as {@see ReauthFields}; nothing with a recent login
+     */
+    public function render(string $exportUrl, string $cancelUrl, bool $requested, array $t = [], ?array $reauth = null, ?string $error = null): string
     {
         $backLabel = htmlspecialchars($t['backToProfile'] ?? 'Back to profile');
         $cancelUrl = htmlspecialchars($cancelUrl);
@@ -28,9 +32,13 @@ class DataExportPanel
         $requestLabel = htmlspecialchars($t['request'] ?? 'Request export');
         $exportUrl = htmlspecialchars($exportUrl);
 
+        $errorHtml = $error !== null && $error !== '' ? '<p class="error">' . htmlspecialchars($error) . '</p>' : '';
+
         return '<h1>' . $title . '</h1>'
             . '<p>' . $help . '</p>'
+            . $errorHtml
             . '<form method="POST" action="' . $exportUrl . '" class="profile-actions">'
+            . ReauthFields::render($reauth, $t)
             . '<input type="submit" class="primary-button" value="' . $requestLabel . '" />'
             . '<a class="secondary-button" href="' . $cancelUrl . '">' . $backLabel . '</a>'
             . '</form>';

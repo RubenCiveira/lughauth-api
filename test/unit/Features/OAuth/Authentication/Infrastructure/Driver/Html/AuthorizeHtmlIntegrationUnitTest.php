@@ -60,6 +60,8 @@ use Civi\Lughauth\Features\OAuth\User\Domain\PublicLoginAuthResponse;
 use Civi\Lughauth\Features\OAuth\TokenSecurity\Domain\Gateway\TokenSigner;
 use Civi\Lughauth\Features\OAuth\Authentication\Application\ClaimsMapper;
 use Civi\Lughauth\Features\OAuth\Authentication\Application\TokenFactory;
+use Civi\Lughauth\Features\OAuth\Client\Application\ClientResponses;
+use Civi\Lughauth\Features\OAuth\Client\Domain\Gateway\ClientJwtEncryptionGateway;
 use Civi\Lughauth\Features\OAuth\Authentication\Domain\Gateway\TokenLifetimesGateway;
 use Civi\Lughauth\Features\OAuth\Session\Domain\Gateway\SessionStoreGateway;
 use Civi\Lughauth\Features\OAuth\Session\Domain\Gateway\TemporalKeysGateway;
@@ -148,7 +150,9 @@ final class AuthorizeHtmlIntegrationUnitTest extends TestCase
             $this->createMock(DelegateForm::class),
             $this->createMock(RegisterUserForm::class),
             $this->createMock(WebAuthnLoginForm::class),
-            $this->createMock(MagicLinkLoginForm::class)
+            $this->createMock(MagicLinkLoginForm::class),
+            $this->createMock(\Civi\Lughauth\Features\OAuth\Authentication\Infrastructure\Driver\Html\Forms\MagicLinkVerifyForm::class),
+            $this->createStub(\Civi\Lughauth\Features\OAuth\Common\Application\FailedAttemptsByIp::class)
         );
 
         $cookies = $this->createMock(OidcCookieManager::class);
@@ -169,7 +173,7 @@ final class AuthorizeHtmlIntegrationUnitTest extends TestCase
             $router,
             $this->buildRequestResolver($clients),
             $this->messages(),
-            new AuthorizationResponseWriter(),
+            new AuthorizationResponseWriter($this->createMock(TokenSigner::class)),
             $this->sessionPolicy(),
             $this->createMock(IdTokenHintVerifier::class),
             AcrValues::defaults()
@@ -235,11 +239,13 @@ final class AuthorizeHtmlIntegrationUnitTest extends TestCase
                 $this->createMock(DelegateForm::class),
                 $this->createMock(RegisterUserForm::class),
                 $this->createMock(WebAuthnLoginForm::class),
-                $this->createMock(MagicLinkLoginForm::class)
+                $this->createMock(MagicLinkLoginForm::class),
+                $this->createMock(\Civi\Lughauth\Features\OAuth\Authentication\Infrastructure\Driver\Html\Forms\MagicLinkVerifyForm::class),
+                $this->createStub(\Civi\Lughauth\Features\OAuth\Common\Application\FailedAttemptsByIp::class)
             ),
             $this->buildRequestResolver($clients),
             $this->messages(),
-            new AuthorizationResponseWriter(),
+            new AuthorizationResponseWriter($this->createMock(TokenSigner::class)),
             $this->sessionPolicy(),
             $this->createMock(IdTokenHintVerifier::class),
             AcrValues::defaults()
@@ -341,16 +347,18 @@ final class AuthorizeHtmlIntegrationUnitTest extends TestCase
             $delegateForm,
             $registerForm,
             $webAuthnForm,
-            $magicLinkForm
+            $magicLinkForm,
+            $this->createMock(\Civi\Lughauth\Features\OAuth\Authentication\Infrastructure\Driver\Html\Forms\MagicLinkVerifyForm::class),
+            $this->createStub(\Civi\Lughauth\Features\OAuth\Common\Application\FailedAttemptsByIp::class)
         );
 
         $cookies = new OidcCookieManager($context, $this->createMock(TokenSigner::class));
         $responseBuilder = new OidcResponseBuilder(
-            new TokenFactory($this->createMock(TokenSigner::class), new ClaimsMapper(), $this->createMock(TokenLifetimesGateway::class)),
+            new TokenFactory($this->createMock(TokenSigner::class), new ClaimsMapper(), $this->createMock(TokenLifetimesGateway::class), new ClientResponses($this->createStub(ClientJwtEncryptionGateway::class), $this->createStub(TokenSigner::class))),
             $this->createMock(SessionStoreGateway::class),
             $temporals,
             $cookies,
-            new AuthorizationResponseWriter()
+            new AuthorizationResponseWriter($this->createMock(TokenSigner::class))
         );
         $urlBuilder = new OidcUrlBuilder($context);
 
@@ -367,7 +375,7 @@ final class AuthorizeHtmlIntegrationUnitTest extends TestCase
             $router,
             $this->buildRequestResolver($clients),
             $this->messages(),
-            new AuthorizationResponseWriter(),
+            new AuthorizationResponseWriter($this->createMock(TokenSigner::class)),
             $this->sessionPolicy(),
             $this->createMock(IdTokenHintVerifier::class),
             AcrValues::defaults()
@@ -438,11 +446,11 @@ final class AuthorizeHtmlIntegrationUnitTest extends TestCase
             $securer,
             $this->createMock(DecorateHtml::class),
             new OidcResponseBuilder(
-                new TokenFactory($this->createMock(TokenSigner::class), new ClaimsMapper(), $this->createMock(TokenLifetimesGateway::class)),
+                new TokenFactory($this->createMock(TokenSigner::class), new ClaimsMapper(), $this->createMock(TokenLifetimesGateway::class), new ClientResponses($this->createStub(ClientJwtEncryptionGateway::class), $this->createStub(TokenSigner::class))),
                 $this->createMock(SessionStoreGateway::class),
                 $temporals,
                 $cookies,
-                new AuthorizationResponseWriter()
+                new AuthorizationResponseWriter($this->createMock(TokenSigner::class))
             ),
             $cookies,
             new OidcUrlBuilder($context),
@@ -457,11 +465,13 @@ final class AuthorizeHtmlIntegrationUnitTest extends TestCase
                 $this->createMock(DelegateForm::class),
                 $this->createMock(RegisterUserForm::class),
                 $this->createMock(WebAuthnLoginForm::class),
-                $this->createMock(MagicLinkLoginForm::class)
+                $this->createMock(MagicLinkLoginForm::class),
+                $this->createMock(\Civi\Lughauth\Features\OAuth\Authentication\Infrastructure\Driver\Html\Forms\MagicLinkVerifyForm::class),
+                $this->createStub(\Civi\Lughauth\Features\OAuth\Common\Application\FailedAttemptsByIp::class)
             ),
             $this->buildRequestResolver($clients),
             $this->messages(),
-            new AuthorizationResponseWriter(),
+            new AuthorizationResponseWriter($this->createMock(TokenSigner::class)),
             $this->sessionPolicy(),
             $this->createMock(IdTokenHintVerifier::class),
             AcrValues::defaults()
@@ -517,7 +527,7 @@ final class AuthorizeHtmlIntegrationUnitTest extends TestCase
 
         $securer = $this->createMock(HtmlSecurer::class);
         $securer->expects($this->once())
-            ->method('verifyToken')
+            ->method('verifyFreshToken')
             ->with('invalid-csid')
             ->willReturn(null);
 
@@ -547,11 +557,13 @@ final class AuthorizeHtmlIntegrationUnitTest extends TestCase
                 $this->createMock(DelegateForm::class),
                 $this->createMock(RegisterUserForm::class),
                 $this->createMock(WebAuthnLoginForm::class),
-                $this->createMock(MagicLinkLoginForm::class)
+                $this->createMock(MagicLinkLoginForm::class),
+                $this->createMock(\Civi\Lughauth\Features\OAuth\Authentication\Infrastructure\Driver\Html\Forms\MagicLinkVerifyForm::class),
+                $this->createStub(\Civi\Lughauth\Features\OAuth\Common\Application\FailedAttemptsByIp::class)
             ),
             $this->buildRequestResolver($clients),
             $this->messages(),
-            new AuthorizationResponseWriter(),
+            new AuthorizationResponseWriter($this->createMock(TokenSigner::class)),
             $this->sessionPolicy(),
             $this->createMock(IdTokenHintVerifier::class),
             AcrValues::defaults()
@@ -629,7 +641,9 @@ final class AuthorizeHtmlIntegrationUnitTest extends TestCase
             $this->createMock(DelegateForm::class),
             $this->createMock(RegisterUserForm::class),
             $this->createMock(WebAuthnLoginForm::class),
-            $this->createMock(MagicLinkLoginForm::class)
+            $this->createMock(MagicLinkLoginForm::class),
+            $this->createMock(\Civi\Lughauth\Features\OAuth\Authentication\Infrastructure\Driver\Html\Forms\MagicLinkVerifyForm::class),
+            $this->createStub(\Civi\Lughauth\Features\OAuth\Common\Application\FailedAttemptsByIp::class)
         );
 
         $cookies = $this->createMock(OidcCookieManager::class);
@@ -648,7 +662,7 @@ final class AuthorizeHtmlIntegrationUnitTest extends TestCase
             $router,
             $this->buildRequestResolver($clients),
             $this->messages(),
-            new AuthorizationResponseWriter(),
+            new AuthorizationResponseWriter($this->createMock(TokenSigner::class)),
             $this->sessionPolicy(),
             $this->createMock(IdTokenHintVerifier::class),
             AcrValues::defaults()
@@ -714,11 +728,13 @@ final class AuthorizeHtmlIntegrationUnitTest extends TestCase
                 $this->createMock(DelegateForm::class),
                 $this->createMock(RegisterUserForm::class),
                 $this->createMock(WebAuthnLoginForm::class),
-                $this->createMock(MagicLinkLoginForm::class)
+                $this->createMock(MagicLinkLoginForm::class),
+                $this->createMock(\Civi\Lughauth\Features\OAuth\Authentication\Infrastructure\Driver\Html\Forms\MagicLinkVerifyForm::class),
+                $this->createStub(\Civi\Lughauth\Features\OAuth\Common\Application\FailedAttemptsByIp::class)
             ),
             $this->buildRequestResolver($clients),
             $this->messages(),
-            new AuthorizationResponseWriter(),
+            new AuthorizationResponseWriter($this->createMock(TokenSigner::class)),
             $this->sessionPolicy(),
             $this->createMock(IdTokenHintVerifier::class),
             AcrValues::defaults()
@@ -794,11 +810,13 @@ final class AuthorizeHtmlIntegrationUnitTest extends TestCase
                 $this->createMock(DelegateForm::class),
                 $this->createMock(RegisterUserForm::class),
                 $this->createMock(WebAuthnLoginForm::class),
-                $this->createMock(MagicLinkLoginForm::class)
+                $this->createMock(MagicLinkLoginForm::class),
+                $this->createMock(\Civi\Lughauth\Features\OAuth\Authentication\Infrastructure\Driver\Html\Forms\MagicLinkVerifyForm::class),
+                $this->createStub(\Civi\Lughauth\Features\OAuth\Common\Application\FailedAttemptsByIp::class)
             ),
             $this->buildRequestResolver($clients),
             $this->messages(),
-            new AuthorizationResponseWriter(),
+            new AuthorizationResponseWriter($this->createMock(TokenSigner::class)),
             $this->sessionPolicy(),
             $this->createMock(IdTokenHintVerifier::class),
             AcrValues::defaults()
@@ -825,7 +843,9 @@ final class AuthorizeHtmlIntegrationUnitTest extends TestCase
             'implicit id_token' => [$hybrid, ['response_type' => 'id_token'], ['#', 'unsupported_response_type']],
             'hybrid not registered' => [['code'], ['response_type' => 'code id_token'], ['#', 'unauthorized_client']],
             'tokens in the query' => [$hybrid, ['response_type' => 'code id_token', 'response_mode' => 'query'], ['#', 'invalid_request']],
-            'unknown mode' => [$hybrid, ['response_type' => 'code', 'response_mode' => 'jwt'], ['?', 'invalid_request']],
+            'unknown mode' => [$hybrid, ['response_type' => 'code', 'response_mode' => 'magic'], ['?', 'invalid_request']],
+            'code by jarm' => [$hybrid, ['response_type' => 'code', 'response_mode' => 'jwt'], null],
+            'hybrid by form_post.jwt' => [$hybrid, ['response_type' => 'code id_token', 'response_mode' => 'form_post.jwt'], null],
             'id_token without nonce' => [$hybrid, ['response_type' => 'code id_token', 'nonce' => ''], ['#', 'invalid_request']],
             'id_token without openid' => [$hybrid, ['response_type' => 'code id_token', 'scope' => 'profile'], ['#', 'invalid_request']],
             'code without nonce' => [$hybrid, ['response_type' => 'code', 'nonce' => ''], null],
@@ -864,6 +884,40 @@ final class AuthorizeHtmlIntegrationUnitTest extends TestCase
         ]);
 
         $this->assertSame('https://client.example/callback?error=login_required&state=st&iss=' . rawurlencode('https://example.com/oauth/openid/tenant1'), $response->getHeaderLine('Location'));
+    }
+
+    /** @return array<string, array{array<string, mixed>, ?string}> */
+    public static function resourceCases(): array
+    {
+        return [
+            'registered resource' => [['resource' => 'https://api.example/'], null],
+            'resource and audience' => [['resource' => 'https://api.example/', 'audience' => 'api-resource'], null],
+            'several registered resources' => [['resource' => ['https://api.example/', 'urn:example:billing']], null],
+            'unregistered resource' => [['resource' => 'https://other.example/'], 'invalid_target'],
+            'relative resource' => [['resource' => '/api'], 'invalid_target'],
+            'resource with fragment' => [['resource' => 'https://api.example/#x'], 'invalid_target'],
+        ];
+    }
+
+    /**
+     * Resource indicators (RFC 8707) are granted as audiences: an absolute URI without fragment
+     * registered for the client, otherwise invalid_target before the login.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('resourceCases')]
+    public function testResourceIndicatorsAreCheckedLikeAudiences(array $query, ?string $error): void
+    {
+        $client = new ClientData('client-123', ['code'], true, allowedAudiences: ['api-resource', 'https://api.example/', 'urn:example:billing', '/api', 'https://api.example/#x']);
+        $response = $this->authorizeWith($client, [
+            'response_type' => 'code',
+            'redirect_uri' => 'https://client.example/callback',
+            'scope' => 'openid',
+            'state' => 'st',
+            'nonce' => 'nonce-abc',
+            ...$query,
+        ]);
+
+        $expected = $error === null ? '' : 'https://client.example/callback?error=' . $error . '&state=st&iss=' . rawurlencode('https://example.com/oauth/openid/tenant1');
+        $this->assertSame($expected, $response->getHeaderLine('Location'));
     }
 
     /**
@@ -917,11 +971,13 @@ final class AuthorizeHtmlIntegrationUnitTest extends TestCase
                 $this->createMock(DelegateForm::class),
                 $this->createMock(RegisterUserForm::class),
                 $this->createMock(WebAuthnLoginForm::class),
-                $this->createMock(MagicLinkLoginForm::class)
+                $this->createMock(MagicLinkLoginForm::class),
+                $this->createMock(\Civi\Lughauth\Features\OAuth\Authentication\Infrastructure\Driver\Html\Forms\MagicLinkVerifyForm::class),
+                $this->createStub(\Civi\Lughauth\Features\OAuth\Common\Application\FailedAttemptsByIp::class)
             ),
             $this->buildRequestResolver($clients),
             $this->messages(),
-            new AuthorizationResponseWriter(),
+            new AuthorizationResponseWriter($this->createMock(TokenSigner::class)),
             $this->sessionPolicy(),
             $this->createMock(IdTokenHintVerifier::class),
             AcrValues::defaults()
@@ -994,11 +1050,13 @@ final class AuthorizeHtmlIntegrationUnitTest extends TestCase
                 $this->createMock(DelegateForm::class),
                 $this->createMock(RegisterUserForm::class),
                 $this->createMock(WebAuthnLoginForm::class),
-                $this->createMock(MagicLinkLoginForm::class)
+                $this->createMock(MagicLinkLoginForm::class),
+                $this->createMock(\Civi\Lughauth\Features\OAuth\Authentication\Infrastructure\Driver\Html\Forms\MagicLinkVerifyForm::class),
+                $this->createStub(\Civi\Lughauth\Features\OAuth\Common\Application\FailedAttemptsByIp::class)
             ),
             $this->buildRequestResolver($clients),
             $this->messages(),
-            new AuthorizationResponseWriter(),
+            new AuthorizationResponseWriter($this->createMock(TokenSigner::class)),
             $this->sessionPolicy(),
             $this->createMock(IdTokenHintVerifier::class),
             AcrValues::defaults()
@@ -1202,6 +1260,42 @@ final class AuthorizeHtmlIntegrationUnitTest extends TestCase
     }
 
     /** @param string[] $amr */
+    /**
+     * The session answers only the browser that opened it: a check-session POST signing another
+     * fingerprint (a copied AUTH_SESSION_ID cookie), or none, never reuses it. With prompt=none
+     * the client gets login_required; otherwise the browser goes back to the login. In both
+     * cases the session is kept, so whoever holds the cookie cannot end it.
+     */
+    public function testCheckSessionAnswersOnlyTheBrowserThatOpenedTheSession(): void
+    {
+        // another browser, no proof, and the browser of the session over an old challenge
+        foreach (['foreign', 'not-signed', '', 'stale'] as $csid) {
+            $authenticator = $this->createMock(AuthenticateUser::class);
+            $authenticator->expects($this->never())->method('sessionAuthenticated');
+            $authorize = $this->promptAuthorize($this->sessionAuthenticated(60), $authenticator);
+
+            $silent = $authorize->refresh($this->promptRequest('POST', ['prompt' => 'none'], ['csid' => $csid]), new Response(), ['tenant' => 'tenant1']);
+            $this->assertStringContainsString('error=login_required', $silent->getHeaderLine('Location'), $csid);
+            $this->assertStringContainsString('state=st', $silent->getHeaderLine('Location'), $csid);
+            $this->assertStringNotContainsString('code=', $silent->getHeaderLine('Location'), $csid);
+            $this->assertSame([], $silent->getHeader('Set-Cookie'), "{$csid}: the session cookie is kept");
+
+            $interactive = $authorize->refresh($this->promptRequest('POST', [], ['csid' => $csid]), new Response(), ['tenant' => 'tenant1']);
+            $this->assertSame(302, $interactive->getStatusCode(), $csid);
+            $this->assertStringContainsString('/oauth/openid/tenant1/authorize?', $interactive->getHeaderLine('Location'), $csid);
+        }
+    }
+
+    public function testCheckSessionFromTheBrowserThatOpenedTheSessionCompletes(): void
+    {
+        foreach ([['prompt' => 'none'], []] as $query) {
+            $response = $this->promptAuthorize($this->sessionAuthenticated(60))
+                ->refresh($this->promptRequest('POST', $query, ['csid' => 'signed']), new Response(), ['tenant' => 'tenant1']);
+
+            $this->assertSame('completed', (string) $response->getBody());
+        }
+    }
+
     private function sessionAuthenticated(int $secondsAgo, array $amr = ['pwd']): SessionInfo
     {
         return new SessionInfo('csid', false, 'https://example.com/oauth/openid/tenant1', 'user-1', 'client-123', authTime: new DateTimeImmutable("-{$secondsAgo} seconds"), amr: $amr, publicSid: 'public-sid-1');
@@ -1247,7 +1341,12 @@ final class AuthorizeHtmlIntegrationUnitTest extends TestCase
         $sessions = $this->createMock(SessionManager::class);
         $sessions->method('findActiveSession')->willReturn($session);
         $securer = $this->createMock(HtmlSecurer::class);
-        $securer->method('verifyToken')->willReturn('csid');
+        // "signed" is a proof of the key of the browser that opened the session, "foreign" one of
+        // another browser; anything else is no proof. Logins check the proof, check-session also
+        // that it signs a fresh challenge of its page: "stale" is that browser over an old one.
+        $proofs = ['signed' => 'csid', 'foreign' => 'another-browser', 'stale' => 'csid'];
+        $securer->method('verifyToken')->willReturnCallback(static fn (string $token): ?string => $proofs[$token] ?? null);
+        $securer->method('verifyFreshToken')->willReturnCallback(static fn (string $token): ?string => $token === 'stale' ? null : ($proofs[$token] ?? null));
         $decorator = $this->createMock(DecorateHtml::class);
         $decorator->method('getFullPage')->willReturnCallback(static fn ($request, string $title): string => $title === 'Verificando el origen del acceso...' ? 'check-session' : $title);
         $page = static function (string $body): StepResult {
@@ -1302,11 +1401,13 @@ final class AuthorizeHtmlIntegrationUnitTest extends TestCase
                 $this->createMock(DelegateForm::class),
                 $this->createMock(RegisterUserForm::class),
                 $this->createMock(WebAuthnLoginForm::class),
-                $this->createMock(MagicLinkLoginForm::class)
+                $this->createMock(MagicLinkLoginForm::class),
+                $this->createMock(\Civi\Lughauth\Features\OAuth\Authentication\Infrastructure\Driver\Html\Forms\MagicLinkVerifyForm::class),
+                $this->createStub(\Civi\Lughauth\Features\OAuth\Common\Application\FailedAttemptsByIp::class)
             ),
             $this->buildRequestResolver($clients),
             $this->messages(),
-            new AuthorizationResponseWriter(),
+            new AuthorizationResponseWriter($this->createMock(TokenSigner::class)),
             $this->sessionPolicy(),
             $hints ?? $this->createMock(IdTokenHintVerifier::class),
             AcrValues::defaults()

@@ -17,7 +17,13 @@ class Cookie
         public readonly string $domain = '',
         public readonly bool $sameSite = true,
         public readonly bool $secure = false,
-        public readonly bool $httpOnly = true
+        public readonly bool $httpOnly = true,
+        /**
+         * SameSite=None, so the cookie also travels in the iframes of other sites (OIDC Session
+         * Management, prompt=none). Only with Secure, which browsers require for it; without
+         * Secure the cookie stays Lax.
+         */
+        public readonly bool $crossSite = false,
     ) {
     }
 
@@ -45,7 +51,9 @@ class Cookie
             gmdate('D, d M Y H:i:s T', $expiration->getTimestamp()),
             $maxAge !== null ? 'Max-Age=' . $maxAge . '; ' : '',
             $this->path,
-            $this->sameSite ? 'SameSite; ' : '',
+            // A bare "SameSite" is ignored by browsers; Lax keeps the cookie on top-level
+            // navigations (the redirects of an OAuth flow) and drops it on cross-site POSTs.
+            $this->crossSite && $this->secure ? 'SameSite=None; ' : ($this->sameSite ? 'SameSite=Lax; ' : ''),
             $this->secure ? 'Secure; ' : '',
             $this->httpOnly ? 'HttpOnly' : ''
         );

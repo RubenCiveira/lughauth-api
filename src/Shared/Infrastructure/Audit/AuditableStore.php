@@ -8,12 +8,13 @@ namespace Civi\Lughauth\Shared\Infrastructure\Audit;
 use Override;
 use Civi\Lughauth\Shared\Connector\FileStorage\BinaryContent;
 use Civi\Lughauth\Shared\Connector\FileStorage\FileStorageInterface;
+use Civi\Lughauth\Shared\Connector\FileStorage\UploadTicket;
 use Civi\Lughauth\Shared\Connector\FileStorage\FileStoreKey;
 
 /**
  * Decorator for file storage that enables audit trail integration.
  *
- * TODO: implement audti operations over files
+ * TODO: implement audit operations over files
  *
  * This class wraps a FileStorageInterface implementation to provide a hook
  * point for audit logging of file operations. Currently delegates all
@@ -44,6 +45,24 @@ class AuditableStore implements FileStorageInterface
     public function tempStore(BinaryContent $source): FileStoreKey
     {
         return $this->base->tempStore($source);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    #[Override]
+    public function prepareTempUpload(string $name, string $mime, ?int $size): UploadTicket
+    {
+        return $this->base->prepareTempUpload($name, $mime, $size);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    #[Override]
+    public function receiveTempUpload(FileStoreKey $key, $stream): bool
+    {
+        return $this->base->receiveTempUpload($key, $stream);
     }
 
     /**

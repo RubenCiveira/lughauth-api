@@ -5,14 +5,14 @@ declare(strict_types=1);
 
 namespace Civi\Lughauth\Features\Access\DcrInitialAccessToken\Domain\Gateway;
 
-use Civi\Lughauth\Features\Access\Tenant\Domain\TenantRef;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
 
 class DcrInitialAccessTokenFilter
 {
     public function __construct(
         private ?array $uids = null,
         private ?string $search = null,
-        public readonly ?string $tokenHash = null,
+        private ?string $tokenHash = null,
         private ?string $description = null,
         private ?TenantRef $tenant = null,
         private ?array $tenants = null,

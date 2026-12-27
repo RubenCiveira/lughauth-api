@@ -65,17 +65,17 @@ class UserRoleAssignmentRetrieveController
         $span = $this->startSpan("Map entity to output dto for User role assignment");
         try {
             $user = $value->getUser();
-            $relyingParty = $value->getRelyingParty();
-            $trustedClient = $value->getTrustedClient();
+            $resourceServer = $value->getResourceServer();
+            $oauthClient = $value->getOauthClient();
             $dto = new UserRoleAssignmentApiDTO();
             $dto->uid = $value->getUid();
             $dto->user = $user ? ['$ref' => $user->uid()] : null;
-            $dto->relyingParty = $relyingParty ? ['$ref' => $relyingParty->uid()] : null;
-            $dto->trustedClient = $trustedClient ? ['$ref' => $trustedClient->uid()] : null;
+            $dto->resourceServer = $resourceServer ? ['$ref' => $resourceServer->uid()] : null;
+            $dto->oauthClient = $oauthClient ? ['$ref' => $oauthClient->uid()] : null;
             $roles = [];
             $existentsRoles = $value->getRoles();
             if (null !== $existentsRoles) {
-                foreach ($roles as $item) {
+                foreach ($existentsRoles as $item) {
                     $roles[] = [
                     'uid' => $item->uid(),
                     'role' => $item->getRole() ? ['$ref' => $item->getRole()->uid() ] : null,

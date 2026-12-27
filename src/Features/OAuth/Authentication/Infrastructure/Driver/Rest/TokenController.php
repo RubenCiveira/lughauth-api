@@ -8,23 +8,31 @@ namespace Civi\Lughauth\Features\OAuth\Authentication\Infrastructure\Driver\Rest
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Civi\Lughauth\Shared\Context;
+use Civi\Lughauth\Shared\Security\AccessTokenClaims;
 use Civi\Lughauth\Features\OAuth\Authentication\Application\TokenFactory;
+use Civi\Lughauth\Features\OAuth\Authentication\Application\TokenExchangeGrant;
 use Civi\Lughauth\Features\OAuth\Authentication\Domain\AuthenticationRequest;
 use Civi\Lughauth\Features\OAuth\Authentication\Domain\AuthenticationResult;
 use Civi\Lughauth\Features\OAuth\Authentication\Domain\OidcFlowContext;
 use Civi\Lughauth\Features\OAuth\Authentication\Domain\TokenGrant;
 use Civi\Lughauth\Features\OAuth\Authentication\Domain\ValueObject\ScopeSet;
+use Civi\Lughauth\Features\OAuth\Authentication\Domain\ValueObject\ResourceIndicators;
 use Civi\Lughauth\Features\OAuth\Authentication\Application\TokenGranter\TokenGranterMediator;
 use Civi\Lughauth\Features\OAuth\Client\Application\ClientAuthenticator;
 use Civi\Lughauth\Features\OAuth\Client\Domain\ClientAuthPolicy;
 use Civi\Lughauth\Features\OAuth\Client\Domain\ClientCredentials;
 use Civi\Lughauth\Features\OAuth\Client\Domain\ClientData;
+use Civi\Lughauth\Features\OAuth\TokenSecurity\Application\DpopProofVerifier;
 use Civi\Lughauth\Features\OAuth\TokenSecurity\Domain\Gateway\TokenSigner;
 use Civi\Lughauth\Features\OAuth\TokenSecurity\Domain\TokenType;
 use Civi\Lughauth\Features\OAuth\TokenSecurity\Domain\VerificationPolicy;
 use Civi\Lughauth\Features\OAuth\Session\Domain\Gateway\SessionStoreGateway;
+use Civi\Lughauth\Features\OAuth\Session\Domain\Exception\AuthorizationCodeReplayed;
 use Civi\Lughauth\Features\OAuth\Session\Domain\Gateway\TemporalKeysGateway;
+use Civi\Lughauth\Features\OAuth\Session\Domain\IssuedTokens;
 use Civi\Lughauth\Features\OAuth\Session\Domain\TemporalAuthCode;
+use Civi\Lughauth\Features\OAuth\TokenSecurity\Domain\Gateway\TokenRevocationGateway;
+use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
 use Civi\Lughauth\Features\OAuth\Authentication\Domain\Exception\OAuthTokenException;
 use Civi\Lughauth\Features\OAuth\Authentication\Domain\ValueObject\PkceChallenge;
 use Civi\Lughauth\Features\OAuth\Device\Application\DeviceAuthorizationService;
@@ -52,6 +60,9 @@ use OpenApi\Attributes as OA;
  *   that logout must reach is bound to a session.
  * - urn:ietf:params:oauth:grant-type:device_code: polls the device authorization grant, returns
  *   tokens when the device code has been approved by the user.
+ * - urn:ietf:params:oauth:grant-type:token-exchange: a confidential client exchanges an access
+ *   token issued for it for one to call another resource server on behalf of the user
+ *   (RFC 8693, TokenExchangeGrant).
  * - password / client_credentials and other confidential-client grants: authenticate the client
  *   with a secret (HTTP Basic or body) or a client assertion, verify the grant is registered for
  *   that client, and call TokenGranterMediator.
@@ -59,6 +70,13 @@ use OpenApi\Attributes as OA;
  * Every grant authenticates the client through ClientAuthenticator: authorization_code and
  * refresh_token with the client's registered method only, the device grant also as a public client,
  * and a client registered for private_key_jwt only with a client assertion (task 044).
+ *
+ * DPoP (RFC 9449): a request with a DPoP header must carry a valid proof for POST and the token
+ * endpoint URL (DpopProofVerifier); its access and refresh tokens are then bound to the key of the
+ * proof (cnf.jkt) and the token_type is DPoP. A client registered with dpopBoundAccessTokens
+ * never gets a Bearer token: without a proof its request is rejected after client authentication,
+ * before a code or refresh token is spent. A refresh token bound to a key is only redeemed with a
+ * proof of that key. Each failure is invalid_dpop_proof.
  *
  * Every response, success or error, carries Cache-Control: no-store and Pragma: no-cache
  * (RFC 6749 §5.1). Any OAuthTokenException (or DeviceAuthorizationException) thrown during
@@ -72,6 +90,8 @@ use OpenApi\Attributes as OA;
  */
 class TokenController
 {
+    use LoggerAwareTrait;
+
     /** Headers that keep token responses out of every cache (RFC 6749 §5.1). */
     private const array NO_STORE = ['Cache-Control' => 'no-store', 'Pragma' => 'no-cache'];
 
@@ -83,13 +103,16 @@ class TokenController
         private readonly TokenSigner $manager,
         private readonly SessionStoreGateway $sessions,
         private readonly TokenFactory $tokens,
+        private readonly TokenExchangeGrant $exchange,
+        private readonly DpopProofVerifier $proofs,
+        private readonly TokenRevocationGateway $revocations,
     ) {
     }
 
     #[OA\Post(
         path: '/oauth/openid/{tenant}/token',
         summary: 'OAuth 2.0 Token Endpoint',
-        description: 'Exchange authorization code, refresh token, or device code for tokens. Supports: authorization_code, refresh_token, password, client_credentials, urn:ietf:params:oauth:grant-type:device_code',
+        description: 'Exchange authorization code, refresh token, or device code for tokens. Supports: authorization_code, refresh_token, password, client_credentials, urn:ietf:params:oauth:grant-type:device_code, urn:ietf:params:oauth:grant-type:token-exchange',
         tags: ['OIDC'],
         parameters: [
             new OA\Parameter(name: 'tenant', in: 'path', required: true, schema: new OA\Schema(type: 'string')),
@@ -108,6 +131,11 @@ class TokenController
                     new OA\Property(property: 'client_assertion', type: 'string', description: 'private_key_jwt client assertion (RFC 7523)'),
                     new OA\Property(property: 'code_verifier', type: 'string', description: 'PKCE verifier'),
                     new OA\Property(property: 'refresh_token', type: 'string'),
+                    new OA\Property(property: 'subject_token', type: 'string', description: 'Token exchange: the access token issued for the client'),
+                    new OA\Property(property: 'subject_token_type', type: 'string', example: 'urn:ietf:params:oauth:token-type:access_token'),
+                    new OA\Property(property: 'requested_token_type', type: 'string', example: 'urn:ietf:params:oauth:token-type:access_token'),
+                    new OA\Property(property: 'audience', type: 'string', description: 'Resource servers for the token, registered for the client'),
+                    new OA\Property(property: 'scope', type: 'string'),
                 ])
             )
         ),
@@ -117,11 +145,12 @@ class TokenController
                 description: 'Token response',
                 content: new OA\JsonContent(properties: [
                     new OA\Property(property: 'access_token', type: 'string'),
-                    new OA\Property(property: 'token_type', type: 'string', example: 'Bearer'),
+                    new OA\Property(property: 'token_type', type: 'string', example: 'Bearer', description: 'DPoP when the request carried a DPoP proof'),
                     new OA\Property(property: 'expires_in', type: 'integer'),
                     new OA\Property(property: 'id_token', type: 'string'),
                     new OA\Property(property: 'refresh_token', type: 'string'),
                     new OA\Property(property: 'scope', type: 'string'),
+                    new OA\Property(property: 'issued_token_type', type: 'string', description: 'Token exchange only'),
                 ])
             ),
             new OA\Response(response: 400, description: 'OAuth error (invalid_grant, invalid_client, etc.)'),
@@ -137,8 +166,18 @@ class TokenController
      */
     public function post(ServerRequestInterface $request, ResponseInterface $response, array $args): ResponseInterface
     {
+        $tenant = (string) $args['tenant'];
         try {
-            return $this->json($response, $this->tokens->tokenResponse($this->resolveGrant($request, $args['tenant'])));
+            $jkt = $this->proofKey($request, $tenant);
+            // A repeated resource indicator (RFC 8707) is kept whole; the parsed body has only the last.
+            $params = ResourceIndicators::withRepeated((array) ($request->getParsedBody() ?? []), (string) $request->getBody());
+            $grant = $this->resolveGrant($request, $tenant, $params, $jkt);
+            $tokens = $this->tokens->tokenResponse($jkt !== null ? $grant->boundTo($jkt) : $grant);
+            if ($grant->grantType === 'authorization_code') {
+                // A replay of this code revokes what it issued (RFC 6749 §4.1.2).
+                $this->temporals->recordIssuedTokens((string) $params['code'], self::issued($tokens));
+            }
+            return $this->json($response, $tokens);
         } catch (OAuthTokenException $ex) {
             return $this->json($response, ['error' => $ex->error(), 'error_description' => $ex->getMessage()], $ex->statusCode());
         } catch (DeviceAuthorizationException $ex) {
@@ -146,41 +185,94 @@ class TokenController
         }
     }
 
-    private function resolveGrant(ServerRequestInterface $request, string $tenant): TokenGrant
+    /**
+     * The thumbprint of the key of the request's DPoP proof; null without a DPoP header, and
+     * invalid_dpop_proof for a proof that is not valid for this endpoint.
+     */
+    private function proofKey(ServerRequestInterface $request, string $tenant): ?string
     {
-        $params = (array) ($request->getParsedBody() ?? []);
+        if (!$request->hasHeader('DPoP')) {
+            return null;
+        }
+        $url = $this->context->getIssuer($tenant) . '/token';
+        return $this->proofs->verify($tenant, $request->getHeaderLine('DPoP'), 'POST', $url)
+            ?? throw OAuthTokenException::invalidDpopProof();
+    }
+
+    /**
+     * A client registered for DPoP-bound access tokens has proved a key: it never gets a Bearer
+     * token (RFC 9449 §5).
+     */
+    private function requireProof(ClientData $client, ?string $jkt): void
+    {
+        if ($client->dpopBoundAccessTokens && $jkt === null) {
+            throw OAuthTokenException::invalidDpopProof('A DPoP proof is required');
+        }
+    }
+
+    /** @param array<string, mixed> $params */
+    private function resolveGrant(ServerRequestInterface $request, string $tenant, array $params, ?string $jkt): TokenGrant
+    {
         $grant = $params['grant_type'] ?? '';
         if (!is_string($grant) || $grant === '') {
             throw OAuthTokenException::invalidRequest('grant_type is required');
         }
         return match ($grant) {
-            'authorization_code' => $this->codeGrant($request, $tenant, $params),
-            'refresh_token' => $this->refreshGrant($request, $tenant, $params),
-            DeviceAuthorizationService::grantType() => $this->deviceGrant($request, $tenant, $grant, $params),
-            default => $this->clientGrant($request, $tenant, $grant, $params),
+            'authorization_code' => $this->codeGrant($request, $tenant, $params, $jkt),
+            'refresh_token' => $this->refreshGrant($request, $tenant, $params, $jkt),
+            DeviceAuthorizationService::grantType() => $this->deviceGrant($request, $tenant, $grant, $params, $jkt),
+            TokenExchangeGrant::GRANT_TYPE => $this->exchangeGrant($request, $tenant, $params, $jkt),
+            default => $this->clientGrant($request, $tenant, $grant, $params, $jkt),
         };
     }
 
-    private function codeGrant(ServerRequestInterface $request, string $tenant, array $params): TokenGrant
+    private function codeGrant(ServerRequestInterface $request, string $tenant, array $params, ?string $jkt): TokenGrant
     {
         $client = $this->authenticateClient($request, $tenant, $params, ClientAuthPolicy::RegisteredMethod);
         if (!$client->allowsGrant('authorization_code')) {
             throw OAuthTokenException::unauthorizedClient();
         }
+        $this->requireProof($client, $jkt);
         $codeValue = $params['code'] ?? null;
         $redirectUri = $params['redirect_uri'] ?? null;
         if (!is_string($codeValue) || $codeValue === '' || !is_string($redirectUri) || $redirectUri === '') {
             throw OAuthTokenException::invalidRequest('code and redirect_uri are required');
         }
-        $code = $this->temporals->consumeTemporalAuthCode(
+        $resources = ResourceIndicators::requested($params);
+        try {
+            $code = $this->redeem($codeValue, $client, $redirectUri, $tenant, $params, $resources);
+        } catch (AuthorizationCodeReplayed $replay) {
+            $this->revokeIssued($replay, $tenant);
+            throw OAuthTokenException::invalidGrant('Invalid authorization code');
+        }
+        if ($code === null) {
+            throw OAuthTokenException::invalidGrant('Invalid authorization code');
+        }
+        return $this->codeGrantFor($code, $client, $tenant, $resources);
+    }
+
+    /**
+     * Consumes the code if it belongs to this request (client, redirect, tenant, PKCE).
+     *
+     * @param array<string, mixed> $params
+     * @param string[] $resources
+     * @throws AuthorizationCodeReplayed when the code was already redeemed by this same request
+     */
+    private function redeem(string $codeValue, ClientData $client, string $redirectUri, string $tenant, array $params, array $resources): ?TemporalAuthCode
+    {
+        return $this->temporals->consumeTemporalAuthCode(
             $codeValue,
-            function (TemporalAuthCode $code) use ($client, $redirectUri, $tenant, $params): void {
+            function (TemporalAuthCode $code) use ($client, $redirectUri, $tenant, $params, $resources): void {
                 if ($code->client->id !== $client->id
                     || $code->request->client->id !== $client->id
                     || $code->request->redirect !== $redirectUri
                     || $code->data->tenantName !== $tenant
                 ) {
                     throw OAuthTokenException::invalidGrant('Invalid authorization code');
+                }
+                // A resource the code does not cover is invalid_target and does not spend the code.
+                if (array_diff($resources, $code->request->audiences) !== []) {
+                    throw OAuthTokenException::invalidTarget('The requested resource was not granted');
                 }
                 $codeVerifier = $params['code_verifier'] ?? null;
                 if ($code->codeChallenge === null) {
@@ -207,9 +299,68 @@ class TokenController
                 }
             }
         );
-        if ($code === null) {
-            throw OAuthTokenException::invalidGrant('Invalid authorization code');
+    }
+
+    /**
+     * Revokes the tokens issued with a code that came back: the access token by its jti and the
+     * refresh token by its family, which covers every token rotated from it. Neither the code
+     * nor the tokens are logged.
+     */
+    private function revokeIssued(AuthorizationCodeReplayed $replay, string $tenant): void
+    {
+        $issued = $replay->issued;
+        $this->logWarning('Authorization code reused: the tokens issued with it are revoked', [
+            'tenant' => $tenant,
+            'client' => $replay->authorizationCode->client->id,
+            'recorded' => $issued !== null && !$issued->isEmpty(),
+        ]);
+        if ($issued === null) {
+            return;
         }
+        if ($issued->accessJti !== null) {
+            $this->revocations->revokeJti($issued->accessJti, $tenant, 'access', new \DateTimeImmutable('@' . ($issued->accessExpiresAt ?? time() + 3600)));
+        }
+        if ($issued->familyId !== null) {
+            $this->revocations->revokeFamily($issued->familyId, $tenant, new \DateTimeImmutable('@' . ($issued->familyExpiresAt ?? time() + 86400)));
+        }
+    }
+
+    /**
+     * Identifiers of the tokens of a token response, read from the tokens this endpoint has just
+     * signed: the jti of the access token and the family of the refresh token.
+     *
+     * @param array<string, int|string> $tokens
+     */
+    private static function issued(array $tokens): IssuedTokens
+    {
+        $access = self::payload($tokens['access_token'] ?? null);
+        $refresh = self::payload($tokens['refresh_token'] ?? null);
+        return IssuedTokens::fromArray([
+            'access_jti' => $access['jti'] ?? null,
+            'access_exp' => $access['exp'] ?? null,
+            'fid' => $refresh['fid'] ?? null,
+            'fexp' => $refresh['fexp'] ?? null,
+        ]);
+    }
+
+    /** @return array<string, mixed> */
+    private static function payload(mixed $jwt): array
+    {
+        if (!is_string($jwt)) {
+            return [];
+        }
+        $parts = explode('.', $jwt);
+        if (count($parts) !== 3) {
+            return [];
+        }
+        $json = base64_decode(strtr($parts[1], '-_', '+/'), true);
+        $claims = $json !== false ? json_decode($json, true) : null;
+        return is_array($claims) ? $claims : [];
+    }
+
+    /** @param string[] $resources */
+    private function codeGrantFor(TemporalAuthCode $code, ClientData $client, string $tenant, array $resources): TokenGrant
+    {
         $issuer = $this->context->getIssuer($tenant);
         $session = null;
         if ($code->sessionId !== null && $code->sessionId !== '') {
@@ -226,13 +377,15 @@ class TokenController
             grantType: 'authorization_code',
             auth: $this->valid($code->data),
             scope: ScopeSet::fromString($code->data->scope ?? $code->request->scope),
-            audiences: $code->request->audiences,
+            // Resources narrow the audiences of this access token; the refresh token keeps them all.
+            audiences: $resources === [] ? $code->request->audiences : array_values(array_unique([$client->id, ...$resources])),
             session: $session,
             nonce: $code->nonce,
+            refreshAudiences: $code->request->audiences,
         );
     }
 
-    private function refreshGrant(ServerRequestInterface $request, string $tenant, array $params): TokenGrant
+    private function refreshGrant(ServerRequestInterface $request, string $tenant, array $params, ?string $jkt): TokenGrant
     {
         $issuer = $this->context->getIssuer($tenant);
         $refreshPayload = $this->manager->verify($tenant, (string) ($params['refresh_token'] ?? ''), VerificationPolicy::expecting(TokenType::Refresh));
@@ -242,6 +395,12 @@ class TokenController
         $client = $this->authenticateClient($request, $tenant, $params, ClientAuthPolicy::RegisteredMethod);
         if (!$client->allowsGrant('refresh_token')) {
             throw OAuthTokenException::unauthorizedClient();
+        }
+        $this->requireProof($client, $jkt);
+        // A refresh token bound to a DPoP key is only redeemed with a proof of that key (RFC 9449 §5).
+        $bound = AccessTokenClaims::boundKey($refreshPayload);
+        if ($bound !== null && ($jkt === null || !hash_equals($bound, $jkt))) {
+            throw OAuthTokenException::invalidDpopProof('The refresh token is bound to a DPoP key');
         }
         if (($refreshPayload['token_use'] ?? null) !== 'refresh'
             || ($refreshPayload['azp'] ?? null) !== $client->id
@@ -279,10 +438,12 @@ class TokenController
             family: ['fid' => (string) ($refreshPayload['fid'] ?? ''), 'fexp' => (int) ($refreshPayload['fexp'] ?? 0)],
             originGrant: isset($refreshPayload['origin_grant']) ? (string) $refreshPayload['origin_grant'] : null,
             refreshScope: $granted,
+            // The family keeps the original audiences even when this access token is narrowed.
+            refreshAudiences: array_values(array_unique([$client->id, ...$original])),
         );
     }
 
-    private function deviceGrant(ServerRequestInterface $request, string $tenant, string $grant, array $params): TokenGrant
+    private function deviceGrant(ServerRequestInterface $request, string $tenant, string $grant, array $params, ?string $jkt): TokenGrant
     {
         try {
             $client = $this->authenticateClient($request, $tenant, $params, ClientAuthPolicy::SecretOrPublic);
@@ -292,6 +453,7 @@ class TokenController
         if (!$client->allowsGrant($grant)) {
             throw DeviceAuthorizationException::invalidClient();
         }
+        $this->requireProof($client, $jkt);
         // The audiences were approved with the device code; the token request cannot change them.
         $auth = $this->valid($this->granter->authenticate(
             $grant,
@@ -310,12 +472,24 @@ class TokenController
         );
     }
 
-    private function clientGrant(ServerRequestInterface $request, string $tenant, string $grant, array $params): TokenGrant
+    private function exchangeGrant(ServerRequestInterface $request, string $tenant, array $params, ?string $jkt): TokenGrant
+    {
+        // Only a client that can keep a secret acts on behalf of a user (RFC 8693 §2.1).
+        $client = $this->authenticateClient($request, $tenant, $params, ClientAuthPolicy::Secret);
+        if (!$client->allowsGrant(TokenExchangeGrant::GRANT_TYPE)) {
+            throw OAuthTokenException::unauthorizedClient();
+        }
+        $this->requireProof($client, $jkt);
+        return $this->exchange->grant($tenant, $this->context->getIssuer($tenant), $client, $params);
+    }
+
+    private function clientGrant(ServerRequestInterface $request, string $tenant, string $grant, array $params, ?string $jkt): TokenGrant
     {
         $client = $this->authenticateClient($request, $tenant, $params, ClientAuthPolicy::Secret);
         if (!$client->allowsGrant($grant)) {
             throw OAuthTokenException::unauthorizedClient();
         }
+        $this->requireProof($client, $jkt);
         if ($grant === 'password' && (!is_string($params['username'] ?? null) || !is_string($params['password'] ?? null))) {
             throw OAuthTokenException::invalidRequest('username and password are required');
         }
@@ -351,18 +525,22 @@ class TokenController
     }
 
     /**
-     * Resolves the token audience from the "audience" parameter (defaulting to $ceiling, or to the
-     * client alone), rejecting resource servers not registered for the client and, when a ceiling
-     * is given, any audience beyond it.
+     * Resolves the token audience from the "audience" and "resource" (RFC 8707) parameters
+     * (defaulting to $ceiling, or to the client alone), rejecting resource servers not registered
+     * for the client and, when a ceiling is given, any audience beyond it.
      *
      * @param string[]|null $ceiling
      * @return string[]
      */
     private function grantedAudiences(array $params, ClientData $client, ?array $ceiling = null): array
     {
-        $requested = isset($params['audience'])
-            ? OidcFlowContext::normalizeAudiences($params['audience'])
-            : ($ceiling ?? []);
+        $requested = array_values(array_unique([
+            ...(isset($params['audience']) ? OidcFlowContext::normalizeAudiences($params['audience']) : []),
+            ...ResourceIndicators::requested($params),
+        ]));
+        if ($requested === [] && !isset($params['audience'])) {
+            $requested = $ceiling ?? [];
+        }
         if (!$client->allowsAudiences($requested)
             || ($ceiling !== null && array_diff($requested, [$client->id], $ceiling) !== [])
         ) {

@@ -9,8 +9,11 @@ use Closure;
 use Psr\Http\Client\ClientInterface;
 use Psr\Http\Message\RequestFactoryInterface;
 use Psr\Http\Message\StreamFactoryInterface;
-use Civi\Lughauth\Features\Access\TrustedClient\Domain\TrustedClient;
+use Civi\Lughauth\Features\Access\OauthClient\Domain\OauthClient;
+use Civi\Lughauth\Features\Access\OauthClient\Domain\OauthClientSubjectTypeOptions;
+use Civi\Lughauth\Features\OAuth\Authentication\Domain\Exception\OAuthTokenException;
 use Civi\Lughauth\Features\OAuth\Authentication\Domain\LogoutToken;
+use Civi\Lughauth\Features\OAuth\Authentication\Domain\PublicHttpsTarget;
 use Civi\Lughauth\Features\OAuth\TokenSecurity\Domain\Gateway\TokenSigner;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
 
@@ -27,6 +30,11 @@ use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
  * latency to the user's logout. Per spec, delivery is best-effort: a failure to notify one RP MUST
  * NOT prevent the session from being terminated at the IdP. All errors are logged at WARNING level
  * and swallowed so that other RPs continue to receive their notifications.
+ *
+ * The URI is the client's, so it must be a {@see PublicHttpsTarget}: https, never an internal
+ * address. With the Guzzle client of the container the connection is pinned to the checked
+ * address and no redirect is followed, so no client can make the server reach its internal
+ * network (SSRF).
  */
 final class BackChannelLogoutDispatcher
 {
@@ -35,8 +43,11 @@ final class BackChannelLogoutDispatcher
     /** @var Closure(callable): void */
     private readonly Closure $defer;
 
+    private const int TIMEOUT_SECONDS = 5;
+
     /**
      * @param (Closure(callable): void)|null $defer Schedules the delivery job; defaults to running it at shutdown
+     * @param ?Closure $resolveHost fn (string $host): list<string> of addresses; DNS when null (tests replace it)
      */
     public function __construct(
         private readonly TokenSigner $signer,
@@ -44,6 +55,8 @@ final class BackChannelLogoutDispatcher
         private readonly RequestFactoryInterface $requestFactory,
         private readonly StreamFactoryInterface $streamFactory,
         ?Closure $defer = null,
+        private readonly ?SubjectResolver $subjects = null,
+        private readonly ?Closure $resolveHost = null,
     ) {
         $this->defer = $defer ?? static function (callable $job): void {
             register_shutdown_function($job);
@@ -57,7 +70,7 @@ final class BackChannelLogoutDispatcher
      * @param string          $issuer    Token issuer (iss claim)
      * @param string          $userSub   Subject (sub claim) — the authenticated user's ID
      * @param string          $sessionId Public session identifier (sid claim), never the cookie value
-     * @param TrustedClient[] $clients   Relying parties that took part in the session
+     * @param OauthClient[] $clients   Relying parties that took part in the session
      */
     public function dispatch(
         string $tenant,
@@ -71,28 +84,59 @@ final class BackChannelLogoutDispatcher
         }
 
         $uris = [];
+        $subjects = [];
         foreach ($clients as $client) {
-            $uri = $client->getBackChannelLogoutUri();
+            $uri = $client->getBackchannelLogoutUri();
             if ($client->isEnabled() && $uri !== null && $uri !== '') {
+                $subject = $this->subjectFor($client, $userSub);
+                if ($subject === null) {
+                    continue;
+                }
                 $uris[$client->getCode()] = $uri;
+                $subjects[$client->getCode()] = $subject;
             }
         }
 
         if ($uris !== []) {
-            ($this->defer)(fn () => $this->deliver($tenant, $issuer, $userSub, $sessionId, $uris));
+            ($this->defer)(fn () => $this->deliver($tenant, $issuer, $subjects, $sessionId, $uris));
         }
     }
 
-    /** @param array<string, string> $uris back-channel logout URI by client code */
-    private function deliver(string $tenant, string $issuer, string $userSub, string $sessionId, array $uris): void
+    /**
+     * The sub the client knows: pairwise when it registered it (OIDC Core §8). Null, and a
+     * warning, for a pairwise client that cannot get one (no sector or no salt): it is skipped.
+     */
+    private function subjectFor(OauthClient $client, string $userSub): ?string
+    {
+        if ($this->subjects === null || $client->getSubjectType() !== OauthClientSubjectTypeOptions::PAIRWISE) {
+            return $userSub;
+        }
+        $redirects = [];
+        foreach ($client->getAllowedLoginRedirects() ?? [] as $redirect) {
+            $redirects[] = $redirect?->getUrl() ?? '';
+        }
+        try {
+            return $this->subjects->subjectFor(true, SubjectResolver::sector($client->getSectorIdentifierUri(), $redirects), $userSub);
+        } catch (OAuthTokenException $ex) {
+            $this->logWarning('No pairwise subject for the back-channel logout', ['client' => $client->getCode(), 'error' => $ex->getMessage()]);
+            return null;
+        }
+    }
+
+    /**
+     * @param array<string, string> $subjects sub of the logout token by client code
+     * @param array<string, string> $uris     back-channel logout URI by client code
+     */
+    private function deliver(string $tenant, string $issuer, array $subjects, string $sessionId, array $uris): void
     {
         foreach ($uris as $clientId => $uri) {
             try {
+                $target = PublicHttpsTarget::of($uri, $this->resolveHost);
                 $logoutToken = LogoutToken::build(
                     signer: $this->signer,
                     tenant: $tenant,
                     issuer: $issuer,
-                    subject: $userSub,
+                    subject: $subjects[$clientId],
                     clientId: $clientId,
                     sessionId: $sessionId,
                 );
@@ -102,7 +146,7 @@ final class BackChannelLogoutDispatcher
                     ->withHeader('Content-Type', 'application/x-www-form-urlencoded')
                     ->withBody($this->streamFactory->createStream(http_build_query(['logout_token' => $logoutToken])));
 
-                $this->http->sendRequest($request);
+                $this->send($request, $target);
             } catch (\Throwable $ex) {
                 // Best-effort per spec — log but never propagate
                 $this->logWarning('Back-channel logout notification failed', [
@@ -112,5 +156,26 @@ final class BackChannelLogoutDispatcher
                 ]);
             }
         }
+    }
+
+    /**
+     * Sends pinned to the checked address, without redirects and bounded in time. A plain PSR-18
+     * client (tests) cannot be pinned; it follows no redirect by contract.
+     */
+    private function send(\Psr\Http\Message\RequestInterface $request, PublicHttpsTarget $target): void
+    {
+        if ($this->http instanceof \GuzzleHttp\ClientInterface) {
+            $this->http->send($request, [
+                'allow_redirects' => false,
+                'connect_timeout' => self::TIMEOUT_SECONDS,
+                'timeout' => self::TIMEOUT_SECONDS,
+                'curl' => [
+                    CURLOPT_RESOLVE => [$target->curlResolve()],
+                    CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
+                ],
+            ]);
+            return;
+        }
+        $this->http->sendRequest($request);
     }
 }

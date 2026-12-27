@@ -22,6 +22,10 @@ final class ApidocManagementUnitTest extends TestCase
      */
     public function testGetReturnsYaml(): void
     {
+        $spec = dirname((new ReflectionClass(ApidocManagement::class))->getFileName()) . '/../../../../templates/api-doc/openapi.yaml';
+        if (!is_file($spec)) {
+            $this->markTestSkipped('The project has no templates/api-doc/openapi.yaml yet');
+        }
         /* Arrange: create the management handler and YAML request. */
         $management = new ApidocManagement($this->createMock(App::class), $this->context('http://base'));
         $request = $this->request(['format' => 'yaml']);

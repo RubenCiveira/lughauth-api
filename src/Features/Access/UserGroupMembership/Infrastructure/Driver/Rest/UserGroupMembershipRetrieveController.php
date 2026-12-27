@@ -65,13 +65,13 @@ class UserGroupMembershipRetrieveController
         $span = $this->startSpan("Map entity to output dto for User group membership");
         try {
             $user = $value->getUser();
-            $relyingParty = $value->getRelyingParty();
-            $trustedClient = $value->getTrustedClient();
+            $resourceServer = $value->getResourceServer();
+            $oauthClient = $value->getOauthClient();
             $dto = new UserGroupMembershipApiDTO();
             $dto->uid = $value->getUid();
             $dto->user = $user ? ['$ref' => $user->uid()] : null;
-            $dto->relyingParty = $relyingParty ? ['$ref' => $relyingParty->uid()] : null;
-            $dto->trustedClient = $trustedClient ? ['$ref' => $trustedClient->uid()] : null;
+            $dto->resourceServer = $resourceServer ? ['$ref' => $resourceServer->uid()] : null;
+            $dto->oauthClient = $oauthClient ? ['$ref' => $oauthClient->uid()] : null;
             $dto->groups = $value->getGroups();
             $dto->version = $value->getVersion();
             return $dto;

@@ -7,20 +7,20 @@ namespace Civi\Lughauth\Features\Access\UserRoleAssignment\Infrastructure\Driver
 
 use OpenApi\Attributes as OA;
 
-#[OA\Schema(title: "User role assignment", description: "user-role-assignment")]
+#[OA\Schema(title: "User role assignment", description: "Roles a user holds, globally or for a specific resource server or client.")]
 class UserRoleAssignmentApiDTO
 {
     #[OA\Property(
         property: "uid",
         title: "uid",
-        description:"El identificador de la aplicacion",
+        description: 'Unique identifier of the assignment.',
         type: "string"
     )]
     public ?string $uid = null;
     #[OA\Property(
         property: "user",
         title: "user",
-        description:"El user de user role assignment",
+        description: 'User who holds the roles.',
         type: "object",
         properties: [
           new OA\Property(property: "\$ref", type: "string")
@@ -28,30 +28,30 @@ class UserRoleAssignmentApiDTO
     )]
     public ?array $user = null;
     #[OA\Property(
-        property: "relyingParty",
-        title: "relying party",
-        description:"El relying party de user role assignment",
+        property: "resourceServer",
+        title: "resource server",
+        description: 'Resource server the roles apply to. Empty for any resource server.',
         type: "object",
         properties: [
           new OA\Property(property: "\$ref", type: "string")
     ]
     )]
-    public ?array $relyingParty = null;
+    public ?array $resourceServer = null;
     #[OA\Property(
-        property: "trustedClient",
-        title: "trusted client",
-        description:"El trusted client de user role assignment",
+        property: "oauthClient",
+        title: "oauth client",
+        description: 'Client the roles apply to. Empty for any client.',
         type: "object",
         properties: [
           new OA\Property(property: "\$ref", type: "string")
     ]
     )]
-    public ?array $trustedClient = null;
+    public ?array $oauthClient = null;
     public ?array $roles = null;
     #[OA\Property(
         property: "version",
         title: "version",
-        description:"Campo con el número de version de user role assignment para controlar bloqueos optimistas",
+        description: 'Campo con el número de version de user role assignment para controlar bloqueos optimistas',
         type: "string"
     )]
     public ?int $version = null;

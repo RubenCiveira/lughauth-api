@@ -7,7 +7,7 @@ namespace Civi\Lughauth\Features\Notification\SmtpOutboundConfig\Infrastructure\
 
 use OpenApi\Attributes as OA;
 
-#[OA\Schema(title: "Smtp outbound config", description: "smtp-outbound-config")]
+#[OA\Schema(title: "Smtp outbound config", description: "SMTP server used to send notifications. A tenant can have its own configuration; otherwise the global one (without tenant) is used.")]
 class SmtpOutboundConfigApiListDTO
 {
     #[OA\Property(

@@ -12,16 +12,18 @@ use Civi\Lughauth\Shared\Value\Random;
 use Civi\Lughauth\Shared\Exception\ConstraintException;
 use Civi\Lughauth\Shared\Security\PasswordHasher;
 use Civi\Lughauth\Shared\Security\SecretDigester;
-use Civi\Lughauth\Features\Access\TenantConfig\Domain\Gateway\TenantConfigQueryRepositoryGateway;
-use Civi\Lughauth\Features\Access\User\Domain\Gateway\UserCommandRepositoryGateway;
-use Civi\Lughauth\Features\Access\User\Domain\User;
-use Civi\Lughauth\Features\Access\User\Domain\UserApproveOptions;
-use Civi\Lughauth\Features\Access\User\Domain\ValueObject\UserPasswordVO;
-use Civi\Lughauth\Features\Access\UserAcceptedTermsOfUse\Domain\Gateway\UserAcceptedTermsOfUseCommandRepositoryGateway;
-use Civi\Lughauth\Features\Access\UserAcceptedTermsOfUse\Domain\UserAcceptedTermsOfUse;
-use Civi\Lughauth\Features\Access\UserAcceptedTermsOfUse\Domain\UserAcceptedTermsOfUseAttributes;
-use Civi\Lughauth\Features\Access\UserAccessTemporalCode\Domain\Gateway\UserAccessTemporalCodeCommandRepositoryGateway;
-use Civi\Lughauth\Features\Access\Tenant\Domain\TenantRef;
+use Civi\Lughauth\Features\Identity\TenantConfig\Domain\Gateway\TenantConfigQueryRepositoryGateway;
+use Civi\Lughauth\Features\Identity\User\Domain\Gateway\UserCommandRepositoryGateway;
+use Civi\Lughauth\Features\Identity\User\Domain\User;
+use Civi\Lughauth\Features\Identity\User\Domain\UserApprovalStatusOptions;
+use Civi\Lughauth\Features\Identity\User\Domain\ValueObject\UserPasswordVO;
+use Civi\Lughauth\Features\Identity\UserAcceptedTermsOfUse\Domain\Gateway\UserAcceptedTermsOfUseCommandRepositoryGateway;
+use Civi\Lughauth\Features\Identity\UserAcceptedTermsOfUse\Domain\UserAcceptedTermsOfUse;
+use Civi\Lughauth\Features\Identity\UserAcceptedTermsOfUse\Domain\UserAcceptedTermsOfUseAttributes;
+use Civi\Lughauth\Features\Access\UserVerificationCode\Domain\Gateway\UserVerificationCodeCommandRepositoryGateway;
+use Civi\Lughauth\Features\Access\UserVerificationCode\Domain\UserVerificationCodePurposeOptions;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
+use Civi\Lughauth\Features\OAuth\Common\Application\MailsPerAccount;
 use Civi\Lughauth\Features\OAuth\Common\Infrastructure\Driven\UserLoaderAdapter;
 use Civi\Lughauth\Features\OAuth\User\Domain\Gateway\RegisterUserGateway;
 use Civi\Lughauth\Features\OAuth\User\Domain\RegistrationNotificationData;
@@ -32,20 +34,21 @@ class RegisterUserAdapter implements RegisterUserGateway
         private readonly UserLoaderAdapter $users,
         private readonly TenantConfigQueryRepositoryGateway $configs,
         private readonly UserCommandRepositoryGateway $repository,
-        private readonly UserAccessTemporalCodeCommandRepositoryGateway $codes,
+        private readonly UserVerificationCodeCommandRepositoryGateway $codes,
         private readonly PasswordHasher $hasher,
         private readonly SecretDigester $digester,
         private readonly UserAcceptedTermsOfUseCommandRepositoryGateway $writerUserTerms,
         private readonly Random $randomizer,
+        private readonly MailsPerAccount $mails,
     ) {
     }
 
     #[Override]
-    public function allowRegister(string $tenant): bool
+    public function selfRegistrationEnabled(string $tenant): bool
     {
         $theTenant = $this->users->checkTenant($tenant, '-');
         $conf = $this->configs->findOneByTenant($theTenant);
-        return ($conf && $conf->isAllowRegister());
+        return ($conf && $conf->isSelfRegistrationEnabled());
     }
 
     /**
@@ -65,7 +68,7 @@ class RegisterUserAdapter implements RegisterUserGateway
     {
         $theTenant = $this->users->checkTenant($tenant, '-');
         $conf = $this->configs->findOneByTenant($theTenant);
-        if (!$conf || !$conf->isAllowRegister()) {
+        if (!$conf || !$conf->isSelfRegistrationEnabled()) {
             return null;
         }
         try {
@@ -83,14 +86,14 @@ class RegisterUserAdapter implements RegisterUserGateway
                 $acepted = new UserAcceptedTermsOfUseAttributes();
                 $acepted->uid(Random::comb());
                 $acepted->user($theUser);
-                $acepted->conditions($terms);
+                $acepted->termsOfUse($terms);
                 $acepted->acceptDate(new DateTimeImmutable());
                 $this->writerUserTerms->create(UserAcceptedTermsOfUse::create($acepted));
             }
             $verify = md5($this->randomizer->comb());
             $activateUrl = str_ends_with($url, '=') ? $url . $verify : $url;
-            $code = $this->users->userCodeForUpdate($theUser);
-            $this->users->updateCode($code->generatedRegisterVerification($this->digester, $verify, $url, new DateTimeImmutable()->add(new DateInterval("P1D"))));
+            $code = $this->users->verificationCodeForUpdate($theUser, UserVerificationCodePurposeOptions::EMAIL_VERIFICATION);
+            $this->users->updateVerificationCode($code->generate($this->digester, $verify, $url, new DateTimeImmutable()->add(new DateInterval("P1D"))));
             return new RegistrationNotificationData(
                 email: $email,
                 name: $email,
@@ -102,16 +105,20 @@ class RegisterUserAdapter implements RegisterUserGateway
                 throw $ex;
             }
             $theUser = $this->repository->findOneForUpdateByTenantAndName($theTenant, $email);
-            if ($theUser === null || $theUser->getApprove() !== UserApproveOptions::UNVERIFIED) {
+            if ($theUser === null || $theUser->getApprovalStatus() !== UserApprovalStatusOptions::UNVERIFIED) {
                 return null;
             }
             $att = $theUser->toAttributes();
             $att->password(UserPasswordVO::fromPlainText($this->hasher, $password));
             $updated = $this->repository->update($theUser, $theUser->replace($att));
+            if (!$this->mails->allow($updated->uid(), UserVerificationCodePurposeOptions::EMAIL_VERIFICATION->name)) {
+                // the account already received its emails (OIDC-23): the same answer, without sending
+                return null;
+            }
             $verify = md5($this->randomizer->comb());
             $activateUrl = str_ends_with($url, '=') ? $url . $verify : $url;
-            $code = $this->users->userCodeForUpdate($updated);
-            $this->users->updateCode($code->generatedRegisterVerification($this->digester, $verify, $url, new DateTimeImmutable()->add(new DateInterval("P1D"))));
+            $code = $this->users->verificationCodeForUpdate($updated, UserVerificationCodePurposeOptions::EMAIL_VERIFICATION);
+            $this->users->updateVerificationCode($code->generate($this->digester, $verify, $url, new DateTimeImmutable()->add(new DateInterval("P1D"))));
             return new RegistrationNotificationData(
                 email: $email,
                 name: $theUser->getName() ?? $email,
@@ -126,14 +133,11 @@ class RegisterUserAdapter implements RegisterUserGateway
     {
         $theTenant = $this->users->checkTenant($tenant, '-');
         [$user, $userCode] = $this->users->checkUserByRegisterCode($theTenant, $code);
-        if (!$userCode->verifyRegisterCode($this->digester, $code)) {
-            return null;
-        }
         $conf = $this->configs->findOneByTenant($theTenant);
-        $this->repository->update($user, $user->verify(
-            $conf?->isEnableRegisterUsers() ? UserApproveOptions::ACCEPTED : UserApproveOptions::PENDING
-        ));
-        $this->codes->update($userCode, $userCode->resetRegisterVerification());
+        $verified = $user->verifyEmail();
+        $verified = $conf?->isAutoApproveRegisteredUsers() ? $verified->markAcceptedEmail() : $verified->markVerifiedEmail();
+        $this->repository->update($user, $verified);
+        $this->codes->update($userCode, $userCode->reset());
         return $user->getName();
     }
 }

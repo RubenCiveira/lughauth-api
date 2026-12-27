@@ -7,7 +7,7 @@ namespace Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\ValueObject\Ho
 
 use Civi\Lughauth\Shared\Value\Validation\ConstraintFailList;
 use Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\ValueObject\UserRoleAssignmentUserVO;
-use Civi\Lughauth\Features\Access\User\Domain\UserRef;
+use Civi\Lughauth\Features\Identity\User\Domain\UserRef;
 
 trait UserRoleAssignmentUserAttributeHolder
 {

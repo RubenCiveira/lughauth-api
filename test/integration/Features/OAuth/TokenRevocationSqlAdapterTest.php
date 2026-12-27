@@ -6,9 +6,9 @@ declare(strict_types=1);
 namespace Tests\integration\Features\OAuth;
 
 use PDO;
+use Tests\integration\Features\OAuth\Support\OAuthDatabase;
 use Ramsey\Uuid\Uuid;
 use Civi\Lughauth\Features\OAuth\TokenSecurity\Infrastructure\Driven\TokenRevocationSqlAdapter;
-use Civi\Lughauth\Shared\AppConfig;
 use PHPUnit\Framework\TestCase;
 
 final class TokenRevocationSqlAdapterTest extends TestCase
@@ -29,7 +29,9 @@ final class TokenRevocationSqlAdapterTest extends TestCase
             ]);
             $store = new Civi\Lughauth\Features\OAuth\TokenSecurity\Infrastructure\Driven\TokenRevocationSqlAdapter($pdo);
             $pdo->query('SELECT 1');
-            time_sleep_until((float) $startAt);
+            if ((float) $startAt > microtime(true)) {
+                time_sleep_until((float) $startAt);
+            }
             echo $store->consumeJti($jti, $tenant, 'refresh', new DateTimeImmutable('+1 hour')) ? 'won' : 'lost';
         } catch (Throwable $error) {
             echo 'error: ', $error->getMessage();
@@ -131,22 +133,6 @@ final class TokenRevocationSqlAdapterTest extends TestCase
 
     private function connect(): PDO
     {
-        $config = new AppConfig();
-        $dsn = $config->get('database.url');
-        if (!is_string($dsn) || !str_starts_with($dsn, 'mysql:')) {
-            $this->markTestSkipped('MySQL integration database not configured');
-        }
-
-        try {
-            $pdo = new PDO($dsn, $config->get('database.username'), $config->get('database.password'), [
-                PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-            ]);
-        } catch (\PDOException) {
-            $this->markTestSkipped('MySQL integration database not available');
-        }
-        if ($pdo->query("SHOW TABLES LIKE '_oauth_revoked_refresh_family'")->rowCount() === 0) {
-            $this->markTestSkipped('Table _oauth_revoked_refresh_family not found: apply the schema migrations');
-        }
-        return $pdo;
+        return OAuthDatabase::connect('_oauth_revoked_refresh_family');
     }
 }

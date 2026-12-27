@@ -6,31 +6,31 @@ declare(strict_types=1);
 namespace Civi\Lughauth\Features\OAuth\Profile\Infrastructure\Driven;
 
 use Override;
-use Civi\Lughauth\Features\Access\TrustedClient\Domain\Gateway\TrustedClientQueryRepositoryGateway;
-use Civi\Lughauth\Features\Access\User\Domain\UserRef;
-use Civi\Lughauth\Features\Access\UserConsentedScopes\Domain\Gateway\UserConsentedScopesFilter;
-use Civi\Lughauth\Features\Access\UserConsentedScopes\Domain\Gateway\UserConsentedScopesCommandRepositoryGateway;
-use Civi\Lughauth\Features\Access\UserConsentedScopes\Domain\UserConsentedScopesAttributes;
+use Civi\Lughauth\Features\Access\OauthClient\Domain\Gateway\OauthClientQueryRepositoryGateway;
+use Civi\Lughauth\Features\Identity\User\Domain\UserRef;
+use Civi\Lughauth\Features\Access\UserScopeConsent\Domain\Gateway\UserScopeConsentFilter;
+use Civi\Lughauth\Features\Access\UserScopeConsent\Domain\Gateway\UserScopeConsentCommandRepositoryGateway;
+use Civi\Lughauth\Features\Access\UserScopeConsent\Domain\UserScopeConsentAttributes;
 use Civi\Lughauth\Features\OAuth\Profile\Domain\ConsentedClient;
 use Civi\Lughauth\Features\OAuth\Profile\Domain\Gateway\ConsentedScopesGateway;
 
 final class ConsentedScopesAdapter implements ConsentedScopesGateway
 {
     public function __construct(
-        private readonly UserConsentedScopesCommandRepositoryGateway $consentsWrite,
-        private readonly TrustedClientQueryRepositoryGateway $trustedClients,
+        private readonly UserScopeConsentCommandRepositoryGateway $consentsWrite,
+        private readonly OauthClientQueryRepositoryGateway $oauthClients,
     ) {
     }
 
     #[Override]
     public function listByUser(string $userUid): array
     {
-        $filter = (new UserConsentedScopesFilter())->withUser(new UserRef($userUid));
+        $filter = (new UserScopeConsentFilter())->withUser(new UserRef($userUid));
         $slide = $this->consentsWrite->list($filter);
         $result = [];
         foreach ($slide->values() as $consent) {
-            $clientUid = $consent->getTrustedClient()->uid() ?? '';
-            $client = $this->trustedClients->findOneByUid($clientUid);
+            $clientUid = $consent->getOauthClient()->uid() ?? '';
+            $client = $this->oauthClients->findOneByUid($clientUid);
             $clientId = $client?->getCode() ?? $clientUid;
             $clientName = $client?->getClientName() ?? $clientId;
             $result[] = new ConsentedClient(
@@ -74,7 +74,7 @@ final class ConsentedScopesAdapter implements ConsentedScopesGateway
         }
 
         $updated = $consent->update(
-            (new UserConsentedScopesAttributes())->scope($newScope)
+            (new UserScopeConsentAttributes())->scope($newScope)
         );
         $this->consentsWrite->update($consent, $updated);
     }

@@ -81,13 +81,13 @@ final class WebAuthnChallengeSqlAdapter implements WebAuthnChallengeGateway
      * Sets verified=1 along with the verification timestamp and resolved user identity.
      */
     #[Override]
-    public function markVerified(WebAuthnChallenge $challenge): void
+    public function markVerified(WebAuthnChallenge $challenge): bool
     {
         $stmt = $this->pdo->prepare(
             'UPDATE _oauth_webauthn_challenge
              SET verified = 1, verified_at = :verified_at,
                  verified_user_uid = :verified_user_uid, verified_username = :verified_username
-             WHERE challenge_id = :challenge_id AND tenant_id = :tenant_id'
+             WHERE challenge_id = :challenge_id AND tenant_id = :tenant_id AND verified = 0'
         );
         $stmt->bindValue('verified_at', $challenge->verifiedAt?->format('Y-m-d H:i:s'));
         $stmt->bindValue('verified_user_uid', $challenge->verifiedUserUid);
@@ -95,6 +95,7 @@ final class WebAuthnChallengeSqlAdapter implements WebAuthnChallengeGateway
         $stmt->bindValue('challenge_id', $challenge->challengeId);
         $stmt->bindValue('tenant_id', $challenge->tenantId);
         $stmt->execute();
+        return $stmt->rowCount() === 1;
     }
 
     /**

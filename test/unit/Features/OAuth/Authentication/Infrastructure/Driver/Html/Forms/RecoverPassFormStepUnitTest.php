@@ -24,13 +24,10 @@ final class RecoverPassFormStepUnitTest extends FormsTestCase
 {
     public function testAuthenticateValidatesChangeRequestAndProceeds(): void
     {
-        $input = $this->buildInput(['code' => 'enc-code', 'new_pass' => 'enc-pass'], new ChallengesState(username: 'user-1'));
+        $input = $this->buildInput(['code' => 'code-1', 'new_pass' => 'new-pass'], new ChallengesState(username: 'user-1'));
         $authResponse = $this->createMock(PublicLoginAuthResponse::class);
 
         $securer = $this->createMock(HtmlSecurer::class);
-        $securer->expects($this->exactly(2))
-            ->method('decrypt')
-            ->willReturnOnConsecutiveCalls('code-1', 'new-pass');
 
         $changePassword = $this->createMock(ChangePasswordUsecase::class);
         $changePassword->expects($this->once())
@@ -61,5 +58,30 @@ final class RecoverPassFormStepUnitTest extends FormsTestCase
         $this->assertSame('user-1', $result->challenges->username);
         $this->assertSame($input->challenges->withMfa, $result->challenges->withMfa);
         $this->assertSame($input->challenges->session, $result->challenges->session);
+    }
+
+    public function testTheCodeOfTheQueryIsEscaped(): void
+    {
+        $page = null;
+        $decorator = $this->createMock(DecorateHtml::class);
+        $decorator->method('getFullPage')->willReturnCallback(function ($request, string $title, string $content) use (&$page): string {
+            return $page = $content;
+        });
+        $attack = '"><script>alert(1)</script>';
+        $input = $this->buildInput([], new ChallengesState(), ['recover_send' => 'true', '_use_code' => $attack]);
+        $form = new RecoverPassForm(
+            $this->createMock(MessageProvider::class),
+            $this->createMock(AuthenticateUser::class),
+            $decorator,
+            $this->createMock(HtmlSecurer::class),
+            $this->createUrlBuilder(),
+            $this->createMock(ChangePasswordUsecase::class)
+        );
+
+        $form->render($input, new \Slim\Psr7\Response(), null);
+
+        $this->assertIsString($page);
+        $this->assertStringNotContainsString('<script>alert(1)</script>', $page);
+        $this->assertStringContainsString('&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt;', $page);
     }
 }

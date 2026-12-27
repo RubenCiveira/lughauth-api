@@ -7,17 +7,17 @@ namespace Civi\Lughauth\Features\OAuth\Common\Application\Usecase\Install;
 
 use Civi\Lughauth\Shared\Value\Random;
 use Civi\Lughauth\Shared\Connector\FileStorage\BinaryContent;
-use Civi\Lughauth\Features\Document\Theme\Domain\Gateway\ThemeCommandRepositoryGateway;
-use Civi\Lughauth\Features\Document\Theme\Domain\Theme;
-use Civi\Lughauth\Features\Document\Theme\Domain\ThemeAttributes;
-use Civi\Lughauth\Features\Document\ThemeVersion\Domain\Gateway\ThemeVersionCommandRepositoryGateway;
-use Civi\Lughauth\Features\Document\ThemeVersion\Domain\ThemeVersion;
-use Civi\Lughauth\Features\Document\ThemeVersion\Domain\ThemeVersionAttributes;
-use Civi\Lughauth\Features\Document\ThemeVersion\Domain\ThemeVersionChannelOptions;
-use Civi\Lughauth\Features\Document\ThemeAsset\Domain\Gateway\ThemeAssetCommandRepositoryGateway;
-use Civi\Lughauth\Features\Document\ThemeAsset\Domain\ThemeAsset;
-use Civi\Lughauth\Features\Document\ThemeAsset\Domain\ThemeAssetAttributes;
-use Civi\Lughauth\Features\Document\ThemeAsset\Domain\ValueObject\ThemeAssetContentVO;
+use Civi\Lughauth\Features\Template\Theme\Domain\Gateway\ThemeCommandRepositoryGateway;
+use Civi\Lughauth\Features\Template\Theme\Domain\Theme;
+use Civi\Lughauth\Features\Template\Theme\Domain\ThemeAttributes;
+use Civi\Lughauth\Features\Template\ThemeVersion\Domain\Gateway\ThemeVersionCommandRepositoryGateway;
+use Civi\Lughauth\Features\Template\ThemeVersion\Domain\ThemeVersion;
+use Civi\Lughauth\Features\Template\ThemeVersion\Domain\ThemeVersionAttributes;
+use Civi\Lughauth\Features\Template\ThemeVersion\Domain\ThemeVersionChannelOptions;
+use Civi\Lughauth\Features\Template\ThemeAsset\Domain\Gateway\ThemeAssetCommandRepositoryGateway;
+use Civi\Lughauth\Features\Template\ThemeAsset\Domain\ThemeAsset;
+use Civi\Lughauth\Features\Template\ThemeAsset\Domain\ThemeAssetAttributes;
+use Civi\Lughauth\Features\Template\ThemeAsset\Domain\ValueObject\ThemeAssetContentVO;
 
 /**
  * Installation step that seeds the default "corporate" UI themes used by the OAuth login

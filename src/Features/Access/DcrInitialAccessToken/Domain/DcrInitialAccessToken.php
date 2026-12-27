@@ -28,7 +28,7 @@ use Civi\Lughauth\Features\Access\DcrInitialAccessToken\Domain\Formula\UsesCalcu
 use Civi\Lughauth\Features\Access\DcrInitialAccessToken\Domain\Event\DcrInitialAccessTokenCreateEvent;
 use Civi\Lughauth\Features\Access\DcrInitialAccessToken\Domain\Event\DcrInitialAccessTokenUpdateEvent;
 use Civi\Lughauth\Features\Access\DcrInitialAccessToken\Domain\Event\DcrInitialAccessTokenDeleteEvent;
-use Civi\Lughauth\Features\Access\Tenant\Domain\TenantRef;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
 
 class DcrInitialAccessToken extends DcrInitialAccessTokenRef
 {

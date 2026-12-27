@@ -43,6 +43,27 @@ class AccountDeletionPanel
             . '</div>';
     }
 
+    /**
+     * The page of the mail link: the deletion runs only when the user posts this form, so a link
+     * opened by a mail scanner deletes nothing.
+     */
+    public function renderConfirmRequest(string $confirmUrl, string $uid, string $code, string $cancelUrl, array $t = []): string
+    {
+        $title = htmlspecialchars($t['title'] ?? 'Delete account');
+        $help = htmlspecialchars($t['confirmHelp'] ?? 'Your account and its personal data will be deleted. This cannot be undone.');
+        $confirmLabel = htmlspecialchars($t['confirm'] ?? 'Delete my account');
+        $backLabel = htmlspecialchars($t['backToProfile'] ?? 'Back to profile');
+
+        return '<h1>' . $title . '</h1>'
+            . '<p class="warning-text">' . $help . '</p>'
+            . '<form method="POST" action="' . htmlspecialchars($confirmUrl) . '" class="profile-actions">'
+            . '<input type="hidden" name="uid" value="' . htmlspecialchars($uid) . '" />'
+            . '<input type="hidden" name="code" value="' . htmlspecialchars($code) . '" />'
+            . '<input type="submit" class="danger-button" value="' . $confirmLabel . '" />'
+            . '<a class="secondary-button" href="' . htmlspecialchars($cancelUrl) . '">' . $backLabel . '</a>'
+            . '</form>';
+    }
+
     public function renderConfirmed(array $t = []): string
     {
         $title = htmlspecialchars($t['confirmedTitle'] ?? 'Account deleted');

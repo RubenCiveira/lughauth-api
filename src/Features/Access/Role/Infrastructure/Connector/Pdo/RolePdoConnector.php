@@ -20,7 +20,7 @@ use Civi\Lughauth\Features\Access\Role\Domain\Role;
 use Civi\Lughauth\Features\Access\Role\Domain\RoleRef;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
 use Civi\Lughauth\Shared\Observability\TracerAwareTrait;
-use Civi\Lughauth\Features\Access\RelyingParty\Domain\RelyingPartyRef;
+use Civi\Lughauth\Features\Access\ResourceServer\Domain\ResourceServerRef;
 
 class RolePdoConnector
 {
@@ -135,10 +135,10 @@ class RolePdoConnector
         $span = $this->startSpan("Execute insert sql query for Role");
         try {
             try {
-                $this->db->execute('INSERT INTO "access_role" ( "uid", "name", "relying_party", "version") VALUES ( :uid, :name, :relyingParty, :version)', [
+                $this->db->execute('INSERT INTO "access_role" ( "uid", "name", "resource_server", "version") VALUES ( :uid, :name, :resourceServer, :version)', [
                      new SqlParam(name: 'uid', value: $entity->uid(), type: SqlParam::STR),
                      new SqlParam(name: 'name', value: $entity->getName(), type: SqlParam::STR),
-                     new SqlParam(name: 'relyingParty', value: $entity->getRelyingParty()?->uid(), type: SqlParam::STR),
+                     new SqlParam(name: 'resourceServer', value: $entity->getResourceServer()?->uid(), type: SqlParam::STR),
                      new SqlParam(name: 'version', value: 0, type: SqlParam::INT)
                 ]);
             } catch (NotUniqueException $ex) {
@@ -166,10 +166,10 @@ class RolePdoConnector
         $span = $this->startSpan("Execute update sql query for Role");
         try {
             try {
-                $result = $this->db->execute('UPDATE "access_role" SET "name" = :name , "relying_party" = :relyingParty , "version" = :version WHERE "uid" = :uid and "version" = :_lock_version', [
+                $result = $this->db->execute('UPDATE "access_role" SET "name" = :name , "resource_server" = :resourceServer , "version" = :version WHERE "uid" = :uid and "version" = :_lock_version', [
                      new SqlParam(name: 'uid', value: $update->uid(), type: SqlParam::STR),
                      new SqlParam(name: 'name', value: $update->getName(), type: SqlParam::STR),
-                     new SqlParam(name: 'relyingParty', value: $update->getRelyingParty()?->uid(), type: SqlParam::STR),
+                     new SqlParam(name: 'resourceServer', value: $update->getResourceServer()?->uid(), type: SqlParam::STR),
                      new SqlParam(name: 'version', value: ($update->getVersion() ?? 0) + 1, type: SqlParam::INT),
                      new SqlParam(name: '_lock_version', value: $update->getVersion(), type: SqlParam::INT)
                 ]);
@@ -272,9 +272,9 @@ class RolePdoConnector
             if ($creation &&  $this->db->exists('SELECT  "uid" from "access_role" where "uid" = :uid', $values)) {
                 throw ConstraintException::ofError('not-unique', array_keys($values), array_values($values));
             }
-            $values = ['relyingParty' => $entity->getRelyingParty()?->uid(), 'name' => $entity->getName(), 'uid' => $entity->uid()];
-            if ($this->db->exists('SELECT  "relying_party", "name" from "access_role" where "relying_party" = :relyingParty and "name" = :name and "uid" != :uid', $values)) {
-                throw ConstraintException::ofError('not-unique', ['relyingParty', 'name'], [$entity->getRelyingParty()?->uid(), $entity->getName()]);
+            $values = ['resourceServer' => $entity->getResourceServer()?->uid(), 'name' => $entity->getName(), 'uid' => $entity->uid()];
+            if ($this->db->exists('SELECT  "resource_server", "name" from "access_role" where "resource_server" = :resourceServer and "name" = :name and "uid" != :uid', $values)) {
+                throw ConstraintException::ofError('not-unique', ['resourceServer', 'name'], [$entity->getResourceServer()?->uid(), $entity->getName()]);
             }
         } catch (Throwable $ex) {
             $span->recordException($ex);
@@ -307,32 +307,32 @@ class RolePdoConnector
                     $query .= ' and ( "access_role"."name" like :search)';
                     $params[] = new SqlParam(name:'search', value: '%'. $filterSearch . '%', type: SqlParam::STR);
                 }
-                if ($filter->isRelyingPartyAndNameAssigned()) {
-                    $filterRelyingPartyAndName = $filter->relyingPartyAndName();
-                    $relyingPartyAndNameParts = [];
-                    if (null === $filterRelyingPartyAndName['relyingParty']) {
-                        $relyingPartyAndNameParts[] = ' "access_role"."relying_party" is null';
+                if ($filter->isResourceServerAndNameAssigned()) {
+                    $filterResourceServerAndName = $filter->resourceServerAndName();
+                    $resourceServerAndNameParts = [];
+                    if (null === $filterResourceServerAndName['resourceServer']) {
+                        $resourceServerAndNameParts[] = ' "access_role"."resource_server" is null';
                     } else {
-                        $relyingPartyAndNameParts[] = ' "access_role"."relying_party" = :relyingPartyNameRelyingParty';
-                        $params[] = new SqlParam(name: 'relyingPartyNameRelyingParty', value: $filterRelyingPartyAndName['relyingParty']->uid(), type: SqlParam::STR);
-                    }          $relyingPartyAndNameParts[] = ' "access_role"."name" = :relyingPartyNameName';
-                    $params[] = new SqlParam(name: 'relyingPartyNameName', value: $filterRelyingPartyAndName['name'], type: SqlParam::STR);
-                    $query .= ' and ( ' . implode(' and ', $relyingPartyAndNameParts) . ')';
+                        $resourceServerAndNameParts[] = ' "access_role"."resource_server" = :resourceServerNameResourceServer';
+                        $params[] = new SqlParam(name: 'resourceServerNameResourceServer', value: $filterResourceServerAndName['resourceServer']->uid(), type: SqlParam::STR);
+                    }          $resourceServerAndNameParts[] = ' "access_role"."name" = :resourceServerNameName';
+                    $params[] = new SqlParam(name: 'resourceServerNameName', value: $filterResourceServerAndName['name'], type: SqlParam::STR);
+                    $query .= ' and ( ' . implode(' and ', $resourceServerAndNameParts) . ')';
                 }
                 $filterName = $filter->name();
                 if (null !== $filterName) {
                     $query .= ' and "access_role"."name" = :name ';
                     $params[] = new SqlParam(name: 'name', value: $filterName, type: SqlParam::STR);
                 }
-                $filterRelyingParty = $filter->relyingParty();
-                if (null !== $filterRelyingParty) {
-                    $query .= ' and "access_role"."relying_party" = :relyingParty ';
-                    $params[] = new SqlParam(name: 'relyingParty', value: $filterRelyingParty->uid(), type: SqlParam::STR);
+                $filterResourceServer = $filter->resourceServer();
+                if (null !== $filterResourceServer) {
+                    $query .= ' and "access_role"."resource_server" = :resourceServer ';
+                    $params[] = new SqlParam(name: 'resourceServer', value: $filterResourceServer->uid(), type: SqlParam::STR);
                 }
-                $filterRelyingParties = $filter->relyingParties();
-                if (null !== $filterRelyingParties) {
-                    $query .= ' and "access_role"."relying_party" in (:relyingParties)  ';
-                    $params[] = new SqlParam(name: 'relyingParties', value: $filterRelyingParties, type: SqlParam::STR);
+                $filterResourceServers = $filter->resourceServers();
+                if (null !== $filterResourceServers) {
+                    $query .= ' and "access_role"."resource_server" in (:resourceServers)  ';
+                    $params[] = new SqlParam(name: 'resourceServers', value: $filterResourceServers, type: SqlParam::STR);
                 }
             }
             if ($sort) {
@@ -391,12 +391,12 @@ class RolePdoConnector
             if (null === $name) {
                 throw ConstraintException::ofError('not-null', ['name'], [null]);
             }
-            $relyingParty = isset($row['relying_party']) ? new RelyingPartyRef(uid: $row['relying_party']) : null;
+            $resourceServer = isset($row['resource_server']) ? new ResourceServerRef(uid: $row['resource_server']) : null;
             $version = $row['version'] ?? null;
             return new Role(
                 uid: $uid,
                 name: $name,
-                relyingParty: $relyingParty,
+                resourceServer: $resourceServer,
                 version: $version,
             );
         } catch (Throwable $ex) {

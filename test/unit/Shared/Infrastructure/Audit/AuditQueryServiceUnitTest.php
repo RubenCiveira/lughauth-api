@@ -102,4 +102,23 @@ final class AuditQueryServiceUnitTest extends TestCase
             metadata TEXT
         )');
     }
+
+    public function testTheConnectionOpensOnTheFirstQuery(): void
+    {
+        $opened = 0;
+        $service = new AuditQueryService(function () use (&$opened): PDO {
+            $opened++;
+            $pdo = new PDO('sqlite::memory:');
+            $pdo->exec('CREATE TABLE _audit_change (id TEXT, action_id TEXT, target_type TEXT, target_id TEXT, change_type TEXT, change_order INT, payload TEXT, metadata TEXT)');
+            $pdo->exec('CREATE TABLE _audit_action (id TEXT, occurred_at TEXT, request_method TEXT, request_path TEXT, actor_id TEXT)');
+            return $pdo;
+        });
+        $built = $opened;
+
+        $service->getEntityHistory('User', '1');
+        $service->getEntityHistory('User', '2');
+
+        $this->assertSame(0, $built);
+        $this->assertSame(1, $opened);
+    }
 }

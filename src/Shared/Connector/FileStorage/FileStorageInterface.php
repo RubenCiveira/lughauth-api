@@ -19,6 +19,30 @@ interface FileStorageInterface
     public function tempStore(BinaryContent $source): FileStoreKey;
 
     /**
+     * Reserves a temporary file whose bytes the client uploads later.
+     *
+     * First step of a two-step upload: the reservation is temporary and is cleaned like the other
+     * temporary files, but it cannot be read nor committed until its bytes arrive. A store backed
+     * by an object storage returns a presigned url in the ticket; one without it returns no url,
+     * and the bytes are sent through the api and handed over with receiveTempUpload.
+     *
+     * @param string $name File name.
+     * @param string $mime MIME type.
+     * @param int|null $size Size in bytes declared by the client, if known.
+     * @return UploadTicket The key and where to send the bytes.
+     */
+    public function prepareTempUpload(string $name, string $mime, ?int $size): UploadTicket;
+
+    /**
+     * Receives the bytes of a temporary file reserved with prepareTempUpload.
+     *
+     * @param FileStoreKey $key Key of the reservation.
+     * @param resource $stream The bytes.
+     * @return bool True if the reservation existed and was waiting for its bytes.
+     */
+    public function receiveTempUpload(FileStoreKey $key, $stream): bool;
+
+    /**
      * Retrieves temporary content by its storage key.
      *
      * @param FileStoreKey $key Storage key for the temporary content.

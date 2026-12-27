@@ -17,7 +17,6 @@ use Jose\Component\Signature\Algorithm\RS256;
 use Jose\Component\Signature\JWSBuilder;
 use Jose\Component\Signature\Serializer\CompactSerializer;
 use PHPUnit\Framework\Attributes\DataProvider;
-use Civi\Lughauth\Features\Access\TrustedClient\Domain\Gateway\TrustedClientQueryRepositoryGateway;
 use Civi\Lughauth\Features\OAuth\Authentication\Application\AuthorizationRequestResolver;
 use Civi\Lughauth\Features\OAuth\Authentication\Application\BackChannelLogoutDispatcher;
 use Civi\Lughauth\Features\OAuth\Authentication\Domain\AuthenticationRequest;
@@ -25,6 +24,7 @@ use Civi\Lughauth\Features\OAuth\Authentication\Domain\AuthenticationResult;
 use Civi\Lughauth\Features\OAuth\Authentication\Infrastructure\Driver\Rest\IntrospectionController;
 use Civi\Lughauth\Features\OAuth\Authentication\Infrastructure\Driver\Rest\LogoutController;
 use Civi\Lughauth\Features\OAuth\Authentication\Infrastructure\Driver\Rest\TokenController;
+use Civi\Lughauth\Features\Access\OauthClient\Domain\Gateway\OauthClientQueryRepositoryGateway;
 use Civi\Lughauth\Features\OAuth\Client\Application\ClientAuthenticator;
 use Civi\Lughauth\Features\OAuth\Client\Domain\ClientCredentials;
 use Civi\Lughauth\Features\OAuth\Client\Domain\ClientData;
@@ -64,7 +64,7 @@ final class ClientAssertionTest extends OidcIntegrationTestCase
         // Every rejection is logged; without a logger it would go to error_log.
         $this->container->get(ClientAuthenticator::class)->setLogger(new NullLogger());
         // Revocation shares LogoutController, which also needs the logout collaborators.
-        $this->container->set(TrustedClientQueryRepositoryGateway::class, $this->createStub(TrustedClientQueryRepositoryGateway::class));
+        $this->container->set(OauthClientQueryRepositoryGateway::class, $this->createStub(OauthClientQueryRepositoryGateway::class));
         $this->container->set(BackChannelLogoutDispatcher::class, new BackChannelLogoutDispatcher(
             $this->container->get(TokenSigner::class),
             $this->createStub(ClientInterface::class),

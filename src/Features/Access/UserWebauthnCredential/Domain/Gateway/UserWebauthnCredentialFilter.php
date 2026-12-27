@@ -5,7 +5,7 @@ declare(strict_types=1);
 
 namespace Civi\Lughauth\Features\Access\UserWebauthnCredential\Domain\Gateway;
 
-use Civi\Lughauth\Features\Access\User\Domain\UserRef;
+use Civi\Lughauth\Features\Identity\User\Domain\UserRef;
 
 class UserWebauthnCredentialFilter
 {
@@ -16,8 +16,9 @@ class UserWebauthnCredentialFilter
     public function __construct(
         private ?array $uids = null,
         private ?string $search = null,
-        public readonly ?string $authenticator = null,
+        private ?string $authenticator = null,
         private ?array $userAndName = null,
+        private ?string $name = null,
         private ?UserRef $user = null,
         private ?array $users = null,
         private ?string $userTenantAccessible = null,
@@ -77,6 +78,24 @@ class UserWebauthnCredentialFilter
     {
         $copy = clone $this;
         $copy->userAndName = ['user' => $user, 'name' => $name];
+        return $copy;
+    }
+    public function name(): ?string
+    {
+        return $this->name;
+    }
+    public function isNameAssigned(): bool
+    {
+        return null !== $this->name;
+    }
+    public function unsetName(): void
+    {
+        $this->name = null;
+    }
+    public function withName(string $name): self
+    {
+        $copy = clone $this;
+        $copy->name = $name;
         return $copy;
     }
     public function user(): ?UserRef

@@ -64,6 +64,11 @@ class InMemoryClientStore implements ClientStoreGateway
         return $this->visible($tenant, $clientId) !== null && in_array($redirectUri, $this->redirects[$clientId] ?? [], true);
     }
 
+    public function registeredRedirectUris(string $tenant, string $clientId): array
+    {
+        return $this->visible($tenant, $clientId) !== null ? ($this->redirects[$clientId] ?? []) : [];
+    }
+
     public function preValidatedClient(string $tenant, string $clientId): ?ClientData
     {
         return $this->visible($tenant, $clientId)['data'] ?? null;

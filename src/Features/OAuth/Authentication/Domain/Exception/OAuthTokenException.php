@@ -107,4 +107,14 @@ final class OAuthTokenException extends \RuntimeException
         return new self('invalid_target', $detail);
     }
 
+    /**
+     * Creates an exception for a missing or invalid DPoP proof, or one of a key other than the
+     * one the refresh token is bound to. Corresponds to the "invalid_dpop_proof" error code
+     * defined in RFC 9449 §5.
+     */
+    public static function invalidDpopProof(string $detail = 'Invalid DPoP proof'): self
+    {
+        return new self('invalid_dpop_proof', $detail);
+    }
+
 }

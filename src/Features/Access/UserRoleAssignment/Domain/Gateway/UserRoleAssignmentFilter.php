@@ -5,9 +5,9 @@ declare(strict_types=1);
 
 namespace Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\Gateway;
 
-use Civi\Lughauth\Features\Access\User\Domain\UserRef;
-use Civi\Lughauth\Features\Access\RelyingParty\Domain\RelyingPartyRef;
-use Civi\Lughauth\Features\Access\TrustedClient\Domain\TrustedClientRef;
+use Civi\Lughauth\Features\Identity\User\Domain\UserRef;
+use Civi\Lughauth\Features\Access\ResourceServer\Domain\ResourceServerRef;
+use Civi\Lughauth\Features\Access\OauthClient\Domain\OauthClientRef;
 
 class UserRoleAssignmentFilter
 {
@@ -17,10 +17,10 @@ class UserRoleAssignmentFilter
         private ?bool $forAllAudiences = null,
         private ?UserRef $user = null,
         private ?array $users = null,
-        private ?RelyingPartyRef $relyingParty = null,
-        private ?array $relyingParties = null,
-        private ?TrustedClientRef $trustedClient = null,
-        private ?array $trustedClients = null,
+        private ?ResourceServerRef $resourceServer = null,
+        private ?array $resourceServers = null,
+        private ?OauthClientRef $oauthClient = null,
+        private ?array $oauthClients = null,
         private ?string $userTenantAccessible = null,
     ) {
     }
@@ -98,76 +98,76 @@ class UserRoleAssignmentFilter
         $copy->users = $users;
         return $copy;
     }
-    public function relyingParty(): ?RelyingPartyRef
+    public function resourceServer(): ?ResourceServerRef
     {
-        return $this->relyingParty;
+        return $this->resourceServer;
     }
-    public function isRelyingPartyAssigned(): bool
+    public function isResourceServerAssigned(): bool
     {
-        return null !== $this->relyingParty;
+        return null !== $this->resourceServer;
     }
-    public function unsetRelyingParty(): void
+    public function unsetResourceServer(): void
     {
-        $this->relyingParty = null;
+        $this->resourceServer = null;
     }
-    public function withRelyingParty(RelyingPartyRef $relyingParty): self
+    public function withResourceServer(ResourceServerRef $resourceServer): self
     {
         $copy = clone $this;
-        $copy->relyingParty = $relyingParty;
+        $copy->resourceServer = $resourceServer;
         return $copy;
     }
-    public function relyingParties(): ?array
+    public function resourceServers(): ?array
     {
-        return $this->relyingParties;
+        return $this->resourceServers;
     }
-    public function isRelyingPartiesAssigned(): bool
+    public function isResourceServersAssigned(): bool
     {
-        return null !== $this->relyingParties;
+        return null !== $this->resourceServers;
     }
-    public function unsetRelyingParties(): void
+    public function unsetResourceServers(): void
     {
-        $this->relyingParties = null;
+        $this->resourceServers = null;
     }
-    public function withRelyingParties(array $relyingParties): self
+    public function withResourceServers(array $resourceServers): self
     {
         $copy = clone $this;
-        $copy->relyingParties = $relyingParties;
+        $copy->resourceServers = $resourceServers;
         return $copy;
     }
-    public function trustedClient(): ?TrustedClientRef
+    public function oauthClient(): ?OauthClientRef
     {
-        return $this->trustedClient;
+        return $this->oauthClient;
     }
-    public function isTrustedClientAssigned(): bool
+    public function isOauthClientAssigned(): bool
     {
-        return null !== $this->trustedClient;
+        return null !== $this->oauthClient;
     }
-    public function unsetTrustedClient(): void
+    public function unsetOauthClient(): void
     {
-        $this->trustedClient = null;
+        $this->oauthClient = null;
     }
-    public function withTrustedClient(TrustedClientRef $trustedClient): self
+    public function withOauthClient(OauthClientRef $oauthClient): self
     {
         $copy = clone $this;
-        $copy->trustedClient = $trustedClient;
+        $copy->oauthClient = $oauthClient;
         return $copy;
     }
-    public function trustedClients(): ?array
+    public function oauthClients(): ?array
     {
-        return $this->trustedClients;
+        return $this->oauthClients;
     }
-    public function isTrustedClientsAssigned(): bool
+    public function isOauthClientsAssigned(): bool
     {
-        return null !== $this->trustedClients;
+        return null !== $this->oauthClients;
     }
-    public function unsetTrustedClients(): void
+    public function unsetOauthClients(): void
     {
-        $this->trustedClients = null;
+        $this->oauthClients = null;
     }
-    public function withTrustedClients(array $trustedClients): self
+    public function withOauthClients(array $oauthClients): self
     {
         $copy = clone $this;
-        $copy->trustedClients = $trustedClients;
+        $copy->oauthClients = $oauthClients;
         return $copy;
     }
     public function userTenantAccessible(): ?string

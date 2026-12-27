@@ -8,8 +8,8 @@ namespace Civi\Lughauth\Features\OAuth\UserInvitation\Application\Usecase\Create
 use DateTimeImmutable;
 use Civi\Lughauth\Shared\Value\Random;
 use Civi\Lughauth\Shared\Security\SecretDigester;
-use Civi\Lughauth\Features\Access\Tenant\Domain\TenantRef;
-use Civi\Lughauth\Features\Access\User\Domain\UserRef;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
+use Civi\Lughauth\Features\Identity\User\Domain\UserRef;
 use Civi\Lughauth\Features\Access\UserInvitation\Domain\UserInvitation;
 use Civi\Lughauth\Features\Access\UserInvitation\Domain\UserInvitationAttributes;
 use Civi\Lughauth\Features\Access\UserInvitation\Domain\UserInvitationStatusOptions;
@@ -31,7 +31,7 @@ class InvitationCreateUsecase
     public function create(InvitationCreateParams $params): InvitationCreateResult
     {
         $existing = $this->queryGateway->findPendingByEmail($params->email, $params->tenantId);
-        if ($existing !== null && $existing->getExpiredAt() > new DateTimeImmutable()) {
+        if ($existing !== null && $existing->getExpiresAt() > new DateTimeImmutable()) {
             throw new \DomainException('There is already a pending invitation for this email.');
         }
 
@@ -47,7 +47,7 @@ class InvitationCreateUsecase
         $attrs->tokenHash($tokenHash);
         $attrs->status(UserInvitationStatusOptions::PENDING);
         $attrs->createdAt(new DateTimeImmutable());
-        $attrs->expiredAt($expiresAt);
+        $attrs->expiresAt($expiresAt);
         if ($params->roles !== null) {
             $attrs->roles($params->roles);
         }

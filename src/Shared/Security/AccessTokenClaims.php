@@ -20,6 +20,33 @@ final class AccessTokenClaims
     public const int MAX_CACHE_TTL = 300;
 
     /**
+     * The thumbprint of the DPoP key the token is bound to (cnf.jkt, RFC 9449 §6), or null for a
+     * Bearer token.
+     *
+     * @param array<string, mixed> $claims
+     */
+    public static function boundKey(array $claims): ?string
+    {
+        $cnf = $claims['cnf'] ?? null;
+        $jkt = is_array($cnf) ? ($cnf['jkt'] ?? null) : null;
+        return is_string($jkt) && $jkt !== '' ? $jkt : null;
+    }
+
+    /**
+     * The token may be used as a Bearer token: one bound to a DPoP key is only valid with a proof
+     * of that key (RFC 9449 §7.1).
+     *
+     * @param array<string, mixed> $claims
+     * @throws UnauthorizedException
+     */
+    public static function assertBearer(array $claims): void
+    {
+        if (self::boundKey($claims) !== null) {
+            throw new UnauthorizedException(message: 'The provided JWT is bound to a DPoP key.');
+        }
+    }
+
+    /**
      * The token is within its validity window: `exp` is required and not past, `nbf` (when
      * present) is not future.
      *
