@@ -19,7 +19,7 @@ use Civi\Lughauth\Features\Access\ResourceServer\Infrastructure\Driver\Rest\Reso
 use Civi\Lughauth\Shared\Security\Rbac\Handler;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
 use Civi\Lughauth\Shared\Security\SecurityPlugin;
-use Civi\Lughauth\Shared\Security\ListAclController;
+use Civi\Lughauth\Shared\Security\ManageAclController;
 use Civi\Lughauth\Shared\Infrastructure\StartupProcessor;
 use Civi\Lughauth\Shared\Event\EventListenersRegistrarInterface;
 use Civi\Lughauth\Features\Access\ResourceServer\Application\Policy\Allow\OnlyForRootAllow;
@@ -42,8 +42,8 @@ class ResourceServerPlugin extends MicroPlugin
     {
         $def[ResourceServerQueryRepositoryGateway::class] = \DI\autowire(ResourceServerQueryRepositoryAdapter::class);
         $def[ResourceServerCommandRepositoryGateway::class] = \DI\autowire(ResourceServerCommandRepositoryAdapter::class);
-        // Its list acl joins the summary of GET /api/me/acl/list
-        $def[ListAclController::CONTRIBUTORS] = [...($def[ListAclController::CONTRIBUTORS] ?? []), 'access/resource-servers' => ResourceServerAllowController::class];
+        // Its manage acl joins the summary of GET /api/me/acl/manage
+        $def[ManageAclController::CONTRIBUTORS] = [...($def[ManageAclController::CONTRIBUTORS] ?? []), 'access/resource-servers' => ResourceServerAllowController::class];
         return $def;
     }
     #[Override]
@@ -69,6 +69,7 @@ class ResourceServerPlugin extends MicroPlugin
         $processor->register(function (ContainerInterface $container) {
             $handler = $container->get(Handler::class);
             $handler->registerResourceAction("resource-server", "list", "READ");
+            $handler->registerResourceAction("resource-server", "manage", "READ");
             $handler->registerResourceAction("resource-server", "create", "WRITE");
             $handler->registerResourceAction("resource-server", "retrieve", "READ");
             $handler->registerResourceAction("resource-server", "update", "WRITE");

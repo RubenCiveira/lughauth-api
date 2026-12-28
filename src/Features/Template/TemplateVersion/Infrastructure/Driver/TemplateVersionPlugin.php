@@ -17,7 +17,7 @@ use Civi\Lughauth\Features\Template\TemplateVersion\Infrastructure\Driver\Rest\T
 use Civi\Lughauth\Shared\Security\Rbac\Handler;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
 use Civi\Lughauth\Shared\Security\SecurityPlugin;
-use Civi\Lughauth\Shared\Security\ListAclController;
+use Civi\Lughauth\Shared\Security\ManageAclController;
 use Civi\Lughauth\Shared\Infrastructure\StartupProcessor;
 use Civi\Lughauth\Shared\Event\EventListenersRegistrarInterface;
 use Civi\Lughauth\Features\Template\TemplateVersion\Application\Service\Visibility\TemplateVersionRestrictFilterToVisibility;
@@ -34,8 +34,8 @@ class TemplateVersionPlugin extends MicroPlugin
     {
         $def[TemplateVersionQueryRepositoryGateway::class] = \DI\autowire(TemplateVersionQueryRepositoryAdapter::class);
         $def[TemplateVersionCommandRepositoryGateway::class] = \DI\autowire(TemplateVersionCommandRepositoryAdapter::class);
-        // Its list acl joins the summary of GET /api/me/acl/list
-        $def[ListAclController::CONTRIBUTORS] = [...($def[ListAclController::CONTRIBUTORS] ?? []), 'document/template-versions' => TemplateVersionAllowController::class];
+        // Its manage acl joins the summary of GET /api/me/acl/manage
+        $def[ManageAclController::CONTRIBUTORS] = [...($def[ManageAclController::CONTRIBUTORS] ?? []), 'document/template-versions' => TemplateVersionAllowController::class];
         return $def;
     }
     #[Override]
@@ -55,6 +55,7 @@ class TemplateVersionPlugin extends MicroPlugin
         $processor->register(function (ContainerInterface $container) {
             $handler = $container->get(Handler::class);
             $handler->registerResourceAction("template-version", "list", "READ");
+            $handler->registerResourceAction("template-version", "manage", "READ");
             $handler->registerResourceAction("template-version", "create", "WRITE");
             $handler->registerResourceAction("template-version", "retrieve", "READ");
             $handler->registerResourceAction("template-version", "update", "WRITE");

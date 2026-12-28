@@ -9,6 +9,7 @@ use Civi\Lughauth\Shared\Context;
 use Civi\Lughauth\Shared\Security\Allow;
 use Civi\Lughauth\Shared\Security\AllowDecision;
 use Civi\Lughauth\Shared\Security\Identity;
+use Civi\Lughauth\Shared\Security\ManageDefaults;
 use Civi\Lughauth\Shared\Security\Rbac\AllowListener;
 use Civi\Lughauth\Shared\Security\Rbac\Handler;
 
@@ -95,5 +96,58 @@ final class AllowListenerUnitTest extends TestCase
         $this->assertSame($decision, $result);
         $this->assertTrue($result->isAllowed());
         $this->assertSame('ok', $result->getAllow()->reason);
+    }
+
+    private function manageDecision(): AllowDecision
+    {
+        return new class (Allow::allowed('manage')) extends AllowDecision {
+            public function actionName(): string
+            {
+                return 'manage';
+            }
+
+            public function resourceName(): string
+            {
+                return 'users';
+            }
+        };
+    }
+
+    /**
+     * On dev, the platform administrator manages without asking the rbac.
+     */
+    public function testManageIsGrantedToThePlatformAdminOnDev(): void
+    {
+        $root = Identity::from(false, roles: ['admin'], scope: 'openid platform:global_access');
+        $context = $this->createMock(Context::class);
+        $context->method('getIdentity')->willReturn($root);
+        $handler = $this->createMock(Handler::class);
+        $handler->expects($this->never())->method('allow');
+
+        $result = (new AllowListener($context, $handler, new ManageDefaults(true)))($this->manageDecision());
+
+        $this->assertTrue($result->isAllowed());
+    }
+
+    /**
+     * Outside dev, or without the scope, the rbac decides the manage.
+     */
+    public function testManageIsDecidedByTheRbacOutsideDevOrForOtherIdentities(): void
+    {
+        $root = Identity::from(false, roles: ['admin'], scope: 'platform:global_access');
+        $admin = Identity::from(false, roles: ['admin']);
+        $handler = $this->createMock(Handler::class);
+        $handler->method('allow')->willReturn(false);
+
+        $rootContext = $this->createMock(Context::class);
+        $rootContext->method('getIdentity')->willReturn($root);
+        $adminContext = $this->createMock(Context::class);
+        $adminContext->method('getIdentity')->willReturn($admin);
+
+        $outsideDev = (new AllowListener($rootContext, $handler, new ManageDefaults(false)))($this->manageDecision());
+        $tenantAdmin = (new AllowListener($adminContext, $handler, new ManageDefaults(true)))($this->manageDecision());
+
+        $this->assertFalse($outsideDev->isAllowed());
+        $this->assertFalse($tenantAdmin->isAllowed());
     }
 }

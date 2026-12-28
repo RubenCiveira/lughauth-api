@@ -19,7 +19,7 @@ use Civi\Lughauth\Features\Template\Snippet\Infrastructure\Driver\Rest\SnippetDi
 use Civi\Lughauth\Shared\Security\Rbac\Handler;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
 use Civi\Lughauth\Shared\Security\SecurityPlugin;
-use Civi\Lughauth\Shared\Security\ListAclController;
+use Civi\Lughauth\Shared\Security\ManageAclController;
 use Civi\Lughauth\Shared\Infrastructure\StartupProcessor;
 use Civi\Lughauth\Shared\Event\EventListenersRegistrarInterface;
 use Civi\Lughauth\Features\Template\Snippet\Application\Service\Visibility\SnippetRestrictFilterToVisibility;
@@ -40,8 +40,8 @@ class SnippetPlugin extends MicroPlugin
     {
         $def[SnippetQueryRepositoryGateway::class] = \DI\autowire(SnippetQueryRepositoryAdapter::class);
         $def[SnippetCommandRepositoryGateway::class] = \DI\autowire(SnippetCommandRepositoryAdapter::class);
-        // Its list acl joins the summary of GET /api/me/acl/list
-        $def[ListAclController::CONTRIBUTORS] = [...($def[ListAclController::CONTRIBUTORS] ?? []), 'document/snippet' => SnippetAllowController::class];
+        // Its manage acl joins the summary of GET /api/me/acl/manage
+        $def[ManageAclController::CONTRIBUTORS] = [...($def[ManageAclController::CONTRIBUTORS] ?? []), 'document/snippet' => SnippetAllowController::class];
         return $def;
     }
     #[Override]
@@ -63,6 +63,7 @@ class SnippetPlugin extends MicroPlugin
         $processor->register(function (ContainerInterface $container) {
             $handler = $container->get(Handler::class);
             $handler->registerResourceAction("snippet", "list", "READ");
+            $handler->registerResourceAction("snippet", "manage", "READ");
             $handler->registerResourceAction("snippet", "create", "WRITE");
             $handler->registerResourceAction("snippet", "retrieve", "READ");
             $handler->registerResourceAction("snippet", "update", "WRITE");

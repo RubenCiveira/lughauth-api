@@ -43,6 +43,16 @@ class TemplateListUsecase
             $span->end();
         }
     }
+    /**
+     * Whether the menu is shown: starts with the list decision, then the rbac (action manage) and the
+     * rules for manage of the model can deny it.
+     */
+    public function allowManage(): Allow
+    {
+        $list = $this->allowList();
+        $result = $this->dispatcher->dispatch(new TemplateListManageAllowDecision(new Allow($list->allowed, 'manage', $list->reason)));
+        return $result->getAllow();
+    }
     public function count(TemplateFilter $filter): int
     {
         $this->logDebug("Run list usecase for Template");

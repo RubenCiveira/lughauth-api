@@ -20,7 +20,7 @@ use Civi\Lughauth\Features\Template\SnippetAsset\Infrastructure\Driver\Rest\Snip
 use Civi\Lughauth\Shared\Security\Rbac\Handler;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
 use Civi\Lughauth\Shared\Security\SecurityPlugin;
-use Civi\Lughauth\Shared\Security\ListAclController;
+use Civi\Lughauth\Shared\Security\ManageAclController;
 use Civi\Lughauth\Shared\Infrastructure\StartupProcessor;
 use Civi\Lughauth\Shared\Event\EventListenersRegistrarInterface;
 use Civi\Lughauth\Features\Template\SnippetAsset\Application\Service\Visibility\SnippetAssetRestrictFilterToVisibility;
@@ -37,8 +37,8 @@ class SnippetAssetPlugin extends MicroPlugin
     {
         $def[SnippetAssetQueryRepositoryGateway::class] = \DI\autowire(SnippetAssetQueryRepositoryAdapter::class);
         $def[SnippetAssetCommandRepositoryGateway::class] = \DI\autowire(SnippetAssetCommandRepositoryAdapter::class);
-        // Its list acl joins the summary of GET /api/me/acl/list
-        $def[ListAclController::CONTRIBUTORS] = [...($def[ListAclController::CONTRIBUTORS] ?? []), 'document/snippet-asset' => SnippetAssetAllowController::class];
+        // Its manage acl joins the summary of GET /api/me/acl/manage
+        $def[ManageAclController::CONTRIBUTORS] = [...($def[ManageAclController::CONTRIBUTORS] ?? []), 'document/snippet-asset' => SnippetAssetAllowController::class];
         return $def;
     }
     #[Override]
@@ -58,6 +58,7 @@ class SnippetAssetPlugin extends MicroPlugin
         $processor->register(function (ContainerInterface $container) {
             $handler = $container->get(Handler::class);
             $handler->registerResourceAction("snippet-asset", "list", "READ");
+            $handler->registerResourceAction("snippet-asset", "manage", "READ");
             $handler->registerResourceAction("snippet-asset", "create", "WRITE");
             $handler->registerResourceAction("snippet-asset", "retrieve", "READ");
             $handler->registerResourceAction("snippet-asset", "update", "WRITE");

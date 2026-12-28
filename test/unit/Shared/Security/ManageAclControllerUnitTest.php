@@ -7,9 +7,9 @@ namespace {
     use PHPUnit\Framework\TestCase;
     use Psr\Container\ContainerInterface;
     use Civi\Lughauth\Shared\Security\Allow;
-    use Civi\Lughauth\Shared\Security\ListAclController;
+    use Civi\Lughauth\Shared\Security\ManageAclController;
 
-    final class ListAclFakeContainer implements ContainerInterface
+    final class ManageAclFakeContainer implements ContainerInterface
     {
         public function __construct(private array $services)
         {
@@ -26,43 +26,43 @@ namespace {
         }
     }
 
-    final class ListAclAllowed
+    final class ManageAclAllowed
     {
-        public function listAllow(): Allow
+        public function manageAllow(): Allow
         {
-            return Allow::allowed('list', 'rbac');
+            return Allow::allowed('manage', 'rbac');
         }
     }
 
-    final class ListAclDenied
+    final class ManageAclDenied
     {
-        public function listAllow(): Allow
+        public function manageAllow(): Allow
         {
-            return Allow::disallowed('list', 'rbac');
+            return Allow::disallowed('manage', 'rbac');
         }
     }
 
-    final class ListAclBroken
+    final class ManageAclBroken
     {
-        public function listAllow(): Allow
+        public function manageAllow(): Allow
         {
             throw new RuntimeException('boom');
         }
     }
 
-    final class ListAclControllerUnitTest extends TestCase
+    final class ManageAclControllerUnitTest extends TestCase
     {
-        public function testSummarizesTheListOfEveryResourceSortedByPath(): void
+        public function testSummarizesTheManageOfEveryResourceSortedByPath(): void
         {
-            $controller = new ListAclController(new ListAclFakeContainer([
-                ListAclController::CONTRIBUTORS => [
-                    'users' => ListAclAllowed::class,
-                    'roles' => ListAclDenied::class,
-                    'broken' => ListAclBroken::class,
+            $controller = new ManageAclController(new ManageAclFakeContainer([
+                ManageAclController::CONTRIBUTORS => [
+                    'users' => ManageAclAllowed::class,
+                    'roles' => ManageAclDenied::class,
+                    'broken' => ManageAclBroken::class,
                 ],
-                ListAclAllowed::class => new ListAclAllowed(),
-                ListAclDenied::class => new ListAclDenied(),
-                ListAclBroken::class => new ListAclBroken(),
+                ManageAclAllowed::class => new ManageAclAllowed(),
+                ManageAclDenied::class => new ManageAclDenied(),
+                ManageAclBroken::class => new ManageAclBroken(),
             ]));
 
             $this->assertSame(['broken' => false, 'roles' => false, 'users' => true], $controller->summary());
@@ -70,7 +70,7 @@ namespace {
 
         public function testAnswersAnEmptyObjectWithoutResources(): void
         {
-            $controller = new ListAclController(new ListAclFakeContainer([]));
+            $controller = new ManageAclController(new ManageAclFakeContainer([]));
 
             $result = $controller->resources(
                 $this->createStub(\Psr\Http\Message\ServerRequestInterface::class),

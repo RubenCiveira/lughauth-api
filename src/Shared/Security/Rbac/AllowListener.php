@@ -7,6 +7,7 @@ namespace Civi\Lughauth\Shared\Security\Rbac;
 
 use Civi\Lughauth\Shared\Context;
 use Civi\Lughauth\Shared\Security\AllowDecision;
+use Civi\Lughauth\Shared\Security\ManageDefaults;
 
 /**
  * Applies RBAC allow checks to permission proposals.
@@ -20,7 +21,8 @@ class AllowListener
         /** @var Context Runtime context providing the current identity. */
         private readonly Context $context,
         /** @var Handler RBAC handler used for permission evaluation. */
-        private readonly Handler $handler
+        private readonly Handler $handler,
+        private readonly ?ManageDefaults $manage = null
     ) {
     }
 
@@ -32,7 +34,11 @@ class AllowListener
      */
     public function __invoke(AllowDecision $proposal): AllowDecision
     {
-        if (!$this->handler->allow($this->context->getIdentity(), $proposal->resourceName(), $proposal->actionName())) {
+        $identity = $this->context->getIdentity();
+        if ($this->manage?->grants($proposal, $identity)) {
+            return $proposal;
+        }
+        if (!$this->handler->allow($identity, $proposal->resourceName(), $proposal->actionName())) {
             $proposal->deny();
         }
 

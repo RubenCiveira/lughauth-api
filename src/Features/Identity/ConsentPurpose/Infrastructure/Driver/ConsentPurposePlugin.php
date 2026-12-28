@@ -17,7 +17,7 @@ use Civi\Lughauth\Features\Identity\ConsentPurpose\Infrastructure\Driver\Rest\Co
 use Civi\Lughauth\Shared\Security\Rbac\Handler;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
 use Civi\Lughauth\Shared\Security\SecurityPlugin;
-use Civi\Lughauth\Shared\Security\ListAclController;
+use Civi\Lughauth\Shared\Security\ManageAclController;
 use Civi\Lughauth\Shared\Infrastructure\StartupProcessor;
 use Civi\Lughauth\Shared\Event\EventListenersRegistrarInterface;
 use Civi\Lughauth\Features\Identity\ConsentPurpose\Application\Service\Visibility\ConsentPurposeRestrictFilterToVisibility;
@@ -38,8 +38,8 @@ class ConsentPurposePlugin extends MicroPlugin
     {
         $def[ConsentPurposeQueryRepositoryGateway::class] = \DI\autowire(ConsentPurposeQueryRepositoryAdapter::class);
         $def[ConsentPurposeCommandRepositoryGateway::class] = \DI\autowire(ConsentPurposeCommandRepositoryAdapter::class);
-        // Its list acl joins the summary of GET /api/me/acl/list
-        $def[ListAclController::CONTRIBUTORS] = [...($def[ListAclController::CONTRIBUTORS] ?? []), 'identity/consent-purposes' => ConsentPurposeAllowController::class];
+        // Its manage acl joins the summary of GET /api/me/acl/manage
+        $def[ManageAclController::CONTRIBUTORS] = [...($def[ManageAclController::CONTRIBUTORS] ?? []), 'identity/consent-purposes' => ConsentPurposeAllowController::class];
         return $def;
     }
     #[Override]
@@ -61,6 +61,7 @@ class ConsentPurposePlugin extends MicroPlugin
         $processor->register(function (ContainerInterface $container) {
             $handler = $container->get(Handler::class);
             $handler->registerResourceAction("consent-purpose", "list", "READ");
+            $handler->registerResourceAction("consent-purpose", "manage", "READ");
             $handler->registerResourceAction("consent-purpose", "create", "WRITE");
             $handler->registerResourceAction("consent-purpose", "retrieve", "READ");
             $handler->registerResourceAction("consent-purpose", "update", "WRITE");

@@ -17,7 +17,7 @@ use Civi\Lughauth\Features\Access\UserGroupMembership\Infrastructure\Driver\Rest
 use Civi\Lughauth\Shared\Security\Rbac\Handler;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
 use Civi\Lughauth\Shared\Security\SecurityPlugin;
-use Civi\Lughauth\Shared\Security\ListAclController;
+use Civi\Lughauth\Shared\Security\ManageAclController;
 use Civi\Lughauth\Shared\Infrastructure\StartupProcessor;
 use Civi\Lughauth\Shared\Event\EventListenersRegistrarInterface;
 use Civi\Lughauth\Features\Access\UserGroupMembership\Application\Service\Visibility\UserGroupMembershipRestrictFilterToVisibility;
@@ -34,8 +34,8 @@ class UserGroupMembershipPlugin extends MicroPlugin
     {
         $def[UserGroupMembershipQueryRepositoryGateway::class] = \DI\autowire(UserGroupMembershipQueryRepositoryAdapter::class);
         $def[UserGroupMembershipCommandRepositoryGateway::class] = \DI\autowire(UserGroupMembershipCommandRepositoryAdapter::class);
-        // Its list acl joins the summary of GET /api/me/acl/list
-        $def[ListAclController::CONTRIBUTORS] = [...($def[ListAclController::CONTRIBUTORS] ?? []), 'access/user-group-membership' => UserGroupMembershipAllowController::class];
+        // Its manage acl joins the summary of GET /api/me/acl/manage
+        $def[ManageAclController::CONTRIBUTORS] = [...($def[ManageAclController::CONTRIBUTORS] ?? []), 'access/user-group-membership' => UserGroupMembershipAllowController::class];
         return $def;
     }
     #[Override]
@@ -55,6 +55,7 @@ class UserGroupMembershipPlugin extends MicroPlugin
         $processor->register(function (ContainerInterface $container) {
             $handler = $container->get(Handler::class);
             $handler->registerResourceAction("user-group-membership", "list", "READ");
+            $handler->registerResourceAction("user-group-membership", "manage", "READ");
             $handler->registerResourceAction("user-group-membership", "create", "WRITE");
             $handler->registerResourceAction("user-group-membership", "retrieve", "READ");
             $handler->registerResourceAction("user-group-membership", "update", "WRITE");

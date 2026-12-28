@@ -19,7 +19,7 @@ use Civi\Lughauth\Features\Access\OauthClient\Infrastructure\Driver\Rest\OauthCl
 use Civi\Lughauth\Shared\Security\Rbac\Handler;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
 use Civi\Lughauth\Shared\Security\SecurityPlugin;
-use Civi\Lughauth\Shared\Security\ListAclController;
+use Civi\Lughauth\Shared\Security\ManageAclController;
 use Civi\Lughauth\Shared\Infrastructure\StartupProcessor;
 use Civi\Lughauth\Shared\Event\EventListenersRegistrarInterface;
 use Civi\Lughauth\Features\Access\OauthClient\Application\Service\Visibility\OauthClientRestrictFilterToVisibility;
@@ -48,8 +48,8 @@ class OauthClientPlugin extends MicroPlugin
     {
         $def[OauthClientQueryRepositoryGateway::class] = \DI\autowire(OauthClientQueryRepositoryAdapter::class);
         $def[OauthClientCommandRepositoryGateway::class] = \DI\autowire(OauthClientCommandRepositoryAdapter::class);
-        // Its list acl joins the summary of GET /api/me/acl/list
-        $def[ListAclController::CONTRIBUTORS] = [...($def[ListAclController::CONTRIBUTORS] ?? []), 'access/oauth-clients' => OauthClientAllowController::class];
+        // Its manage acl joins the summary of GET /api/me/acl/manage
+        $def[ManageAclController::CONTRIBUTORS] = [...($def[ManageAclController::CONTRIBUTORS] ?? []), 'access/oauth-clients' => OauthClientAllowController::class];
         return $def;
     }
     #[Override]
@@ -78,6 +78,7 @@ class OauthClientPlugin extends MicroPlugin
         $processor->register(function (ContainerInterface $container) {
             $handler = $container->get(Handler::class);
             $handler->registerResourceAction("oauth-client", "list", "READ");
+            $handler->registerResourceAction("oauth-client", "manage", "READ");
             $handler->registerResourceAction("oauth-client", "create", "WRITE");
             $handler->registerResourceAction("oauth-client", "retrieve", "READ");
             $handler->registerResourceAction("oauth-client", "update", "WRITE");

@@ -18,7 +18,7 @@ use Civi\Lughauth\Features\Access\UserPersonalApiKey\Infrastructure\Driver\Rest\
 use Civi\Lughauth\Shared\Security\Rbac\Handler;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
 use Civi\Lughauth\Shared\Security\SecurityPlugin;
-use Civi\Lughauth\Shared\Security\ListAclController;
+use Civi\Lughauth\Shared\Security\ManageAclController;
 use Civi\Lughauth\Shared\Infrastructure\StartupProcessor;
 use Civi\Lughauth\Shared\Event\EventListenersRegistrarInterface;
 use Civi\Lughauth\Features\Access\UserPersonalApiKey\Application\Service\Visibility\UserPersonalApiKeyRestrictFilterToVisibility;
@@ -41,8 +41,8 @@ class UserPersonalApiKeyPlugin extends MicroPlugin
     {
         $def[UserPersonalApiKeyQueryRepositoryGateway::class] = \DI\autowire(UserPersonalApiKeyQueryRepositoryAdapter::class);
         $def[UserPersonalApiKeyCommandRepositoryGateway::class] = \DI\autowire(UserPersonalApiKeyCommandRepositoryAdapter::class);
-        // Its list acl joins the summary of GET /api/me/acl/list
-        $def[ListAclController::CONTRIBUTORS] = [...($def[ListAclController::CONTRIBUTORS] ?? []), 'access/me/api-keys' => UserPersonalApiKeyAllowController::class];
+        // Its manage acl joins the summary of GET /api/me/acl/manage
+        $def[ManageAclController::CONTRIBUTORS] = [...($def[ManageAclController::CONTRIBUTORS] ?? []), 'access/me/api-keys' => UserPersonalApiKeyAllowController::class];
         return $def;
     }
     #[Override]
@@ -67,6 +67,7 @@ class UserPersonalApiKeyPlugin extends MicroPlugin
         $processor->register(function (ContainerInterface $container) {
             $handler = $container->get(Handler::class);
             $handler->registerResourceAction("user-personal-api-key", "list", "READ");
+            $handler->registerResourceAction("user-personal-api-key", "manage", "READ");
             $handler->registerResourceAction("user-personal-api-key", "create", "WRITE");
             $handler->registerResourceAction("user-personal-api-key", "retrieve", "READ");
             $handler->registerResourceAction("user-personal-api-key", "update", "WRITE");

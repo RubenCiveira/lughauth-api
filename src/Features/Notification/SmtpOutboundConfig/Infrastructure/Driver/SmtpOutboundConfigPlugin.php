@@ -17,7 +17,7 @@ use Civi\Lughauth\Features\Notification\SmtpOutboundConfig\Infrastructure\Driver
 use Civi\Lughauth\Shared\Security\Rbac\Handler;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
 use Civi\Lughauth\Shared\Security\SecurityPlugin;
-use Civi\Lughauth\Shared\Security\ListAclController;
+use Civi\Lughauth\Shared\Security\ManageAclController;
 use Civi\Lughauth\Shared\Infrastructure\StartupProcessor;
 use Civi\Lughauth\Shared\Event\EventListenersRegistrarInterface;
 use Civi\Lughauth\Features\Notification\SmtpOutboundConfig\Application\Service\Visibility\SmtpOutboundConfigRestrictFilterToVisibility;
@@ -38,8 +38,8 @@ class SmtpOutboundConfigPlugin extends MicroPlugin
     {
         $def[SmtpOutboundConfigQueryRepositoryGateway::class] = \DI\autowire(SmtpOutboundConfigQueryRepositoryAdapter::class);
         $def[SmtpOutboundConfigCommandRepositoryGateway::class] = \DI\autowire(SmtpOutboundConfigCommandRepositoryAdapter::class);
-        // Its list acl joins the summary of GET /api/me/acl/list
-        $def[ListAclController::CONTRIBUTORS] = [...($def[ListAclController::CONTRIBUTORS] ?? []), 'template/smtp-outbound-config' => SmtpOutboundConfigAllowController::class];
+        // Its manage acl joins the summary of GET /api/me/acl/manage
+        $def[ManageAclController::CONTRIBUTORS] = [...($def[ManageAclController::CONTRIBUTORS] ?? []), 'template/smtp-outbound-config' => SmtpOutboundConfigAllowController::class];
         return $def;
     }
     #[Override]
@@ -61,6 +61,7 @@ class SmtpOutboundConfigPlugin extends MicroPlugin
         $processor->register(function (ContainerInterface $container) {
             $handler = $container->get(Handler::class);
             $handler->registerResourceAction("smtp-outbound-config", "list", "READ");
+            $handler->registerResourceAction("smtp-outbound-config", "manage", "READ");
             $handler->registerResourceAction("smtp-outbound-config", "create", "WRITE");
             $handler->registerResourceAction("smtp-outbound-config", "retrieve", "READ");
             $handler->registerResourceAction("smtp-outbound-config", "update", "WRITE");

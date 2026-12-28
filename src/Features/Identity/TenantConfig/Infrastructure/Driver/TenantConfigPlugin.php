@@ -17,7 +17,7 @@ use Civi\Lughauth\Features\Identity\TenantConfig\Infrastructure\Driver\Rest\Tena
 use Civi\Lughauth\Shared\Security\Rbac\Handler;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
 use Civi\Lughauth\Shared\Security\SecurityPlugin;
-use Civi\Lughauth\Shared\Security\ListAclController;
+use Civi\Lughauth\Shared\Security\ManageAclController;
 use Civi\Lughauth\Shared\Infrastructure\StartupProcessor;
 use Civi\Lughauth\Shared\Event\EventListenersRegistrarInterface;
 use Civi\Lughauth\Features\Identity\TenantConfig\Application\Service\Visibility\TenantConfigRestrictFilterToVisibility;
@@ -38,8 +38,8 @@ class TenantConfigPlugin extends MicroPlugin
     {
         $def[TenantConfigQueryRepositoryGateway::class] = \DI\autowire(TenantConfigQueryRepositoryAdapter::class);
         $def[TenantConfigCommandRepositoryGateway::class] = \DI\autowire(TenantConfigCommandRepositoryAdapter::class);
-        // Its list acl joins the summary of GET /api/me/acl/list
-        $def[ListAclController::CONTRIBUTORS] = [...($def[ListAclController::CONTRIBUTORS] ?? []), 'identity/tenants-config' => TenantConfigAllowController::class];
+        // Its manage acl joins the summary of GET /api/me/acl/manage
+        $def[ManageAclController::CONTRIBUTORS] = [...($def[ManageAclController::CONTRIBUTORS] ?? []), 'identity/tenants-config' => TenantConfigAllowController::class];
         return $def;
     }
     #[Override]
@@ -61,6 +61,7 @@ class TenantConfigPlugin extends MicroPlugin
         $processor->register(function (ContainerInterface $container) {
             $handler = $container->get(Handler::class);
             $handler->registerResourceAction("tenant-config", "list", "READ");
+            $handler->registerResourceAction("tenant-config", "manage", "READ");
             $handler->registerResourceAction("tenant-config", "create", "WRITE");
             $handler->registerResourceAction("tenant-config", "retrieve", "READ");
             $handler->registerResourceAction("tenant-config", "update", "WRITE");

@@ -36,11 +36,11 @@ class UserPersonalApiKeyAllowController
     ) {
     }
     /**
-     * Whether the caller can list, for the summary of `GET /api/me/acl/list`.
+     * Whether the caller can manage (its menu is shown), for the summary of `GET /api/me/acl/manage`.
      */
-    public function listAllow(): Allow
+    public function manageAllow(): Allow
     {
-        return $this->listUsecase->allowList();
+        return $this->listUsecase->allowManage();
     }
     #[OA\Get(
         path: "/api/me/acl/access/me/api-keys",

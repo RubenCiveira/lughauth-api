@@ -17,7 +17,7 @@ use Civi\Lughauth\Features\Access\Role\Infrastructure\Driver\Rest\RoleDeleteCont
 use Civi\Lughauth\Shared\Security\Rbac\Handler;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
 use Civi\Lughauth\Shared\Security\SecurityPlugin;
-use Civi\Lughauth\Shared\Security\ListAclController;
+use Civi\Lughauth\Shared\Security\ManageAclController;
 use Civi\Lughauth\Shared\Infrastructure\StartupProcessor;
 use Civi\Lughauth\Shared\Event\EventListenersRegistrarInterface;
 use Civi\Lughauth\Features\Access\Role\Infrastructure\Driven\RoleCommandRepositoryAdapter;
@@ -32,8 +32,8 @@ class RolePlugin extends MicroPlugin
     {
         $def[RoleQueryRepositoryGateway::class] = \DI\autowire(RoleQueryRepositoryAdapter::class);
         $def[RoleCommandRepositoryGateway::class] = \DI\autowire(RoleCommandRepositoryAdapter::class);
-        // Its list acl joins the summary of GET /api/me/acl/list
-        $def[ListAclController::CONTRIBUTORS] = [...($def[ListAclController::CONTRIBUTORS] ?? []), 'access/roles' => RoleAllowController::class];
+        // Its manage acl joins the summary of GET /api/me/acl/manage
+        $def[ManageAclController::CONTRIBUTORS] = [...($def[ManageAclController::CONTRIBUTORS] ?? []), 'access/roles' => RoleAllowController::class];
         return $def;
     }
     #[Override]
@@ -52,6 +52,7 @@ class RolePlugin extends MicroPlugin
         $processor->register(function (ContainerInterface $container) {
             $handler = $container->get(Handler::class);
             $handler->registerResourceAction("role", "list", "READ");
+            $handler->registerResourceAction("role", "manage", "READ");
             $handler->registerResourceAction("role", "create", "WRITE");
             $handler->registerResourceAction("role", "retrieve", "READ");
             $handler->registerResourceAction("role", "update", "WRITE");

@@ -20,7 +20,7 @@ use Civi\Lughauth\Features\Template\TemplateAsset\Infrastructure\Driver\Rest\Tem
 use Civi\Lughauth\Shared\Security\Rbac\Handler;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
 use Civi\Lughauth\Shared\Security\SecurityPlugin;
-use Civi\Lughauth\Shared\Security\ListAclController;
+use Civi\Lughauth\Shared\Security\ManageAclController;
 use Civi\Lughauth\Shared\Infrastructure\StartupProcessor;
 use Civi\Lughauth\Shared\Event\EventListenersRegistrarInterface;
 use Civi\Lughauth\Features\Template\TemplateAsset\Application\Service\Visibility\TemplateAssetRestrictFilterToVisibility;
@@ -41,8 +41,8 @@ class TemplateAssetPlugin extends MicroPlugin
     {
         $def[TemplateAssetQueryRepositoryGateway::class] = \DI\autowire(TemplateAssetQueryRepositoryAdapter::class);
         $def[TemplateAssetCommandRepositoryGateway::class] = \DI\autowire(TemplateAssetCommandRepositoryAdapter::class);
-        // Its list acl joins the summary of GET /api/me/acl/list
-        $def[ListAclController::CONTRIBUTORS] = [...($def[ListAclController::CONTRIBUTORS] ?? []), 'document/template-asset' => TemplateAssetAllowController::class];
+        // Its manage acl joins the summary of GET /api/me/acl/manage
+        $def[ManageAclController::CONTRIBUTORS] = [...($def[ManageAclController::CONTRIBUTORS] ?? []), 'document/template-asset' => TemplateAssetAllowController::class];
         return $def;
     }
     #[Override]
@@ -64,6 +64,7 @@ class TemplateAssetPlugin extends MicroPlugin
         $processor->register(function (ContainerInterface $container) {
             $handler = $container->get(Handler::class);
             $handler->registerResourceAction("template-asset", "list", "READ");
+            $handler->registerResourceAction("template-asset", "manage", "READ");
             $handler->registerResourceAction("template-asset", "create", "WRITE");
             $handler->registerResourceAction("template-asset", "retrieve", "READ");
             $handler->registerResourceAction("template-asset", "update", "WRITE");

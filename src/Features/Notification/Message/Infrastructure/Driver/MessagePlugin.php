@@ -17,7 +17,7 @@ use Civi\Lughauth\Features\Notification\Message\Infrastructure\Driver\Rest\Messa
 use Civi\Lughauth\Shared\Security\Rbac\Handler;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
 use Civi\Lughauth\Shared\Security\SecurityPlugin;
-use Civi\Lughauth\Shared\Security\ListAclController;
+use Civi\Lughauth\Shared\Security\ManageAclController;
 use Civi\Lughauth\Shared\Infrastructure\StartupProcessor;
 use Civi\Lughauth\Shared\Event\EventListenersRegistrarInterface;
 use Civi\Lughauth\Features\Notification\Message\Application\Service\Visibility\MessageRestrictFilterToVisibility;
@@ -38,8 +38,8 @@ class MessagePlugin extends MicroPlugin
     {
         $def[MessageQueryRepositoryGateway::class] = \DI\autowire(MessageQueryRepositoryAdapter::class);
         $def[MessageCommandRepositoryGateway::class] = \DI\autowire(MessageCommandRepositoryAdapter::class);
-        // Its list acl joins the summary of GET /api/me/acl/list
-        $def[ListAclController::CONTRIBUTORS] = [...($def[ListAclController::CONTRIBUTORS] ?? []), 'template/template' => MessageAllowController::class];
+        // Its manage acl joins the summary of GET /api/me/acl/manage
+        $def[ManageAclController::CONTRIBUTORS] = [...($def[ManageAclController::CONTRIBUTORS] ?? []), 'template/template' => MessageAllowController::class];
         return $def;
     }
     #[Override]
@@ -61,6 +61,7 @@ class MessagePlugin extends MicroPlugin
         $processor->register(function (ContainerInterface $container) {
             $handler = $container->get(Handler::class);
             $handler->registerResourceAction("message", "list", "READ");
+            $handler->registerResourceAction("message", "manage", "READ");
             $handler->registerResourceAction("message", "create", "WRITE");
             $handler->registerResourceAction("message", "retrieve", "READ");
             $handler->registerResourceAction("message", "update", "WRITE");

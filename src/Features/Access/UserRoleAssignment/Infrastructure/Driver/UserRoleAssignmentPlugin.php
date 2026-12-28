@@ -17,7 +17,7 @@ use Civi\Lughauth\Features\Access\UserRoleAssignment\Infrastructure\Driver\Rest\
 use Civi\Lughauth\Shared\Security\Rbac\Handler;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
 use Civi\Lughauth\Shared\Security\SecurityPlugin;
-use Civi\Lughauth\Shared\Security\ListAclController;
+use Civi\Lughauth\Shared\Security\ManageAclController;
 use Civi\Lughauth\Shared\Infrastructure\StartupProcessor;
 use Civi\Lughauth\Shared\Event\EventListenersRegistrarInterface;
 use Civi\Lughauth\Features\Access\UserRoleAssignment\Application\Service\Visibility\UserRoleAssignmentRestrictFilterToVisibility;
@@ -34,8 +34,8 @@ class UserRoleAssignmentPlugin extends MicroPlugin
     {
         $def[UserRoleAssignmentQueryRepositoryGateway::class] = \DI\autowire(UserRoleAssignmentQueryRepositoryAdapter::class);
         $def[UserRoleAssignmentCommandRepositoryGateway::class] = \DI\autowire(UserRoleAssignmentCommandRepositoryAdapter::class);
-        // Its list acl joins the summary of GET /api/me/acl/list
-        $def[ListAclController::CONTRIBUTORS] = [...($def[ListAclController::CONTRIBUTORS] ?? []), 'access/user-role-assignment' => UserRoleAssignmentAllowController::class];
+        // Its manage acl joins the summary of GET /api/me/acl/manage
+        $def[ManageAclController::CONTRIBUTORS] = [...($def[ManageAclController::CONTRIBUTORS] ?? []), 'access/user-role-assignment' => UserRoleAssignmentAllowController::class];
         return $def;
     }
     #[Override]
@@ -55,6 +55,7 @@ class UserRoleAssignmentPlugin extends MicroPlugin
         $processor->register(function (ContainerInterface $container) {
             $handler = $container->get(Handler::class);
             $handler->registerResourceAction("user-role-assignment", "list", "READ");
+            $handler->registerResourceAction("user-role-assignment", "manage", "READ");
             $handler->registerResourceAction("user-role-assignment", "create", "WRITE");
             $handler->registerResourceAction("user-role-assignment", "retrieve", "READ");
             $handler->registerResourceAction("user-role-assignment", "update", "WRITE");

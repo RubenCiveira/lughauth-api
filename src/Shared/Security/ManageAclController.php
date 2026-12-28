@@ -13,29 +13,30 @@ use Throwable;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
 
 /**
- * `GET /api/me/acl/list`: in a single call, whether the caller can list every resource; the same as
- * `allows.list` of `GET /api/me/acl/<resource>`, without deciding the other operations nor the fields. The front
- * uses it to decide which menus it shows; every operation still checks its own permissions.
+ * `GET /api/me/acl/manage`: in a single call, whether the caller can manage every resource (the `manage` action:
+ * it starts with the `list` decision and then the rbac and the `<allow for="manage">` rules of the model decide),
+ * without deciding the other operations nor the fields. The front uses it to decide which menus it shows; every
+ * operation still checks its own permissions.
  *
  * Every entity plugin with a list adds its allow controller to the `CONTRIBUTORS` definition (resource path =>
- * class with a `listAllow(): Allow` method). Answers `{"resources": {"<path>": true|false}}`; a resource whose
+ * class with a `manageAllow(): Allow` method). Answers `{"resources": {"<path>": true|false}}`; a resource whose
  * decision fails is denied.
  */
-class ListAclController
+class ManageAclController
 {
     use LoggerAwareTrait;
 
     /** Container definition with the allow controller of every resource, by its path. */
-    public const string CONTRIBUTORS = 'security.acl.list.contributors';
+    public const string CONTRIBUTORS = 'security.acl.manage.contributors';
 
     public function __construct(private readonly ContainerInterface $container)
     {
     }
 
     #[OA\Get(
-        path: "/api/me/acl/list",
+        path: "/api/me/acl/manage",
         tags: ["Access control"],
-        description: "Whether every resource can be listed",
+        description: "Whether every resource can be managed",
         responses: [
             new OA\Response(response: 200, description: "Ok"),
         ]
@@ -66,9 +67,9 @@ class ListAclController
     private function allowed(string $resource, string $class): bool
     {
         try {
-            return $this->container->get($class)->listAllow()->allowed;
+            return $this->container->get($class)->manageAllow()->allowed;
         } catch (Throwable $ex) {
-            $this->logger?->warning("No se ha podido decidir si se puede listar {$resource}: se deniega", ['exception' => $ex]);
+            $this->logger?->warning("No se ha podido decidir si se puede gestionar {$resource}: se deniega", ['exception' => $ex]);
             return false;
         }
     }

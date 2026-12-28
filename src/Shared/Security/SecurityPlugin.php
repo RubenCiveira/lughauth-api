@@ -36,15 +36,16 @@ class SecurityPlugin extends MicroPlugin
     {
         $def[ReversibleSecretStorage::class] = \DI\factory([KeyRingSecretStorage::class, 'fromConfig']);
         $def[SecretDigester::class] = \DI\factory([SecretDigester::class, 'fromConfig']);
+        $def[ManageDefaults::class] = \DI\factory([ManageDefaults::class, 'fromConfig']);
         return $def;
     }
     /**
-     * Registers `GET /api/me/acl/list`, whether every resource can be listed.
+     * Registers `GET /api/me/acl/manage`, whether every resource can be managed (its menu is shown).
      */
     #[Override]
     public function registerRoutes(RouteCollectorProxy $collector): void
     {
-        $collector->get('/api/me/acl/list', [ListAclController::class, 'resources']);
+        $collector->get('/api/me/acl/manage', [ManageAclController::class, 'resources']);
     }
 
     /**

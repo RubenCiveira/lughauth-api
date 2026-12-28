@@ -17,7 +17,7 @@ use Civi\Lughauth\Features\Template\SnippetVersion\Infrastructure\Driver\Rest\Sn
 use Civi\Lughauth\Shared\Security\Rbac\Handler;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
 use Civi\Lughauth\Shared\Security\SecurityPlugin;
-use Civi\Lughauth\Shared\Security\ListAclController;
+use Civi\Lughauth\Shared\Security\ManageAclController;
 use Civi\Lughauth\Shared\Infrastructure\StartupProcessor;
 use Civi\Lughauth\Shared\Event\EventListenersRegistrarInterface;
 use Civi\Lughauth\Features\Template\SnippetVersion\Application\Service\Visibility\SnippetVersionRestrictFilterToVisibility;
@@ -34,8 +34,8 @@ class SnippetVersionPlugin extends MicroPlugin
     {
         $def[SnippetVersionQueryRepositoryGateway::class] = \DI\autowire(SnippetVersionQueryRepositoryAdapter::class);
         $def[SnippetVersionCommandRepositoryGateway::class] = \DI\autowire(SnippetVersionCommandRepositoryAdapter::class);
-        // Its list acl joins the summary of GET /api/me/acl/list
-        $def[ListAclController::CONTRIBUTORS] = [...($def[ListAclController::CONTRIBUTORS] ?? []), 'document/snippet-versions' => SnippetVersionAllowController::class];
+        // Its manage acl joins the summary of GET /api/me/acl/manage
+        $def[ManageAclController::CONTRIBUTORS] = [...($def[ManageAclController::CONTRIBUTORS] ?? []), 'document/snippet-versions' => SnippetVersionAllowController::class];
         return $def;
     }
     #[Override]
@@ -55,6 +55,7 @@ class SnippetVersionPlugin extends MicroPlugin
         $processor->register(function (ContainerInterface $container) {
             $handler = $container->get(Handler::class);
             $handler->registerResourceAction("snippet-version", "list", "READ");
+            $handler->registerResourceAction("snippet-version", "manage", "READ");
             $handler->registerResourceAction("snippet-version", "create", "WRITE");
             $handler->registerResourceAction("snippet-version", "retrieve", "READ");
             $handler->registerResourceAction("snippet-version", "update", "WRITE");

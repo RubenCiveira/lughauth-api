@@ -21,7 +21,7 @@ use Civi\Lughauth\Features\Identity\TenantLoginProvider\Infrastructure\Driver\Re
 use Civi\Lughauth\Shared\Security\Rbac\Handler;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
 use Civi\Lughauth\Shared\Security\SecurityPlugin;
-use Civi\Lughauth\Shared\Security\ListAclController;
+use Civi\Lughauth\Shared\Security\ManageAclController;
 use Civi\Lughauth\Shared\Infrastructure\StartupProcessor;
 use Civi\Lughauth\Shared\Event\EventListenersRegistrarInterface;
 use Civi\Lughauth\Features\Identity\TenantLoginProvider\Application\Service\Visibility\TenantLoginProviderRestrictFilterToVisibility;
@@ -42,8 +42,8 @@ class TenantLoginProviderPlugin extends MicroPlugin
     {
         $def[TenantLoginProviderQueryRepositoryGateway::class] = \DI\autowire(TenantLoginProviderQueryRepositoryAdapter::class);
         $def[TenantLoginProviderCommandRepositoryGateway::class] = \DI\autowire(TenantLoginProviderCommandRepositoryAdapter::class);
-        // Its list acl joins the summary of GET /api/me/acl/list
-        $def[ListAclController::CONTRIBUTORS] = [...($def[ListAclController::CONTRIBUTORS] ?? []), 'identity/login-providers' => TenantLoginProviderAllowController::class];
+        // Its manage acl joins the summary of GET /api/me/acl/manage
+        $def[ManageAclController::CONTRIBUTORS] = [...($def[ManageAclController::CONTRIBUTORS] ?? []), 'identity/login-providers' => TenantLoginProviderAllowController::class];
         return $def;
     }
     #[Override]
@@ -65,6 +65,7 @@ class TenantLoginProviderPlugin extends MicroPlugin
         $processor->register(function (ContainerInterface $container) {
             $handler = $container->get(Handler::class);
             $handler->registerResourceAction("tenant-login-provider", "list", "READ");
+            $handler->registerResourceAction("tenant-login-provider", "manage", "READ");
             $handler->registerResourceAction("tenant-login-provider", "create", "WRITE");
             $handler->registerResourceAction("tenant-login-provider", "retrieve", "READ");
             $handler->registerResourceAction("tenant-login-provider", "update", "WRITE");
