@@ -16,6 +16,7 @@ use Civi\Lughauth\Features\Notification\Message\Application\Usecase\Update\Messa
 use Civi\Lughauth\Features\Notification\Message\Application\Usecase\Delete\MessageDeleteUsecase;
 use Civi\Lughauth\Features\Notification\Message\Application\Usecase\Retrieve\MessageRetrieveUsecase;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
+use Civi\Lughauth\Shared\Security\Allow;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
 use Civi\Lughauth\Shared\Observability\TracerAwareTrait;
 
@@ -31,6 +32,13 @@ class MessageAllowController
         private readonly MessageDeleteUsecase $deleteUsecase,
         private readonly MessageRetrieveUsecase $retrieveUsecase,
     ) {
+    }
+    /**
+     * Whether the caller can list, for the summary of `GET /api/me/acl/list`.
+     */
+    public function listAllow(): Allow
+    {
+        return $this->listUsecase->allowList();
     }
     #[OA\Get(
         path: "/api/me/acl/template/template",

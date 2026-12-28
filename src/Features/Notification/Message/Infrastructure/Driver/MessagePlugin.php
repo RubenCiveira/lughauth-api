@@ -17,6 +17,7 @@ use Civi\Lughauth\Features\Notification\Message\Infrastructure\Driver\Rest\Messa
 use Civi\Lughauth\Shared\Security\Rbac\Handler;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
 use Civi\Lughauth\Shared\Security\SecurityPlugin;
+use Civi\Lughauth\Shared\Security\ListAclController;
 use Civi\Lughauth\Shared\Infrastructure\StartupProcessor;
 use Civi\Lughauth\Shared\Event\EventListenersRegistrarInterface;
 use Civi\Lughauth\Features\Notification\Message\Application\Service\Visibility\MessageRestrictFilterToVisibility;
@@ -37,6 +38,8 @@ class MessagePlugin extends MicroPlugin
     {
         $def[MessageQueryRepositoryGateway::class] = \DI\autowire(MessageQueryRepositoryAdapter::class);
         $def[MessageCommandRepositoryGateway::class] = \DI\autowire(MessageCommandRepositoryAdapter::class);
+        // Its list acl joins the summary of GET /api/me/acl/list
+        $def[ListAclController::CONTRIBUTORS] = [...($def[ListAclController::CONTRIBUTORS] ?? []), 'template/template' => MessageAllowController::class];
         return $def;
     }
     #[Override]

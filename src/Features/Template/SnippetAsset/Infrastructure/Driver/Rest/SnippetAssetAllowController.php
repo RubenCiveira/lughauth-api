@@ -18,6 +18,7 @@ use Civi\Lughauth\Features\Template\SnippetAsset\Application\Usecase\Retrieve\Sn
 use Civi\Lughauth\Features\Template\SnippetAsset\Application\Usecase\Enable\SnippetAssetEnableUsecase;
 use Civi\Lughauth\Features\Template\SnippetAsset\Application\Usecase\Disable\SnippetAssetDisableUsecase;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
+use Civi\Lughauth\Shared\Security\Allow;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
 use Civi\Lughauth\Shared\Observability\TracerAwareTrait;
 
@@ -35,6 +36,13 @@ class SnippetAssetAllowController
         private readonly SnippetAssetEnableUsecase $enableUsecase,
         private readonly SnippetAssetDisableUsecase $disableUsecase,
     ) {
+    }
+    /**
+     * Whether the caller can list, for the summary of `GET /api/me/acl/list`.
+     */
+    public function listAllow(): Allow
+    {
+        return $this->listUsecase->allowList();
     }
     #[OA\Get(
         path: "/api/me/acl/document/snippet-asset",

@@ -16,6 +16,7 @@ use Civi\Lughauth\Features\Template\TemplateVersion\Application\Usecase\Update\T
 use Civi\Lughauth\Features\Template\TemplateVersion\Application\Usecase\Delete\TemplateVersionDeleteUsecase;
 use Civi\Lughauth\Features\Template\TemplateVersion\Application\Usecase\Retrieve\TemplateVersionRetrieveUsecase;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
+use Civi\Lughauth\Shared\Security\Allow;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
 use Civi\Lughauth\Shared\Observability\TracerAwareTrait;
 
@@ -31,6 +32,13 @@ class TemplateVersionAllowController
         private readonly TemplateVersionDeleteUsecase $deleteUsecase,
         private readonly TemplateVersionRetrieveUsecase $retrieveUsecase,
     ) {
+    }
+    /**
+     * Whether the caller can list, for the summary of `GET /api/me/acl/list`.
+     */
+    public function listAllow(): Allow
+    {
+        return $this->listUsecase->allowList();
     }
     #[OA\Get(
         path: "/api/me/acl/document/template-versions",

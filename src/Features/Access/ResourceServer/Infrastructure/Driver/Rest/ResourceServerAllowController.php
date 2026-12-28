@@ -18,6 +18,7 @@ use Civi\Lughauth\Features\Access\ResourceServer\Application\Usecase\Retrieve\Re
 use Civi\Lughauth\Features\Access\ResourceServer\Application\Usecase\Enable\ResourceServerEnableUsecase;
 use Civi\Lughauth\Features\Access\ResourceServer\Application\Usecase\Disable\ResourceServerDisableUsecase;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
+use Civi\Lughauth\Shared\Security\Allow;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
 use Civi\Lughauth\Shared\Observability\TracerAwareTrait;
 
@@ -35,6 +36,13 @@ class ResourceServerAllowController
         private readonly ResourceServerEnableUsecase $enableUsecase,
         private readonly ResourceServerDisableUsecase $disableUsecase,
     ) {
+    }
+    /**
+     * Whether the caller can list, for the summary of `GET /api/me/acl/list`.
+     */
+    public function listAllow(): Allow
+    {
+        return $this->listUsecase->allowList();
     }
     #[OA\Get(
         path: "/api/me/acl/access/resource-servers",

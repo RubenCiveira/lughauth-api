@@ -16,6 +16,7 @@ use Civi\Lughauth\Features\Notification\SmtpOutboundConfig\Application\Usecase\U
 use Civi\Lughauth\Features\Notification\SmtpOutboundConfig\Application\Usecase\Delete\SmtpOutboundConfigDeleteUsecase;
 use Civi\Lughauth\Features\Notification\SmtpOutboundConfig\Application\Usecase\Retrieve\SmtpOutboundConfigRetrieveUsecase;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
+use Civi\Lughauth\Shared\Security\Allow;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
 use Civi\Lughauth\Shared\Observability\TracerAwareTrait;
 
@@ -31,6 +32,13 @@ class SmtpOutboundConfigAllowController
         private readonly SmtpOutboundConfigDeleteUsecase $deleteUsecase,
         private readonly SmtpOutboundConfigRetrieveUsecase $retrieveUsecase,
     ) {
+    }
+    /**
+     * Whether the caller can list, for the summary of `GET /api/me/acl/list`.
+     */
+    public function listAllow(): Allow
+    {
+        return $this->listUsecase->allowList();
     }
     #[OA\Get(
         path: "/api/me/acl/template/smtp-outbound-config",

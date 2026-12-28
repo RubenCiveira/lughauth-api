@@ -19,6 +19,7 @@ use Civi\Lughauth\Features\Template\Theme\Infrastructure\Driver\Rest\ThemeDisabl
 use Civi\Lughauth\Shared\Security\Rbac\Handler;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
 use Civi\Lughauth\Shared\Security\SecurityPlugin;
+use Civi\Lughauth\Shared\Security\ListAclController;
 use Civi\Lughauth\Shared\Infrastructure\StartupProcessor;
 use Civi\Lughauth\Shared\Event\EventListenersRegistrarInterface;
 use Civi\Lughauth\Features\Template\Theme\Application\Service\Visibility\ThemeRestrictFilterToVisibility;
@@ -39,6 +40,8 @@ class ThemePlugin extends MicroPlugin
     {
         $def[ThemeQueryRepositoryGateway::class] = \DI\autowire(ThemeQueryRepositoryAdapter::class);
         $def[ThemeCommandRepositoryGateway::class] = \DI\autowire(ThemeCommandRepositoryAdapter::class);
+        // Its list acl joins the summary of GET /api/me/acl/list
+        $def[ListAclController::CONTRIBUTORS] = [...($def[ListAclController::CONTRIBUTORS] ?? []), 'document/theme' => ThemeAllowController::class];
         return $def;
     }
     #[Override]

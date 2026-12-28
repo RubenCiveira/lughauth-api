@@ -18,6 +18,7 @@ use Civi\Lughauth\Features\Access\OauthClient\Application\Usecase\Retrieve\Oauth
 use Civi\Lughauth\Features\Access\OauthClient\Application\Usecase\Enable\OauthClientEnableUsecase;
 use Civi\Lughauth\Features\Access\OauthClient\Application\Usecase\Disable\OauthClientDisableUsecase;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
+use Civi\Lughauth\Shared\Security\Allow;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
 use Civi\Lughauth\Shared\Observability\TracerAwareTrait;
 
@@ -35,6 +36,13 @@ class OauthClientAllowController
         private readonly OauthClientEnableUsecase $enableUsecase,
         private readonly OauthClientDisableUsecase $disableUsecase,
     ) {
+    }
+    /**
+     * Whether the caller can list, for the summary of `GET /api/me/acl/list`.
+     */
+    public function listAllow(): Allow
+    {
+        return $this->listUsecase->allowList();
     }
     #[OA\Get(
         path: "/api/me/acl/access/oauth-clients",

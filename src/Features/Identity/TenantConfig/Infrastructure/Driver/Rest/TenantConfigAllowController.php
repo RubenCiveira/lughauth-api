@@ -16,6 +16,7 @@ use Civi\Lughauth\Features\Identity\TenantConfig\Application\Usecase\Update\Tena
 use Civi\Lughauth\Features\Identity\TenantConfig\Application\Usecase\Delete\TenantConfigDeleteUsecase;
 use Civi\Lughauth\Features\Identity\TenantConfig\Application\Usecase\Retrieve\TenantConfigRetrieveUsecase;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
+use Civi\Lughauth\Shared\Security\Allow;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
 use Civi\Lughauth\Shared\Observability\TracerAwareTrait;
 
@@ -31,6 +32,13 @@ class TenantConfigAllowController
         private readonly TenantConfigDeleteUsecase $deleteUsecase,
         private readonly TenantConfigRetrieveUsecase $retrieveUsecase,
     ) {
+    }
+    /**
+     * Whether the caller can list, for the summary of `GET /api/me/acl/list`.
+     */
+    public function listAllow(): Allow
+    {
+        return $this->listUsecase->allowList();
     }
     #[OA\Get(
         path: "/api/me/acl/identity/tenants-config",

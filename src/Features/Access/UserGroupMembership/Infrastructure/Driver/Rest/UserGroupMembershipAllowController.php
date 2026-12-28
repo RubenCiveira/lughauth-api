@@ -16,6 +16,7 @@ use Civi\Lughauth\Features\Access\UserGroupMembership\Application\Usecase\Update
 use Civi\Lughauth\Features\Access\UserGroupMembership\Application\Usecase\Delete\UserGroupMembershipDeleteUsecase;
 use Civi\Lughauth\Features\Access\UserGroupMembership\Application\Usecase\Retrieve\UserGroupMembershipRetrieveUsecase;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
+use Civi\Lughauth\Shared\Security\Allow;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
 use Civi\Lughauth\Shared\Observability\TracerAwareTrait;
 
@@ -31,6 +32,13 @@ class UserGroupMembershipAllowController
         private readonly UserGroupMembershipDeleteUsecase $deleteUsecase,
         private readonly UserGroupMembershipRetrieveUsecase $retrieveUsecase,
     ) {
+    }
+    /**
+     * Whether the caller can list, for the summary of `GET /api/me/acl/list`.
+     */
+    public function listAllow(): Allow
+    {
+        return $this->listUsecase->allowList();
     }
     #[OA\Get(
         path: "/api/me/acl/access/user-group-membership",

@@ -18,6 +18,7 @@ use Civi\Lughauth\Features\Identity\TenantLoginProvider\Application\Usecase\Retr
 use Civi\Lughauth\Features\Identity\TenantLoginProvider\Application\Usecase\Enable\TenantLoginProviderEnableUsecase;
 use Civi\Lughauth\Features\Identity\TenantLoginProvider\Application\Usecase\Disable\TenantLoginProviderDisableUsecase;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
+use Civi\Lughauth\Shared\Security\Allow;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
 use Civi\Lughauth\Shared\Observability\TracerAwareTrait;
 
@@ -35,6 +36,13 @@ class TenantLoginProviderAllowController
         private readonly TenantLoginProviderEnableUsecase $enableUsecase,
         private readonly TenantLoginProviderDisableUsecase $disableUsecase,
     ) {
+    }
+    /**
+     * Whether the caller can list, for the summary of `GET /api/me/acl/list`.
+     */
+    public function listAllow(): Allow
+    {
+        return $this->listUsecase->allowList();
     }
     #[OA\Get(
         path: "/api/me/acl/identity/login-providers",

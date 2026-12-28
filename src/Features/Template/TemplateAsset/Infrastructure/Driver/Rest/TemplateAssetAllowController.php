@@ -18,6 +18,7 @@ use Civi\Lughauth\Features\Template\TemplateAsset\Application\Usecase\Retrieve\T
 use Civi\Lughauth\Features\Template\TemplateAsset\Application\Usecase\Enable\TemplateAssetEnableUsecase;
 use Civi\Lughauth\Features\Template\TemplateAsset\Application\Usecase\Disable\TemplateAssetDisableUsecase;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
+use Civi\Lughauth\Shared\Security\Allow;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
 use Civi\Lughauth\Shared\Observability\TracerAwareTrait;
 
@@ -35,6 +36,13 @@ class TemplateAssetAllowController
         private readonly TemplateAssetEnableUsecase $enableUsecase,
         private readonly TemplateAssetDisableUsecase $disableUsecase,
     ) {
+    }
+    /**
+     * Whether the caller can list, for the summary of `GET /api/me/acl/list`.
+     */
+    public function listAllow(): Allow
+    {
+        return $this->listUsecase->allowList();
     }
     #[OA\Get(
         path: "/api/me/acl/document/template-asset",

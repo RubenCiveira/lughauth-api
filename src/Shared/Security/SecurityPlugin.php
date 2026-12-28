@@ -13,6 +13,7 @@ use Civi\Lughauth\Shared\Event\EventListenersRegistrarInterface;
 use Civi\Lughauth\Shared\Infrastructure\StartupProcessor;
 use Civi\Lughauth\Shared\Security\Rbac\Handler;
 use Psr\Container\ContainerInterface;
+use Slim\Routing\RouteCollectorProxy;
 
 /**
  * Registers RBAC listeners and startup refresh for security policies.
@@ -37,6 +38,15 @@ class SecurityPlugin extends MicroPlugin
         $def[SecretDigester::class] = \DI\factory([SecretDigester::class, 'fromConfig']);
         return $def;
     }
+    /**
+     * Registers `GET /api/me/acl/list`, whether every resource can be listed.
+     */
+    #[Override]
+    public function registerRoutes(RouteCollectorProxy $collector): void
+    {
+        $collector->get('/api/me/acl/list', [ListAclController::class, 'resources']);
+    }
+
     /**
      * Registers RBAC listeners for allow and field access events.
      */

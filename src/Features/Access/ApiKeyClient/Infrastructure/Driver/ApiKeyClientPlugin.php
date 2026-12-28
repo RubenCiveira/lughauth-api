@@ -19,6 +19,7 @@ use Civi\Lughauth\Features\Access\ApiKeyClient\Infrastructure\Driver\Rest\ApiKey
 use Civi\Lughauth\Shared\Security\Rbac\Handler;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
 use Civi\Lughauth\Shared\Security\SecurityPlugin;
+use Civi\Lughauth\Shared\Security\ListAclController;
 use Civi\Lughauth\Shared\Infrastructure\StartupProcessor;
 use Civi\Lughauth\Shared\Event\EventListenersRegistrarInterface;
 use Civi\Lughauth\Features\Access\ApiKeyClient\Application\Policy\Allow\OnlyForRootAllow;
@@ -41,6 +42,8 @@ class ApiKeyClientPlugin extends MicroPlugin
     {
         $def[ApiKeyClientQueryRepositoryGateway::class] = \DI\autowire(ApiKeyClientQueryRepositoryAdapter::class);
         $def[ApiKeyClientCommandRepositoryGateway::class] = \DI\autowire(ApiKeyClientCommandRepositoryAdapter::class);
+        // Its list acl joins the summary of GET /api/me/acl/list
+        $def[ListAclController::CONTRIBUTORS] = [...($def[ListAclController::CONTRIBUTORS] ?? []), 'access/api-key-clients' => ApiKeyClientAllowController::class];
         return $def;
     }
     #[Override]

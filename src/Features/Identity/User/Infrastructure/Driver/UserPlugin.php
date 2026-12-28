@@ -22,6 +22,7 @@ use Civi\Lughauth\Features\Identity\User\Infrastructure\Driver\Rest\UserRejectCo
 use Civi\Lughauth\Shared\Security\Rbac\Handler;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
 use Civi\Lughauth\Shared\Security\SecurityPlugin;
+use Civi\Lughauth\Shared\Security\ListAclController;
 use Civi\Lughauth\Shared\Infrastructure\StartupProcessor;
 use Civi\Lughauth\Shared\Event\EventListenersRegistrarInterface;
 use Civi\Lughauth\Features\Identity\User\Application\Service\Visibility\UserRestrictFilterToVisibility;
@@ -53,6 +54,8 @@ class UserPlugin extends MicroPlugin
     {
         $def[UserQueryRepositoryGateway::class] = \DI\autowire(UserQueryRepositoryAdapter::class);
         $def[UserCommandRepositoryGateway::class] = \DI\autowire(UserCommandRepositoryAdapter::class);
+        // Its list acl joins the summary of GET /api/me/acl/list
+        $def[ListAclController::CONTRIBUTORS] = [...($def[ListAclController::CONTRIBUTORS] ?? []), 'identity/users' => UserAllowController::class];
         return $def;
     }
     #[Override]

@@ -17,6 +17,7 @@ use Civi\Lughauth\Features\Identity\UserFederatedIdentity\Infrastructure\Driver\
 use Civi\Lughauth\Shared\Security\Rbac\Handler;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
 use Civi\Lughauth\Shared\Security\SecurityPlugin;
+use Civi\Lughauth\Shared\Security\ListAclController;
 use Civi\Lughauth\Shared\Infrastructure\StartupProcessor;
 use Civi\Lughauth\Shared\Event\EventListenersRegistrarInterface;
 use Civi\Lughauth\Features\Identity\UserFederatedIdentity\Application\Service\Visibility\UserFederatedIdentityRestrictFilterToVisibility;
@@ -33,6 +34,8 @@ class UserFederatedIdentityPlugin extends MicroPlugin
     {
         $def[UserFederatedIdentityQueryRepositoryGateway::class] = \DI\autowire(UserFederatedIdentityQueryRepositoryAdapter::class);
         $def[UserFederatedIdentityCommandRepositoryGateway::class] = \DI\autowire(UserFederatedIdentityCommandRepositoryAdapter::class);
+        // Its list acl joins the summary of GET /api/me/acl/list
+        $def[ListAclController::CONTRIBUTORS] = [...($def[ListAclController::CONTRIBUTORS] ?? []), 'identity/user-federated-identities' => UserFederatedIdentityAllowController::class];
         return $def;
     }
     #[Override]

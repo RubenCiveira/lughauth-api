@@ -16,6 +16,7 @@ use Civi\Lughauth\Features\Template\SnippetVersion\Application\Usecase\Update\Sn
 use Civi\Lughauth\Features\Template\SnippetVersion\Application\Usecase\Delete\SnippetVersionDeleteUsecase;
 use Civi\Lughauth\Features\Template\SnippetVersion\Application\Usecase\Retrieve\SnippetVersionRetrieveUsecase;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
+use Civi\Lughauth\Shared\Security\Allow;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
 use Civi\Lughauth\Shared\Observability\TracerAwareTrait;
 
@@ -31,6 +32,13 @@ class SnippetVersionAllowController
         private readonly SnippetVersionDeleteUsecase $deleteUsecase,
         private readonly SnippetVersionRetrieveUsecase $retrieveUsecase,
     ) {
+    }
+    /**
+     * Whether the caller can list, for the summary of `GET /api/me/acl/list`.
+     */
+    public function listAllow(): Allow
+    {
+        return $this->listUsecase->allowList();
     }
     #[OA\Get(
         path: "/api/me/acl/document/snippet-versions",

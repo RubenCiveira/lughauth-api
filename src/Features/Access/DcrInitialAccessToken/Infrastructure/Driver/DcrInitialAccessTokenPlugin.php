@@ -17,6 +17,7 @@ use Civi\Lughauth\Features\Access\DcrInitialAccessToken\Infrastructure\Driver\Re
 use Civi\Lughauth\Shared\Security\Rbac\Handler;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
 use Civi\Lughauth\Shared\Security\SecurityPlugin;
+use Civi\Lughauth\Shared\Security\ListAclController;
 use Civi\Lughauth\Shared\Infrastructure\StartupProcessor;
 use Civi\Lughauth\Shared\Event\EventListenersRegistrarInterface;
 use Civi\Lughauth\Features\Access\DcrInitialAccessToken\Application\Service\Visibility\DcrInitialAccessTokenRestrictFilterToVisibility;
@@ -43,6 +44,8 @@ class DcrInitialAccessTokenPlugin extends MicroPlugin
     {
         $def[DcrInitialAccessTokenQueryRepositoryGateway::class] = \DI\autowire(DcrInitialAccessTokenQueryRepositoryAdapter::class);
         $def[DcrInitialAccessTokenCommandRepositoryGateway::class] = \DI\autowire(DcrInitialAccessTokenCommandRepositoryAdapter::class);
+        // Its list acl joins the summary of GET /api/me/acl/list
+        $def[ListAclController::CONTRIBUTORS] = [...($def[ListAclController::CONTRIBUTORS] ?? []), 'access/dcr-initial-access-tokens' => DcrInitialAccessTokenAllowController::class];
         return $def;
     }
     #[Override]

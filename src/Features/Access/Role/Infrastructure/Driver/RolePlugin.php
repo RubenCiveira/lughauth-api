@@ -17,6 +17,7 @@ use Civi\Lughauth\Features\Access\Role\Infrastructure\Driver\Rest\RoleDeleteCont
 use Civi\Lughauth\Shared\Security\Rbac\Handler;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
 use Civi\Lughauth\Shared\Security\SecurityPlugin;
+use Civi\Lughauth\Shared\Security\ListAclController;
 use Civi\Lughauth\Shared\Infrastructure\StartupProcessor;
 use Civi\Lughauth\Shared\Event\EventListenersRegistrarInterface;
 use Civi\Lughauth\Features\Access\Role\Infrastructure\Driven\RoleCommandRepositoryAdapter;
@@ -31,6 +32,8 @@ class RolePlugin extends MicroPlugin
     {
         $def[RoleQueryRepositoryGateway::class] = \DI\autowire(RoleQueryRepositoryAdapter::class);
         $def[RoleCommandRepositoryGateway::class] = \DI\autowire(RoleCommandRepositoryAdapter::class);
+        // Its list acl joins the summary of GET /api/me/acl/list
+        $def[ListAclController::CONTRIBUTORS] = [...($def[ListAclController::CONTRIBUTORS] ?? []), 'access/roles' => RoleAllowController::class];
         return $def;
     }
     #[Override]

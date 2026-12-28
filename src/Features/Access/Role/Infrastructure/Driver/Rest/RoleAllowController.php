@@ -16,6 +16,7 @@ use Civi\Lughauth\Features\Access\Role\Application\Usecase\Update\RoleUpdateUsec
 use Civi\Lughauth\Features\Access\Role\Application\Usecase\Delete\RoleDeleteUsecase;
 use Civi\Lughauth\Features\Access\Role\Application\Usecase\Retrieve\RoleRetrieveUsecase;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
+use Civi\Lughauth\Shared\Security\Allow;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
 use Civi\Lughauth\Shared\Observability\TracerAwareTrait;
 
@@ -31,6 +32,13 @@ class RoleAllowController
         private readonly RoleDeleteUsecase $deleteUsecase,
         private readonly RoleRetrieveUsecase $retrieveUsecase,
     ) {
+    }
+    /**
+     * Whether the caller can list, for the summary of `GET /api/me/acl/list`.
+     */
+    public function listAllow(): Allow
+    {
+        return $this->listUsecase->allowList();
     }
     #[OA\Get(
         path: "/api/me/acl/access/roles",

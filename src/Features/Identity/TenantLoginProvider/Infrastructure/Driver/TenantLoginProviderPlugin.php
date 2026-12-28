@@ -21,6 +21,7 @@ use Civi\Lughauth\Features\Identity\TenantLoginProvider\Infrastructure\Driver\Re
 use Civi\Lughauth\Shared\Security\Rbac\Handler;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
 use Civi\Lughauth\Shared\Security\SecurityPlugin;
+use Civi\Lughauth\Shared\Security\ListAclController;
 use Civi\Lughauth\Shared\Infrastructure\StartupProcessor;
 use Civi\Lughauth\Shared\Event\EventListenersRegistrarInterface;
 use Civi\Lughauth\Features\Identity\TenantLoginProvider\Application\Service\Visibility\TenantLoginProviderRestrictFilterToVisibility;
@@ -41,6 +42,8 @@ class TenantLoginProviderPlugin extends MicroPlugin
     {
         $def[TenantLoginProviderQueryRepositoryGateway::class] = \DI\autowire(TenantLoginProviderQueryRepositoryAdapter::class);
         $def[TenantLoginProviderCommandRepositoryGateway::class] = \DI\autowire(TenantLoginProviderCommandRepositoryAdapter::class);
+        // Its list acl joins the summary of GET /api/me/acl/list
+        $def[ListAclController::CONTRIBUTORS] = [...($def[ListAclController::CONTRIBUTORS] ?? []), 'identity/login-providers' => TenantLoginProviderAllowController::class];
         return $def;
     }
     #[Override]

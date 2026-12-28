@@ -17,6 +17,7 @@ use Civi\Lughauth\Features\Access\UserPersonalApiKey\Application\Usecase\Delete\
 use Civi\Lughauth\Features\Access\UserPersonalApiKey\Application\Usecase\Retrieve\UserPersonalApiKeyRetrieveUsecase;
 use Civi\Lughauth\Features\Access\UserPersonalApiKey\Application\Usecase\Revoke\UserPersonalApiKeyRevokeUsecase;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
+use Civi\Lughauth\Shared\Security\Allow;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
 use Civi\Lughauth\Shared\Observability\TracerAwareTrait;
 
@@ -33,6 +34,13 @@ class UserPersonalApiKeyAllowController
         private readonly UserPersonalApiKeyRetrieveUsecase $retrieveUsecase,
         private readonly UserPersonalApiKeyRevokeUsecase $revokeUsecase,
     ) {
+    }
+    /**
+     * Whether the caller can list, for the summary of `GET /api/me/acl/list`.
+     */
+    public function listAllow(): Allow
+    {
+        return $this->listUsecase->allowList();
     }
     #[OA\Get(
         path: "/api/me/acl/access/me/api-keys",

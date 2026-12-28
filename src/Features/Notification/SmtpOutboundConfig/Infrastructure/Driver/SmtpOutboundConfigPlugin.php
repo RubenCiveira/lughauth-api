@@ -17,6 +17,7 @@ use Civi\Lughauth\Features\Notification\SmtpOutboundConfig\Infrastructure\Driver
 use Civi\Lughauth\Shared\Security\Rbac\Handler;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
 use Civi\Lughauth\Shared\Security\SecurityPlugin;
+use Civi\Lughauth\Shared\Security\ListAclController;
 use Civi\Lughauth\Shared\Infrastructure\StartupProcessor;
 use Civi\Lughauth\Shared\Event\EventListenersRegistrarInterface;
 use Civi\Lughauth\Features\Notification\SmtpOutboundConfig\Application\Service\Visibility\SmtpOutboundConfigRestrictFilterToVisibility;
@@ -37,6 +38,8 @@ class SmtpOutboundConfigPlugin extends MicroPlugin
     {
         $def[SmtpOutboundConfigQueryRepositoryGateway::class] = \DI\autowire(SmtpOutboundConfigQueryRepositoryAdapter::class);
         $def[SmtpOutboundConfigCommandRepositoryGateway::class] = \DI\autowire(SmtpOutboundConfigCommandRepositoryAdapter::class);
+        // Its list acl joins the summary of GET /api/me/acl/list
+        $def[ListAclController::CONTRIBUTORS] = [...($def[ListAclController::CONTRIBUTORS] ?? []), 'template/smtp-outbound-config' => SmtpOutboundConfigAllowController::class];
         return $def;
     }
     #[Override]

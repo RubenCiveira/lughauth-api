@@ -18,6 +18,7 @@ use Civi\Lughauth\Features\Identity\Tenant\Application\Usecase\Retrieve\TenantRe
 use Civi\Lughauth\Features\Identity\Tenant\Application\Usecase\Enable\TenantEnableUsecase;
 use Civi\Lughauth\Features\Identity\Tenant\Application\Usecase\Disable\TenantDisableUsecase;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
+use Civi\Lughauth\Shared\Security\Allow;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
 use Civi\Lughauth\Shared\Observability\TracerAwareTrait;
 
@@ -35,6 +36,13 @@ class TenantAllowController
         private readonly TenantEnableUsecase $enableUsecase,
         private readonly TenantDisableUsecase $disableUsecase,
     ) {
+    }
+    /**
+     * Whether the caller can list, for the summary of `GET /api/me/acl/list`.
+     */
+    public function listAllow(): Allow
+    {
+        return $this->listUsecase->allowList();
     }
     #[OA\Get(
         path: "/api/me/acl/identity/tenants",

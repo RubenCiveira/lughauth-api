@@ -18,6 +18,7 @@ use Civi\Lughauth\Features\Template\Theme\Application\Usecase\Retrieve\ThemeRetr
 use Civi\Lughauth\Features\Template\Theme\Application\Usecase\Enable\ThemeEnableUsecase;
 use Civi\Lughauth\Features\Template\Theme\Application\Usecase\Disable\ThemeDisableUsecase;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
+use Civi\Lughauth\Shared\Security\Allow;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
 use Civi\Lughauth\Shared\Observability\TracerAwareTrait;
 
@@ -35,6 +36,13 @@ class ThemeAllowController
         private readonly ThemeEnableUsecase $enableUsecase,
         private readonly ThemeDisableUsecase $disableUsecase,
     ) {
+    }
+    /**
+     * Whether the caller can list, for the summary of `GET /api/me/acl/list`.
+     */
+    public function listAllow(): Allow
+    {
+        return $this->listUsecase->allowList();
     }
     #[OA\Get(
         path: "/api/me/acl/document/theme",

@@ -16,6 +16,7 @@ use Civi\Lughauth\Features\Identity\ConsentPurpose\Application\Usecase\Update\Co
 use Civi\Lughauth\Features\Identity\ConsentPurpose\Application\Usecase\Delete\ConsentPurposeDeleteUsecase;
 use Civi\Lughauth\Features\Identity\ConsentPurpose\Application\Usecase\Retrieve\ConsentPurposeRetrieveUsecase;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
+use Civi\Lughauth\Shared\Security\Allow;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
 use Civi\Lughauth\Shared\Observability\TracerAwareTrait;
 
@@ -31,6 +32,13 @@ class ConsentPurposeAllowController
         private readonly ConsentPurposeDeleteUsecase $deleteUsecase,
         private readonly ConsentPurposeRetrieveUsecase $retrieveUsecase,
     ) {
+    }
+    /**
+     * Whether the caller can list, for the summary of `GET /api/me/acl/list`.
+     */
+    public function listAllow(): Allow
+    {
+        return $this->listUsecase->allowList();
     }
     #[OA\Get(
         path: "/api/me/acl/identity/consent-purposes",

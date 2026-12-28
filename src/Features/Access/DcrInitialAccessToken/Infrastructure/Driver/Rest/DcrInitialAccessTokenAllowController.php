@@ -16,6 +16,7 @@ use Civi\Lughauth\Features\Access\DcrInitialAccessToken\Application\Usecase\Upda
 use Civi\Lughauth\Features\Access\DcrInitialAccessToken\Application\Usecase\Delete\DcrInitialAccessTokenDeleteUsecase;
 use Civi\Lughauth\Features\Access\DcrInitialAccessToken\Application\Usecase\Retrieve\DcrInitialAccessTokenRetrieveUsecase;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
+use Civi\Lughauth\Shared\Security\Allow;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
 use Civi\Lughauth\Shared\Observability\TracerAwareTrait;
 
@@ -31,6 +32,13 @@ class DcrInitialAccessTokenAllowController
         private readonly DcrInitialAccessTokenDeleteUsecase $deleteUsecase,
         private readonly DcrInitialAccessTokenRetrieveUsecase $retrieveUsecase,
     ) {
+    }
+    /**
+     * Whether the caller can list, for the summary of `GET /api/me/acl/list`.
+     */
+    public function listAllow(): Allow
+    {
+        return $this->listUsecase->allowList();
     }
     #[OA\Get(
         path: "/api/me/acl/access/dcr-initial-access-tokens",

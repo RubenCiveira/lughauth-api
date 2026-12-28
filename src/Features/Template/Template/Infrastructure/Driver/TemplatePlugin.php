@@ -19,6 +19,7 @@ use Civi\Lughauth\Features\Template\Template\Infrastructure\Driver\Rest\Template
 use Civi\Lughauth\Shared\Security\Rbac\Handler;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
 use Civi\Lughauth\Shared\Security\SecurityPlugin;
+use Civi\Lughauth\Shared\Security\ListAclController;
 use Civi\Lughauth\Shared\Infrastructure\StartupProcessor;
 use Civi\Lughauth\Shared\Event\EventListenersRegistrarInterface;
 use Civi\Lughauth\Features\Template\Template\Application\Service\Visibility\TemplateRestrictFilterToVisibility;
@@ -39,6 +40,8 @@ class TemplatePlugin extends MicroPlugin
     {
         $def[TemplateQueryRepositoryGateway::class] = \DI\autowire(TemplateQueryRepositoryAdapter::class);
         $def[TemplateCommandRepositoryGateway::class] = \DI\autowire(TemplateCommandRepositoryAdapter::class);
+        // Its list acl joins the summary of GET /api/me/acl/list
+        $def[ListAclController::CONTRIBUTORS] = [...($def[ListAclController::CONTRIBUTORS] ?? []), 'document/template' => TemplateAllowController::class];
         return $def;
     }
     #[Override]

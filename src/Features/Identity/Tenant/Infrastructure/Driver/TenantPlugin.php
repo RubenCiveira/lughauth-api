@@ -19,6 +19,7 @@ use Civi\Lughauth\Features\Identity\Tenant\Infrastructure\Driver\Rest\TenantDisa
 use Civi\Lughauth\Shared\Security\Rbac\Handler;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
 use Civi\Lughauth\Shared\Security\SecurityPlugin;
+use Civi\Lughauth\Shared\Security\ListAclController;
 use Civi\Lughauth\Shared\Infrastructure\StartupProcessor;
 use Civi\Lughauth\Shared\Event\EventListenersRegistrarInterface;
 use Civi\Lughauth\Features\Identity\Tenant\Application\Service\Visibility\TenantRestrictFilterToVisibility;
@@ -41,6 +42,8 @@ class TenantPlugin extends MicroPlugin
     {
         $def[TenantQueryRepositoryGateway::class] = \DI\autowire(TenantQueryRepositoryAdapter::class);
         $def[TenantCommandRepositoryGateway::class] = \DI\autowire(TenantCommandRepositoryAdapter::class);
+        // Its list acl joins the summary of GET /api/me/acl/list
+        $def[ListAclController::CONTRIBUTORS] = [...($def[ListAclController::CONTRIBUTORS] ?? []), 'identity/tenants' => TenantAllowController::class];
         return $def;
     }
     #[Override]

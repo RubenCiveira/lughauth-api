@@ -20,6 +20,7 @@ use Civi\Lughauth\Features\Template\ThemeAsset\Infrastructure\Driver\Rest\ThemeA
 use Civi\Lughauth\Shared\Security\Rbac\Handler;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
 use Civi\Lughauth\Shared\Security\SecurityPlugin;
+use Civi\Lughauth\Shared\Security\ListAclController;
 use Civi\Lughauth\Shared\Infrastructure\StartupProcessor;
 use Civi\Lughauth\Shared\Event\EventListenersRegistrarInterface;
 use Civi\Lughauth\Features\Template\ThemeAsset\Application\Service\Visibility\ThemeAssetRestrictFilterToVisibility;
@@ -36,6 +37,8 @@ class ThemeAssetPlugin extends MicroPlugin
     {
         $def[ThemeAssetQueryRepositoryGateway::class] = \DI\autowire(ThemeAssetQueryRepositoryAdapter::class);
         $def[ThemeAssetCommandRepositoryGateway::class] = \DI\autowire(ThemeAssetCommandRepositoryAdapter::class);
+        // Its list acl joins the summary of GET /api/me/acl/list
+        $def[ListAclController::CONTRIBUTORS] = [...($def[ListAclController::CONTRIBUTORS] ?? []), 'document/theme-asset' => ThemeAssetAllowController::class];
         return $def;
     }
     #[Override]

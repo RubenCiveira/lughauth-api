@@ -16,6 +16,7 @@ use Civi\Lughauth\Features\Identity\UserFederatedIdentity\Application\Usecase\Up
 use Civi\Lughauth\Features\Identity\UserFederatedIdentity\Application\Usecase\Delete\UserFederatedIdentityDeleteUsecase;
 use Civi\Lughauth\Features\Identity\UserFederatedIdentity\Application\Usecase\Retrieve\UserFederatedIdentityRetrieveUsecase;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
+use Civi\Lughauth\Shared\Security\Allow;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
 use Civi\Lughauth\Shared\Observability\TracerAwareTrait;
 
@@ -31,6 +32,13 @@ class UserFederatedIdentityAllowController
         private readonly UserFederatedIdentityDeleteUsecase $deleteUsecase,
         private readonly UserFederatedIdentityRetrieveUsecase $retrieveUsecase,
     ) {
+    }
+    /**
+     * Whether the caller can list, for the summary of `GET /api/me/acl/list`.
+     */
+    public function listAllow(): Allow
+    {
+        return $this->listUsecase->allowList();
     }
     #[OA\Get(
         path: "/api/me/acl/identity/user-federated-identities",
