@@ -1,0 +1,75 @@
+# Generado por "swarm ci setup LughAuth". Despliega en Swarm Dashboard el commit que ha pasado por este workflow.
+# El token (secreto SWARM_DEPLOY_TOKEN) se deriva del repositorio: solo permite desplegar apps de este repo.
+name: Deploy LughAuth (swarm)
+
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+
+# Un despliegue de esta app a la vez; si llegan varios, el servidor despliega el más reciente
+concurrency:
+  group: swarm-deploy-lughauth
+  cancel-in-progress: false
+
+jobs:
+  # ── Condiciones previas ───────────────────────────────────────────────────────
+  # Añade aquí tus comprobaciones (tests, lint, build...) y ponlas en "needs" del job deploy.
+  # test:
+  #   runs-on: ubuntu-latest
+  #   steps:
+  #     - uses: actions/checkout@v4
+  #     - uses: actions/setup-node@v4
+  #       with: { node-version: 22, cache: npm }
+  #     - run: npm ci
+  #     - run: npm test
+
+  deploy:
+    # needs: [test]
+    # environment: production   # aprobación manual opcional (Settings → Environments)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      SWARM_SERVER: "https://manager.swarm.civeira.net"
+      SWARM_APP: "LughAuth"
+      SWARM_DEPLOY_TOKEN: ${{ secrets.SWARM_DEPLOY_TOKEN }}
+    steps:
+      - name: Desplegar ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [ -z "$SWARM_DEPLOY_TOKEN" ]; then
+            echo "::error::Falta el secreto SWARM_DEPLOY_TOKEN. Ejecuta: swarm ci setup $SWARM_APP"; exit 1
+          fi
+          auth="Authorization: Bearer $SWARM_DEPLOY_TOKEN"
+          body=$(jq -n \
+            --arg sha "$GITHUB_SHA" --arg branch "$GITHUB_REF_NAME" --arg app "$SWARM_APP" \
+            --arg default_branch "${{ github.event.repository.default_branch }}" \
+            --arg actor "$GITHUB_ACTOR" \
+            --arg run_url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            '{sha: $sha, branch: $branch, default_branch: $default_branch, app: $app, actor: $actor, run_url: $run_url}')
+
+          resp=$(curl -sS -X POST "$SWARM_SERVER/api/ci/deploy" -H "$auth" -H "Content-Type: application/json" \
+            -d "$body" -w '\n%{http_code}')
+          code=${resp##*$'\n'}; json=${resp%$'\n'*}
+          echo "$json" | jq . || echo "$json"
+          if [ "$code" != 202 ]; then echo "::error::El servidor respondió $code"; exit 1; fi
+
+          failed=0
+          for job in $(echo "$json" | jq -r '.jobs[].job'); do
+            echo "Esperando el despliegue #$job..."
+            for i in $(seq 1 220); do
+              st=$(curl -sS "$SWARM_SERVER/api/ci/deployments/$job" -H "$auth")
+              [ "$(echo "$st" | jq -r .finished)" = true ] && break
+              sleep 10
+            done
+            status=$(echo "$st" | jq -r .status)
+            echo "::group::Log del despliegue #$job"
+            echo "$st" | jq -r '.log // empty'
+            echo "::endgroup::"
+            echo "Despliegue #$job: $status — $(echo "$st" | jq -r '.message // empty')"
+            case "$status" in
+              success|skipped) ;;
+              *) echo "::error::Despliegue #$job: $status"; failed=1 ;;
+            esac
+          done
+          exit $failed
