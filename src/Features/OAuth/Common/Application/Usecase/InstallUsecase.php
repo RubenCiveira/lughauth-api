@@ -240,7 +240,9 @@ class InstallUsecase
         $smtp->senderName($_ENV['MAILER_FROM_NAME'] ?? 'LughAuth');
         $smtp->senderEmail($_ENV['MAILER_FROM_EMAIL'] ?? 'noreply@example.com');
         $smtp->timeout(30);
-        $smtp->useTls(filter_var($_ENV['MAILER_START_TLS'] ?? true, FILTER_VALIDATE_BOOLEAN));
+        // Same values as the mail sender (REQUIRED) or a boolean.
+        $startTls = (string) ($_ENV['MAILER_START_TLS'] ?? 'true');
+        $smtp->useTls(strtoupper($startTls) === 'REQUIRED' || filter_var($startTls, FILTER_VALIDATE_BOOLEAN));
         $smtp->maxRetries(3);
         $smtp->retryDelay(60);
         $smtp->rateLimit(100);
