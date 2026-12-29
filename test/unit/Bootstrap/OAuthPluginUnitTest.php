@@ -70,6 +70,24 @@ namespace {
         }
 
         /**
+         * Ensures the initial data of the provider joins the startup migrations: without it a new
+         * database has no tenant, user or admin client.
+         */
+        public function testGetManagementsInterfacesAddsTheInitialDataMigration(): void
+        {
+            $provider = $this->createMock(\Civi\Lughauth\Features\OAuth\Common\Infrastructure\Driver\Management\OAuthMigrationProvider::class);
+            $migrations = $this->createMock(\Civi\Lughauth\Bootstrap\Management\Migration\MigrationManagement::class);
+            $migrations->expects($this->once())->method('addProvider')->with($provider);
+            $container = $this->createMock(\Psr\Container\ContainerInterface::class);
+            $container->method('get')->willReturnMap([
+                [\Civi\Lughauth\Bootstrap\Management\Migration\MigrationManagement::class, $migrations],
+                [\Civi\Lughauth\Features\OAuth\Common\Infrastructure\Driver\Management\OAuthMigrationProvider::class, $provider],
+            ]);
+
+            $this->assertSame([], (new OAuthPlugin())->getManagementsInterfaces($container));
+        }
+
+        /**
          * Ensures registerServiceDefinition preserves existing definitions.
          */
         public function testRegisterServiceDefinitionPreservesExistingDefs(): void

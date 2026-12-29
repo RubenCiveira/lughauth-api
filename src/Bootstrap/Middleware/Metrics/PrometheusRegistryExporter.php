@@ -236,9 +236,10 @@ final class PrometheusRegistryExporter
         return $data;
     }
 
-    private function escapeLabelValue(string $v): string
+    private function escapeLabelValue(string|int|float|bool|null $v): string
     {
-        return str_replace(["\\", "\n", "\""], ["\\\\", "\\n", "\\\""], $v);
+        // Histogram buckets (le) and some labels arrive as numbers
+        return str_replace(["\\", "\n", "\""], ["\\\\", "\\n", "\\\""], (string) $v);
     }
 
     private function escapeAllLabels(MetricFamilySamples $metric, array $labelNames, Sample $sample): array

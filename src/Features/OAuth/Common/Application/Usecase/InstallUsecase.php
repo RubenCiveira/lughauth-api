@@ -10,6 +10,7 @@ use Civi\Lughauth\Shared\Security\ReversibleSecretStorage;
 use Civi\Lughauth\Shared\Security\PasswordHasher;
 use Civi\Lughauth\Shared\Security\SecretDigester;
 use Civi\Lughauth\Shared\Infrastructure\Sql\SqlTemplate;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\Gateway\TenantQueryRepositoryGateway;
 use Civi\Lughauth\Features\Access\ResourceServer\Domain\Gateway\ResourceServerCommandRepositoryGateway;
 use Civi\Lughauth\Features\Access\ResourceServer\Domain\ResourceServer;
 use Civi\Lughauth\Features\Access\ResourceServer\Domain\ResourceServerAttributes;
@@ -99,11 +100,17 @@ class InstallUsecase
         private readonly InstallCorporateTheme $corporateTheme,
         private readonly InstallTermsOfUse $termsOfUse,
         private readonly InstallGdprPolicy $gdprPolicy,
+        private readonly TenantQueryRepositoryGateway $tenants,
     ) {
     }
 
     public function install(): void
     {
+        // It runs on every startup (each deployment clears the startup flag): only the first one,
+        // on an empty database, seeds; afterwards the root tenant exists and nothing is touched.
+        if ($this->installed()) {
+            return;
+        }
         try {
             $this->template->begin();
             $this->init('sesamo');
@@ -252,6 +259,12 @@ class InstallUsecase
         $this->invitationTemplate->install();
         $this->termsOfUse->install($createdTenant);
         $this->gdprPolicy->install($createdTenant);
+    }
+
+    /** Whether the initial data is already there: the root tenant "main" exists. */
+    public function installed(): bool
+    {
+        return $this->tenants->findOneByName('main') !== null;
     }
 
     /**

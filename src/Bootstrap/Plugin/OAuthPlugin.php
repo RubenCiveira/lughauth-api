@@ -12,6 +12,8 @@ use Civi\Lughauth\Features\OAuth\Session\Application\OAuthCleanupScheduler;
 use Cron\CronExpression;
 use Slim\Routing\RouteCollectorProxy;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
+use Civi\Lughauth\Bootstrap\Management\Migration\MigrationManagement;
+use Civi\Lughauth\Features\OAuth\Common\Infrastructure\Driver\Management\OAuthMigrationProvider;
 use Civi\Lughauth\Shared\Infrastructure\Scheduler\SchedulerManager;
 use Civi\Lughauth\Shared\Event\EventListenersRegistrarInterface;
 use Civi\Lughauth\Features\Identity\Tenant\Domain\Event\TenantCreateEvent;
@@ -279,6 +281,18 @@ class OAuthPlugin extends MicroPlugin
         $listener->registerListener(OauthClientUpdateCheck::class, SenderConstrainedTokensUnsupported::class);
         $listener->registerListener(OauthClientCreateCheck::class, ResponseAlgorithmsSupported::class);
         $listener->registerListener(OauthClientUpdateCheck::class, ResponseAlgorithmsSupported::class);
+    }
+
+    /**
+     * Adds the initial data of the provider (root tenant, ROOT user, admin UI client, templates...)
+     * to the startup migrations, after the schema: without it a new database has no tenant to
+     * sign in to. The installation skips itself once the root tenant exists.
+     */
+    #[Override]
+    public function getManagementsInterfaces(ContainerInterface $container): array
+    {
+        $container->get(MigrationManagement::class)->addProvider($container->get(OAuthMigrationProvider::class));
+        return [];
     }
 
     /**

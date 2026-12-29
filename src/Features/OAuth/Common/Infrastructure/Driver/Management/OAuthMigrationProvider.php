@@ -55,8 +55,9 @@ class OAuthMigrationProvider implements MigrationInterface
     #[Override]
     public function migrate(): array
     {
+        $fresh = !$this->installer->installed();
         $this->installer->install();
-        return ['users' => true];
+        return ['users' => $fresh ? 'installed' : 'already installed'];
     }
 
     /**
