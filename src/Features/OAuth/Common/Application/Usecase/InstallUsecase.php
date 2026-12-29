@@ -48,6 +48,10 @@ use Civi\Lughauth\Features\Access\OauthClient\Domain\ValueObject\OauthClientAllo
 use Civi\Lughauth\Features\Access\OauthClient\Domain\ValueObject\OauthClientAllowedLoginRedirectsUidVO;
 use Civi\Lughauth\Features\Access\OauthClient\Domain\ValueObject\OauthClientAllowedLoginRedirectsUrlVO;
 use Civi\Lughauth\Features\Access\OauthClient\Domain\ValueObject\OauthClientAllowedLoginRedirectsVersionVO;
+use Civi\Lughauth\Features\Access\OauthClient\Domain\ValueObject\OauthClientAllowedLogoutRedirectsItem;
+use Civi\Lughauth\Features\Access\OauthClient\Domain\ValueObject\OauthClientAllowedLogoutRedirectsUidVO;
+use Civi\Lughauth\Features\Access\OauthClient\Domain\ValueObject\OauthClientAllowedLogoutRedirectsUrlVO;
+use Civi\Lughauth\Features\Access\OauthClient\Domain\ValueObject\OauthClientAllowedLogoutRedirectsVersionVO;
 use Civi\Lughauth\Features\Access\OauthClient\Domain\OauthClientTokenEndpointAuthMethodOptions;
 use Civi\Lughauth\Features\Access\OauthClient\Domain\ValueObject\OauthClientAllowedAudiencesItem;
 use Civi\Lughauth\Features\Access\OauthClient\Domain\ValueObject\OauthClientAllowedAudiencesUidVO;
@@ -143,6 +147,7 @@ class InstallUsecase
         $trust->requirePkce(true);
         $trust->requirePushedAuthorizationRequests(false);
         $trust->allowedLoginRedirects($this->uiRedirects());
+        $trust->allowedLogoutRedirects($this->uiLogoutRedirects());
         $trust->allowedAudiences([
             new OauthClientAllowedAudiencesItem(
                 uid: OauthClientAllowedAudiencesUidVO::from(Random::comb()),
@@ -283,6 +288,23 @@ class InstallUsecase
             uid: OauthClientAllowedLoginRedirectsUidVO::from(Random::comb()),
             url: OauthClientAllowedLoginRedirectsUrlVO::from($url),
             version: OauthClientAllowedLoginRedirectsVersionVO::from(0)
+        ), $urls);
+    }
+
+    /**
+     * Post-logout redirects of the admin SPA (LUGHAUTH_UI_LOGOUT_REDIRECT_URIS, comma-separated).
+     * They are matched exactly, without wildcards, so they must be the full URLs.
+     *
+     * @return OauthClientAllowedLogoutRedirectsItem[]
+     */
+    private function uiLogoutRedirects(): array
+    {
+        $configured = array_filter(array_map('trim', explode(',', (string) ($_ENV['LUGHAUTH_UI_LOGOUT_REDIRECT_URIS'] ?? ''))));
+        $urls = $configured !== [] ? array_values($configured) : ['http://localhost:4200/'];
+        return array_map(static fn (string $url): OauthClientAllowedLogoutRedirectsItem => new OauthClientAllowedLogoutRedirectsItem(
+            uid: OauthClientAllowedLogoutRedirectsUidVO::from(Random::comb()),
+            url: OauthClientAllowedLogoutRedirectsUrlVO::from($url),
+            version: OauthClientAllowedLogoutRedirectsVersionVO::from(0)
         ), $urls);
     }
 }
