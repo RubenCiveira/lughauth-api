@@ -119,7 +119,7 @@ class TenantLoginProviderCreateController
             $metadata = $body['metadata'] ?? null;
             $preffixMetadata = $this->context->getBaseUrl() . '/api/identity/login-providers/-/temp-metadata?temp=';
             if (null !== $metadata && strpos($metadata, $preffixMetadata) === 0) {
-                $value->metadata(TenantLoginProviderMetadataVO::tryFromTemporal(base64_decode(substr($metadata, strlen($preffixMetadata))), $errorsList));
+                $value->metadata(TenantLoginProviderMetadataVO::tryFromTemporal(base64_decode(rawurldecode(explode('&', substr($metadata, strlen($preffixMetadata)), 2)[0])), $errorsList));
             }
             $value->oidcScopes(TenantLoginProviderOidcScopesVO::tryFrom($body['oidcScopes'] ?? null, $errorsList));
             $value->oidcClaimMapping(TenantLoginProviderOidcClaimMappingVO::tryFrom($body['oidcClaimMapping'] ?? null, $errorsList));
@@ -134,7 +134,7 @@ class TenantLoginProviderCreateController
             $samlIdpCert = $body['samlIdpCert'] ?? null;
             $preffixSamlIdpCert = $this->context->getBaseUrl() . '/api/identity/login-providers/-/temp-saml-idp-cert?temp=';
             if (null !== $samlIdpCert && strpos($samlIdpCert, $preffixSamlIdpCert) === 0) {
-                $value->samlIdpCert(TenantLoginProviderSamlIdpCertVO::tryFromTemporal(base64_decode(substr($samlIdpCert, strlen($preffixSamlIdpCert))), $errorsList));
+                $value->samlIdpCert(TenantLoginProviderSamlIdpCertVO::tryFromTemporal(base64_decode(rawurldecode(explode('&', substr($samlIdpCert, strlen($preffixSamlIdpCert)), 2)[0])), $errorsList));
             }
             $valueUsersEnabledByDefault = TenantLoginProviderUsersEnabledByDefaultVO::tryFrom($body['usersEnabledByDefault'] ?? null, $errorsList);
             if (null !== $valueUsersEnabledByDefault) {

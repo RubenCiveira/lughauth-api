@@ -103,7 +103,7 @@ class TenantTermsOfUseCreateController
             $document = $body['document'] ?? null;
             $preffixDocument = $this->context->getBaseUrl() . '/api/identity/tenants-terms-of-use/-/temp-document?temp=';
             if (null !== $document && strpos($document, $preffixDocument) === 0) {
-                $value->document(TenantTermsOfUseDocumentVO::tryFromTemporal(base64_decode(substr($document, strlen($preffixDocument))), $errorsList));
+                $value->document(TenantTermsOfUseDocumentVO::tryFromTemporal(base64_decode(rawurldecode(explode('&', substr($document, strlen($preffixDocument)), 2)[0])), $errorsList));
             }
             $value->activationDate(TenantTermsOfUseActivationDateVO::tryFrom($body['activationDate'] ?? null, $errorsList));
             $value->version(TenantTermsOfUseVersionVO::tryFrom($body['version'] ?? null, $errorsList));

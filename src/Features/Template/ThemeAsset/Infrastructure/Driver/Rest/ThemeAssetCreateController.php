@@ -101,7 +101,7 @@ class ThemeAssetCreateController
             $content = $body['content'] ?? null;
             $preffixContent = $this->context->getBaseUrl() . '/api/document/theme-asset/-/temp-content?temp=';
             if (null !== $content && strpos($content, $preffixContent) === 0) {
-                $valueContent = ThemeAssetContentVO::tryFromTemporal(base64_decode(substr($content, strlen($preffixContent))), $errorsList);
+                $valueContent = ThemeAssetContentVO::tryFromTemporal(base64_decode(rawurldecode(explode('&', substr($content, strlen($preffixContent)), 2)[0])), $errorsList);
                 if (null !== $valueContent) {
                     $value->content($valueContent);
                 }
