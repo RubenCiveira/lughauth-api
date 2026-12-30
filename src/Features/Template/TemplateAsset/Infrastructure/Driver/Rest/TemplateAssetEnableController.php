@@ -10,6 +10,7 @@ use Psr\Http\Message\ServerRequestInterface;
 use OpenApi\Attributes as OA;
 use Throwable;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
+use Civi\Lughauth\Shared\Exception\UnauthorizedException;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
 use Civi\Lughauth\Shared\Observability\TracerAwareTrait;
 use Civi\Lughauth\Shared\Infrastructure\LongTask\Runner;
@@ -90,6 +91,12 @@ class TemplateAssetEnableController
                 tenant: isset($params['tenant']) ? new TenantRef($params['tenant']) : null,
                 tenants: isset($params['tenants']) ? explode(",", $params['tenants']) : null,
             );
+            // The task checks each element, but an action not allowed at all is refused before
+            // queuing it: otherwise anyone could queue tasks and read their errors.
+            $allow = $this->enableUsecase->allowEnable();
+            if (!$allow->allowed) {
+                throw new UnauthorizedException($allow->reason ?? 'Not allowed to enable Template asset');
+            }
             $res = $this->runner->run(TemplateAssetTaskEnable::class, ['filter' => $filter]);
             $encoded = json_encode($res);
             $response->getBody()->write($encoded === false ? '' : $encoded);

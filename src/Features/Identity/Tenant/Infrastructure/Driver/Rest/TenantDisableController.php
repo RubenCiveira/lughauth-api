@@ -11,6 +11,7 @@ use OpenApi\Attributes as OA;
 use Throwable;
 use DateTime;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
+use Civi\Lughauth\Shared\Exception\UnauthorizedException;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
 use Civi\Lughauth\Shared\Observability\TracerAwareTrait;
 use Civi\Lughauth\Shared\Infrastructure\LongTask\Runner;
@@ -82,6 +83,12 @@ class TenantDisableController
                 name: $params['name'] ?? null,
                 domain: $params['domain'] ?? null,
             );
+            // The task checks each element, but an action not allowed at all is refused before
+            // queuing it: otherwise anyone could queue tasks and read their errors.
+            $allow = $this->disableUsecase->allowDisable();
+            if (!$allow->allowed) {
+                throw new UnauthorizedException($allow->reason ?? 'Not allowed to disable Tenant');
+            }
             $res = $this->runner->run(TenantTaskDisable::class, ['filter' => $filter]);
             $encoded = json_encode($res);
             $response->getBody()->write($encoded === false ? '' : $encoded);

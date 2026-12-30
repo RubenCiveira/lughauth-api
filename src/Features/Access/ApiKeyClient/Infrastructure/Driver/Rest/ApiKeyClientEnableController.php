@@ -10,6 +10,7 @@ use Psr\Http\Message\ServerRequestInterface;
 use OpenApi\Attributes as OA;
 use Throwable;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
+use Civi\Lughauth\Shared\Exception\UnauthorizedException;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
 use Civi\Lughauth\Shared\Observability\TracerAwareTrait;
 use Civi\Lughauth\Shared\Infrastructure\LongTask\Runner;
@@ -81,6 +82,12 @@ class ApiKeyClientEnableController
                 code: $params['code'] ?? null,
                 key: $params['key'] ?? null,
             );
+            // The task checks each element, but an action not allowed at all is refused before
+            // queuing it: otherwise anyone could queue tasks and read their errors.
+            $allow = $this->enableUsecase->allowEnable();
+            if (!$allow->allowed) {
+                throw new UnauthorizedException($allow->reason ?? 'Not allowed to enable Api key client');
+            }
             $res = $this->runner->run(ApiKeyClientTaskEnable::class, ['filter' => $filter]);
             $encoded = json_encode($res);
             $response->getBody()->write($encoded === false ? '' : $encoded);
