@@ -45,22 +45,27 @@ class SessionsPanel
             $lastUsed = htmlspecialchars($session->lastUsedAt ?? $t['unknown']);
             $expiration = htmlspecialchars($session->expiration);
             $isCurrent = $currentSid !== null && $session->sid === $currentSid;
-            $badge = $isCurrent ? '<strong>' . htmlspecialchars($t['currentSession']) . '</strong>' : '';
+            $badge = $isCurrent ? '<span class="badge badge-current">' . htmlspecialchars($t['currentSession']) . '</span>' : '';
 
             $actions = $isCurrent
-                ? '<div class="profile-actions"><span class="secondary-button">' . htmlspecialchars($t['thisDevice']) . '</span></div>'
-                : '<form method="POST" action="' . htmlspecialchars($revokeBaseUrl . '/' . $sid) . '" class="profile-actions">'
+                ? '<span class="secondary-button">' . htmlspecialchars($t['thisDevice']) . '</span>'
+                : '<form method="POST" action="' . htmlspecialchars($revokeBaseUrl . '/' . $sid) . '">'
                     . '<input class="secondary-button" type="submit" value="' . htmlspecialchars($t['closeSession']) . '" />'
                     . '</form>';
+            $current = $isCurrent ? ' session-current' : '';
 
             $cards .= <<<HTML
-                <div class="section-card" style="margin-bottom: 1rem;">
-                    <p><strong>{$t['client']}:</strong> {$client} {$badge}</p>
-                    <p><strong>{$t['ip']}:</strong> {$ip}</p>
-                    <p><strong>{$t['userAgent']}:</strong> {$agent}</p>
-                    <p><strong>{$t['lastUsed']}:</strong> {$lastUsed}</p>
-                    <p><strong>{$t['expires']}:</strong> {$expiration}</p>
-                    {$actions}
+                <div class="session-card{$current}">
+                    <div class="session-meta">
+                        <div class="session-client">{$client} {$badge}</div>
+                        <div class="session-details">
+                            <span class="session-detail-item"><span class="session-detail-label">{$t['ip']}:</span> {$ip}</span>
+                            <span class="session-detail-item"><span class="session-detail-label">{$t['lastUsed']}:</span> {$lastUsed}</span>
+                            <span class="session-detail-item"><span class="session-detail-label">{$t['expires']}:</span> {$expiration}</span>
+                            <span class="session-detail-item session-agent" title="{$agent}"><span class="session-detail-label">{$t['userAgent']}:</span> {$agent}</span>
+                        </div>
+                    </div>
+                    <div class="session-actions">{$actions}</div>
                 </div>
                 HTML;
         }

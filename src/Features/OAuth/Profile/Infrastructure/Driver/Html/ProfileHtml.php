@@ -46,6 +46,7 @@ use Civi\Lughauth\Features\OAuth\Client\Domain\Gateway\ClientStoreGateway;
 use Civi\Lughauth\Features\OAuth\Gdpr\Application\Usecase\AccountDeletion\AccountDeletionUsecase;
 use Civi\Lughauth\Features\OAuth\Gdpr\Application\Usecase\ExportUserData\ExportUserDataParams;
 use Civi\Lughauth\Features\OAuth\Gdpr\Application\Usecase\ExportUserData\ExportUserDataUsecase;
+use Civi\Lughauth\Features\OAuth\Common\Application\MailsPerAccount;
 use Civi\Lughauth\Features\OAuth\UserInvitation\Application\Policy\ProfileInvitationRights;
 use Civi\Lughauth\Features\OAuth\UserInvitation\Application\Usecase\Create\InvitationCreateParams;
 use Civi\Lughauth\Features\OAuth\UserInvitation\Application\Usecase\Create\InvitationCreateUsecase;
@@ -109,6 +110,7 @@ class ProfileHtml
         private readonly ProfileCsrf $csrf,
         private readonly ProfileReauthentication $reauth,
         private readonly ProfileInvitationRights $inviteRights,
+        private readonly MailsPerAccount $mails,
     ) {
     }
 
@@ -273,6 +275,14 @@ class ProfileHtml
                 $html = '<div class="section-card">' . $this->buildInviteForm($tenant, $translator->get('profile.invite.email') . ' is required.', $translator) . '</div>';
                 $response->getBody()->write($this->fullPage($request, $translator->get('profile.invite.title'), $html, '', 'full', $tenant));
                 return $response->withStatus(422);
+            }
+
+            // OIDC-23: a user (not an administrator) sends one invitation a minute and ten a day.
+            if ($rights === ProfileInvitationRights::USER && !$this->mails->allow($session->userId, 'invitation-sent')) {
+                $this->sql->close();
+                $html = '<div class="section-card">' . $this->buildInviteForm($tenant, $translator->get('profile.invite.tooMany'), $translator) . '</div>';
+                $response->getBody()->write($this->fullPage($request, $translator->get('profile.invite.title'), $html, '', 'full', $tenant));
+                return $response->withStatus(429);
             }
 
             $tenantEntity = $this->tenantGateway->findOneByName($tenant);
@@ -499,7 +509,7 @@ class ProfileHtml
             $sessions = $this->sessionsGateway->listByUser($session->userId);
             $revokeBaseUrl = $this->context->getBaseUrl() . '/oauth/openid/' . $tenant . '/me/sessions/revoke';
             $cancelUrl = $this->context->getBaseUrl() . '/oauth/openid/' . $tenant . '/me';
-            $html = $this->sessionsPanel->render($sessions, $revokeBaseUrl, $cancelUrl, $session->publicSid, $this->sessionsTexts($translator));
+            $html = '<div class="section-card">' . $this->sessionsPanel->render($sessions, $revokeBaseUrl, $cancelUrl, $session->publicSid, $this->sessionsTexts($translator)) . '</div>';
             $response->getBody()->write($this->fullPage($request, $translator->get('profile.sessions.title'), $html, '', 'full', $tenant));
             return $response;
         } catch (Throwable $ex) {

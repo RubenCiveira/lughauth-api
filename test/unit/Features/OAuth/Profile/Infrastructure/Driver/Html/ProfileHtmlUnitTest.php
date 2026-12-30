@@ -13,6 +13,7 @@ use Slim\Psr7\Response;
 use Symfony\Component\Translation\Translator;
 use Civi\Lughauth\Features\Identity\Tenant\Domain\Gateway\TenantQueryRepositoryGateway;
 use Civi\Lughauth\Features\Identity\Tenant\Domain\Tenant;
+use Civi\Lughauth\Features\OAuth\Common\Application\MailsPerAccount;
 use Civi\Lughauth\Features\OAuth\UserInvitation\Application\Policy\ProfileInvitationRights;
 use Civi\Lughauth\Features\OAuth\UserInvitation\Application\Usecase\Create\InvitationCreateResult;
 use Civi\Lughauth\Features\Identity\User\Domain\Gateway\UserQueryRepositoryGateway;
@@ -126,6 +127,44 @@ final class ProfileHtmlUnitTest extends TestCase
             'csrf' => new ProfileCsrf($context),
             'reauth' => $this->createMock(ProfileReauthentication::class),
             'inviteRights' => $this->createMock(ProfileInvitationRights::class),
+            'mails' => new MailsPerAccount(new class () implements \Psr\SimpleCache\CacheInterface {
+                private array $values = [];
+                public function get(string $key, mixed $default = null): mixed
+                {
+                    return $this->values[$key] ?? $default;
+                }
+                public function set(string $key, mixed $value, null|int|\DateInterval $ttl = null): bool
+                {
+                    $this->values[$key] = $value;
+                    return true;
+                }
+                public function delete(string $key): bool
+                {
+                    unset($this->values[$key]);
+                    return true;
+                }
+                public function clear(): bool
+                {
+                    $this->values = [];
+                    return true;
+                }
+                public function getMultiple(iterable $keys, mixed $default = null): iterable
+                {
+                    return [];
+                }
+                public function setMultiple(iterable $values, null|int|\DateInterval $ttl = null): bool
+                {
+                    return true;
+                }
+                public function deleteMultiple(iterable $keys): bool
+                {
+                    return true;
+                }
+                public function has(string $key): bool
+                {
+                    return isset($this->values[$key]);
+                }
+            }),
         ];
     }
 
@@ -488,6 +527,30 @@ final class ProfileHtmlUnitTest extends TestCase
         $this->assertSame('t-acme', $sent[0]->tenantId);
         $this->assertFalse(ProfileInvitationRights::approvedAsRegistration($sent[0]->metadataJson));
         $this->assertTrue(ProfileInvitationRights::approvedAsRegistration($sent[1]->metadataJson));
+    }
+
+    public function testAUserSendsOneInvitationAMinuteButAnAdministratorIsNotLimited(): void
+    {
+        $tenant = $this->createMock(Tenant::class);
+        $tenant->method('uid')->willReturn('t-acme');
+        $this->deps['tenantGateway']->method('findOneByName')->willReturn($tenant);
+        $this->deps['inviteRights']->method('of')->willReturnOnConsecutiveCalls(
+            ProfileInvitationRights::USER,
+            ProfileInvitationRights::USER,
+            ProfileInvitationRights::ADMIN,
+            ProfileInvitationRights::ADMIN
+        );
+        $this->deps['inviteUsecase']->expects($this->exactly(3))->method('create')
+            ->willReturn(new InvitationCreateResult('inv', new \DateTimeImmutable('+7 days')));
+
+        $first = $this->profile()->sendInvite($this->post(['email' => 'a@example.com']), new Response(), ['tenant' => 'acme']);
+        $second = $this->profile()->sendInvite($this->post(['email' => 'b@example.com']), new Response(), ['tenant' => 'acme']);
+        $this->profile()->sendInvite($this->post(['email' => 'c@example.com']), new Response(), ['tenant' => 'acme']);
+        $this->profile()->sendInvite($this->post(['email' => 'd@example.com']), new Response(), ['tenant' => 'acme']);
+
+        $this->assertSame(200, $first->getStatusCode());
+        $this->assertSame(429, $second->getStatusCode());
+        $this->assertStringContainsString('profile.invite.tooMany', (string) $second->getBody());
     }
 
     public function testAnInvitationNeedsAnEmail(): void

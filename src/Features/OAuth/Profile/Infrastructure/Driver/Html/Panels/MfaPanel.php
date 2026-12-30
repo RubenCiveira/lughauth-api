@@ -54,13 +54,13 @@ class MfaPanel
                 {$successHtml}
                 {$errorHtml}
                 <p>{$t['enabledHelp']}</p>
-                <form method="POST" action="{$saveUrl}" class="change-password-form">
+                <form method="POST" action="{$saveUrl}" class="mfa-form">
                     <input type="hidden" name="action" value="disable" />
                     <label>{$t['currentCode']}
                         <input type="text" name="code" autocomplete="one-time-code" required />
                     </label>
                     <div class="profile-actions">
-                        <input class="primary-button" type="submit" value="{$t['disable']}" />
+                        <input class="danger-button" type="submit" value="{$t['disable']}" />
                         <a class="secondary-button" href="{$cancelUrl}">{$t['backToProfile']}</a>
                     </div>
                 </form>
@@ -72,7 +72,7 @@ class MfaPanel
         $qrBlock = '';
         if ($qrImage !== null && $qrImage !== '') {
             $qrEscaped = htmlspecialchars($qrImage);
-            $qrBlock = '<p><img src="' . $qrEscaped . '" alt="MFA QR" style="max-width:220px;height:auto;" /></p>';
+            $qrBlock = '<div class="mfa-qr-container"><img src="' . $qrEscaped . '" alt="MFA QR" /></div>';
         }
 
         return <<<HTML
@@ -81,7 +81,7 @@ class MfaPanel
             {$errorHtml}
             <p>{$t['help']}</p>
             {$qrBlock}
-            <form method="POST" action="{$saveUrl}" class="change-password-form">
+            <form method="POST" action="{$saveUrl}" class="mfa-form">
                 <input type="hidden" name="action" value="enable" />
                 <input type="hidden" name="seed" value="{$seed}" />
                 <label>{$t['secret']}

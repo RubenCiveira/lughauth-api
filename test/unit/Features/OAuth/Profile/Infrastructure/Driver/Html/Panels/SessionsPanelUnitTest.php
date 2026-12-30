@@ -24,13 +24,14 @@ final class SessionsPanelUnitTest extends TestCase
 
         $html = (new SessionsPanel())->render($sessions, '/profile/sessions', '/profile', 'sid-1', self::T);
 
-        $this->assertStringContainsString('Web app <strong>Current</strong>', $html);
+        $this->assertStringContainsString('<div class="session-card session-current">', $html);
+        $this->assertStringContainsString('Web app <span class="badge badge-current">Current</span>', $html);
         $this->assertStringContainsString('This device', $html);
         $this->assertStringNotContainsString('action="/profile/sessions/sid-1"', $html);
         $this->assertStringContainsString('action="/profile/sessions/sid-2"', $html);
         // without client name the id shows, and the unknown values the unknown label
-        $this->assertStringContainsString('<strong>Client:</strong> cli', $html);
-        $this->assertStringContainsString('<strong>IP:</strong> ?', $html);
+        $this->assertStringContainsString('<div class="session-client">cli </div>', $html);
+        $this->assertStringContainsString('<span class="session-detail-label">IP:</span> ?', $html);
     }
 
     public function testEscapesWhatTheClientSent(): void
@@ -41,6 +42,8 @@ final class SessionsPanelUnitTest extends TestCase
 
         $this->assertStringNotContainsString('<script>', $html);
         $this->assertStringContainsString('&lt;script&gt;alert(1)&lt;/script&gt;', $html);
+        // the agent is also the tooltip of its (cut) line
+        $this->assertStringContainsString('title="&lt;script&gt;alert(1)&lt;/script&gt;"', $html);
     }
 
     public function testWithoutSessionsSaysSo(): void

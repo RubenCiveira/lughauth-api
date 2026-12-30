@@ -101,58 +101,20 @@ class ProfileViewPanel
         . '<polyline points="12 19 5 12 12 5"/>'
         . '</svg>';
 
-    // Inline critical styles so the dropdown works even when profile.css in DB is stale.
+    // Fallback for a stale profile.css in the theme (stored per tenant): enough to keep the dropdown
+    // hidden until opened. Wrapped in :where() so any rule of profile.css overrides it.
     private const string DROPDOWN_STYLE = '<style>'
-        . '.profile-back-btn{display:inline-flex;align-items:center;gap:6px;margin-bottom:16px;'
-        . 'padding:6px 12px;border:1.5px solid #e5e8f0;border-radius:8px;background:#f9fafb;'
-        . 'color:#374151;font-size:13px;font-weight:500;text-decoration:none;'
-        . 'transition:background .14s,border-color .14s}'
-        . '.profile-back-btn:hover{background:#eef2ff;border-color:#c7d2fe;color:#4338ca;text-decoration:none}'
-        . '.profile-actions-menu{position:relative;margin-left:auto;flex-shrink:0}'
-        . '.profile-actions-trigger{display:inline-flex;align-items:center;gap:6px;'
-        . 'padding:7px 13px;border:1.5px solid #e5e8f0;border-radius:8px;background:#f9fafb;'
-        . 'color:#374151;font-size:13px;font-weight:500;cursor:pointer;font-family:inherit;'
-        . 'transition:background .14s,border-color .14s,box-shadow .14s}'
-        . '.profile-actions-trigger:hover,.profile-actions-menu.open .profile-actions-trigger{'
-        . 'background:#eef2ff;border-color:#c7d2fe;color:#4338ca;'
-        . 'box-shadow:0 2px 8px rgba(99,102,241,.12)}'
-        . '.profile-actions-trigger svg{flex-shrink:0}'
-        . '.profile-actions-dropdown{display:none;position:absolute;top:calc(100% + 8px);right:0;'
-        . 'min-width:220px;background:#fff;border:1px solid #e5e8f0;border-radius:12px;'
-        . 'box-shadow:0 8px 28px rgba(0,0,0,.10),0 2px 8px rgba(0,0,0,.06);'
-        . 'padding:6px;z-index:200;flex-direction:column;gap:1px}'
-        . '.profile-actions-menu.open .profile-actions-dropdown{display:flex}'
-        . '.profile-menu-item{display:flex;align-items:center;gap:10px;padding:9px 12px;'
-        . 'border-radius:7px;font-size:13.5px;font-weight:500;color:#374151;'
-        . 'text-decoration:none;white-space:nowrap}'
-        . '.profile-menu-item svg{width:16px;height:16px;flex-shrink:0;color:#9ca3af}'
-        . '.profile-menu-item:hover{background:#f3f4f6;color:#111827;text-decoration:none}'
-        . '.profile-menu-item:hover svg{color:#6366f1}'
-        . '.profile-menu-item.menu-item-primary{font-weight:600;color:#1e40af}'
-        . '.profile-menu-item.menu-item-primary svg{color:#3b82f6}'
-        . '.profile-menu-item.menu-item-primary:hover{background:#eff6ff;color:#1e3a8a}'
-        . '.profile-menu-item.menu-item-danger{color:#b91c1c}'
-        . '.profile-menu-item.menu-item-danger svg{color:#ef4444}'
-        . '.profile-menu-item.menu-item-danger:hover{background:#fef2f2;color:#7f1d1d}'
-        . '.profile-menu-separator{height:1px;background:#f0f2f7;margin:4px 6px}'
-        . '@media(prefers-color-scheme:dark){'
-        . '.profile-back-btn{background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.12);color:rgba(212,224,245,.7)}'
-        . '.profile-back-btn:hover{background:rgba(99,102,241,.14);border-color:rgba(99,102,241,.4);color:#a5b4fc}'
-        . '.profile-actions-trigger{background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.12);color:rgba(212,224,245,.7)}'
-        . '.profile-actions-trigger:hover,.profile-actions-menu.open .profile-actions-trigger{'
-        . 'background:rgba(99,102,241,.14);border-color:rgba(99,102,241,.4);color:#a5b4fc}'
-        . '.profile-actions-dropdown{background:#1a2035;border-color:rgba(255,255,255,.1);'
-        . 'box-shadow:0 10px 32px rgba(0,0,0,.45)}'
-        . '.profile-menu-item{color:rgba(212,224,245,.8)}'
-        . '.profile-menu-item svg{color:rgba(212,224,245,.35)}'
-        . '.profile-menu-item:hover{background:rgba(255,255,255,.07);color:#d4e0f5}'
-        . '.profile-menu-item:hover svg{color:#a5b4fc}'
-        . '.profile-menu-item.menu-item-primary{color:#93c5fd}'
-        . '.profile-menu-item.menu-item-primary:hover{background:rgba(59,130,246,.1)}'
-        . '.profile-menu-item.menu-item-danger{color:#fca5a5}'
-        . '.profile-menu-item.menu-item-danger:hover{background:rgba(239,68,68,.1)}'
-        . '.profile-menu-separator{background:rgba(255,255,255,.08)}'
-        . '}'
+        . ':where(.profile-actions-menu){position:relative;margin-left:auto}'
+        . ':where(.profile-actions-dropdown){position:absolute;top:calc(100% + 8px);right:0;z-index:200;'
+        . 'display:flex;flex-direction:column;visibility:hidden;opacity:0;min-width:220px;padding:6px;'
+        . 'background:#fff;border:1px solid #e5e8f0;border-radius:12px;box-shadow:0 8px 28px rgba(0,0,0,.12)}'
+        . ':where(.profile-actions-menu.open .profile-actions-dropdown){visibility:visible;opacity:1}'
+        . ':where(.profile-menu-item){display:flex;align-items:center;gap:10px;padding:9px 12px;'
+        . 'border-radius:7px;color:#374151;text-decoration:none;white-space:nowrap}'
+        . ':where(.profile-menu-item svg){width:16px;height:16px;flex-shrink:0}'
+        . ':where(.profile-menu-separator){height:1px;background:#e5e8f0;margin:4px 6px}'
+        . '@media(prefers-color-scheme:dark){:where(.profile-actions-dropdown){background:#151c25;'
+        . 'border-color:rgba(255,255,255,.1)}:where(.profile-menu-item){color:#e6edf6}}'
         . '</style>';
 
     public function render(
@@ -219,8 +181,8 @@ class ProfileViewPanel
             . $this->menuItem(htmlspecialchars($deleteAccountUrl), self::ICON_TRASH, $t['deleteAccount'] ?? 'Delete account', 'menu-item-danger')
             . '</div></div>';
 
-        return '<h1>' . ($t['title'] ?? 'My profile') . '</h1>'
-            . $backBtn
+        return $backBtn
+            . '<h1>' . ($t['title'] ?? 'My profile') . '</h1>'
             . '<div class="profile-view">'
             . '<div class="profile-header">'
             . $avatar
