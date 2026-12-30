@@ -31,6 +31,7 @@ use Civi\Lughauth\Shared\Security\Identity;
 use Civi\Lughauth\Shared\Security\AuthenticationContext;
 use Civi\Lughauth\Shared\Security\MagicLinkService;
 use Civi\Lughauth\Shared\Security\AccessTokenClaims;
+use Civi\Lughauth\Shared\Security\LocalSigningKeys;
 
 /**
  * Validates incoming JWTs and sets the security context.
@@ -109,6 +110,11 @@ class JwtVerifierMiddleware
         /** @var StreamFactoryInterface Factory for the introspection request body. */
         private readonly StreamFactoryInterface $streamFactory,
         private readonly LoggerInterface $logger = new NullLogger(),
+        /**
+         * @var LocalSigningKeys|null Keys of the issuers that are this application, read before
+         * rejecting an unknown `kid`; null when the application issues no tokens.
+         */
+        private readonly ?LocalSigningKeys $localKeys = null,
     ) {
         $this->jwksUrl = $config->get('security.jwt.verify.publickey.location', '-');
         $issuerRoot = trim((string) $config->get('security.jwt.verify.issuer.root', ''));
@@ -290,9 +296,7 @@ class JwtVerifierMiddleware
     }
 
     /**
-     * Verifies the signature (refreshing the JWKS once, in case the key has just rotated in, unless
-     * it was downloaded less than JWKS_MIN_REFETCH_SECONDS ago),
-     * the purpose and the time window. Only the resulting claims, or the rejection, are cached.
+     * Verifies the signature (see verifySignature), the purpose and the time window. Only the resulting claims, or the rejection, are cached.
      *
      * @return array<string, mixed>
      */
@@ -318,7 +322,7 @@ class JwtVerifierMiddleware
         }
         $jwksUrl = $this->jwksUrlFor($jwt, $cache_key);
         try {
-            if (!$this->verify($jwt, $this->getJwks($jwksUrl)) && !$this->verify($jwt, $this->refreshJwks($jwksUrl))) {
+            if (!$this->verifySignature($jwt, $jwksUrl)) {
                 throw new UnauthorizedException(message: 'The provided JWT could not be verified.');
             }
         } catch (\JsonException) {
@@ -465,6 +469,49 @@ class JwtVerifierMiddleware
         return $serializer->unserialize($token);
     }
 
+    /**
+     * Verifies the signature with the cached JWKS and, when the key is not in it (it may have just
+     * rotated in):
+     * - when the issuer is this application, with its own published keys (LocalSigningKeys), which
+     *   already hold a key that has just rotated in: no download and no minute to wait;
+     * - otherwise with the JWKS downloaded again, unless it was downloaded less than
+     *   JWKS_MIN_REFETCH_SECONDS ago.
+     * The own keys are only read when the JWKS in use is the issuer's own one (`iss` + `/jwks`):
+     * a configured JWKS of another server keeps being the only one trusted.
+     */
+    private function verifySignature(JWS $jwt, string $jwksUrl): bool
+    {
+        if ($jwksUrl === '') {
+            throw new \RuntimeException('JWKS URL is not configured');
+        }
+        $cached = $this->cache->get($this->jwksCacheKey($jwksUrl));
+        if (is_string($cached) && $this->verify($jwt, $cached)) {
+            return true;
+        }
+        $own = $this->ownJwks($jwt, $jwksUrl);
+        if ($own !== null) {
+            return $this->verify($jwt, $own);
+        }
+        return $this->verify($jwt, is_string($cached) ? $this->refreshJwks($jwksUrl) : $this->fetchAndCacheJwks($jwksUrl));
+    }
+
+    /**
+     * The JWKS this application publishes as the token's issuer, or null when the issuer is not
+     * this application or the JWKS in use is not that issuer's own one.
+     */
+    private function ownJwks(JWS $jwt, string $jwksUrl): ?string
+    {
+        if ($this->localKeys === null) {
+            return null;
+        }
+        $claims = json_decode($jwt->getPayload() ?? '{}', true);
+        $issuer = is_array($claims) ? ($claims['iss'] ?? null) : null;
+        if (!is_string($issuer) || $issuer === '' || rtrim($issuer, '/') . '/jwks' !== $jwksUrl) {
+            return null;
+        }
+        return $this->localKeys->jwksOf($issuer);
+    }
+
     private function verify(JWS $jwt, string $jwks): bool
     {
         $jwkSet = JWKSet::createFromJson($jwks);
@@ -476,15 +523,6 @@ class JwtVerifierMiddleware
         }
         $jwsVerifier = new JWSVerifier(new AlgorithmManager([new RS256()]));
         return $jwsVerifier->verifyWithKeySet($jwt, new JWKSet([$jwkSet->get($kid)]), 0);
-    }
-
-    private function getJwks(string $jwksUrl): string
-    {
-        if ($jwksUrl === '') {
-            throw new \RuntimeException('JWKS URL is not configured');
-        }
-        $cached = $this->cache->get($this->jwksCacheKey($jwksUrl));
-        return is_string($cached) ? $cached : $this->fetchAndCacheJwks($jwksUrl);
     }
 
     /**

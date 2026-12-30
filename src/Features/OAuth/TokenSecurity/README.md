@@ -36,16 +36,18 @@ This context is the **cryptographic backbone** of the authorization server. It o
 - **`TokenStoreSqlAdapter`** — SQL persistence of signing keys (`_oauth_keys_storer`).
 - **`OpenSslKeyPairGenerator`** — RSA-4096 key pairs via the openssl extension.
 - **`TokenRevocationSqlAdapter`** — SQL-backed revocation blacklist.
+- **`OwnIssuerSigningKeys`** — `LocalSigningKeys` of the container: the JWKS this server publishes for one of its canonical issuers (`<base>/oauth/openid/<tenant>`), read through `PublishedJwks`. `JwtVerifierMiddleware` reads it for a token of this server whose `kid` is not in its downloaded JWKS, so a key that has just rotated in verifies at once instead of waiting up to a minute for the next download.
 - **`ReplayJtiSqlAdapter`** — SQL anti-replay store; the primary key `(tenant_id, client_id, purpose, jti)` makes the INSERT that ignores duplicates (`INSERT IGNORE` on MySQL, `ON CONFLICT DO NOTHING` on PostgreSQL, see `SqlDialect`) the atomic check.
 
 ### Driver (Inbound Adapters)
 
-- **`Rest/JwksController`** — `GET /oauth/openid/{tenant}/jwks` — exposes the tenant's public JWKS, cached per tenant.
+- **`Rest/JwksController`** — `GET /oauth/openid/{tenant}/jwks` — exposes the tenant's public JWKS (`PublishedJwks`).
 
 ### Application
 
 - **`DpopProofVerifier`** — Verifies a DPoP proof (RFC 9449 §4.3) and returns its key thumbprint: `typ: dpop+jwt`, RS256/ES256/PS256, a public RSA or EC `jwk` that signs it, `htm`/`htu` of the request (without query), `iat` within 60 s, `ath` of the access token sent with it, and a `jti` used once per key (`ReplayPurpose::Dpop`).
 - **`AccessTokenPolicy`** — The single verifier of access tokens of this server, used by UserInfo and introspection. `verify` is the Bearer scheme and refuses a token bound to a DPoP key (`cnf.jkt`, RFC 9449 §7.1; `JwtVerifierMiddleware` refuses it too); `verifyWithProof` needs the thumbprint of the proof that came with it; `verifyIgnoringBinding` is for introspection, which reports the binding. Every variant checks: signature and `at+jwt` purpose (with the tenant's own keys), canonical issuer of the consuming tenant, `aud` present and holding at least one accepted audience, `tenant` claim of that tenant (name or uid, never a `main` default) and `jti` not revoked. Only the verified claims are cached (≤ 300 s); issuer, audience, tenant, expiry and revocation are checked on every request.
+- **`PublishedJwks`** — The tenant's JWKS as JSON, cached for an hour under `KeyRotationService::jwksCacheKey`; the rotation deletes that entry whenever the tenant's keys change.
 - **`KeyRotationService`** — Provisions and rotates every tenant's keys from the scheduler (`rotateAll`, every 15 minutes) and when a tenant is created (`ProvisionTenantKeys` listener). It also implements `SigningKeyProvisioner`, the signer's fallback.
 
 ## Key Rotation Policy

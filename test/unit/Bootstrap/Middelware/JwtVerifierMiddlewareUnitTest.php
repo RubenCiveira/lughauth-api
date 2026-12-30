@@ -19,6 +19,7 @@ use Civi\Lughauth\Shared\AppConfig;
 use Civi\Lughauth\Shared\Context;
 use Civi\Lughauth\Shared\Exception\UnauthorizedException;
 use Civi\Lughauth\Shared\Security\Identity;
+use Civi\Lughauth\Shared\Security\LocalSigningKeys;
 use Civi\Lughauth\Shared\Security\MagicLinkService;
 use Civi\Lughauth\Bootstrap\Middleware\JwtVerifierMiddleware;
 use Civi\Lughauth\Shared\Security\AccessTokenClaims;
@@ -780,6 +781,111 @@ final class JwtVerifierMiddlewareUnitTest extends TestCase
         $this->assertSame([$url], $requested);
     }
 
+    /**
+     * A key that rotated in after the JWKS was downloaded, less than a minute ago, is read from
+     * the own keys when the issuer is this application: accepted at once, without a download.
+     */
+    public function testAKeyThatHasJustRotatedInIsReadFromTheOwnKeysWithoutWaiting(): void
+    {
+        $old = JWKFactory::createRSAKey(1024, ['use' => 'sig', 'alg' => 'RS256', 'kid' => 'k1']);
+        $new = JWKFactory::createRSAKey(1024, ['use' => 'sig', 'alg' => 'RS256', 'kid' => 'k2']);
+        $issuer = 'https://idp/oauth/openid/acme';
+        $requested = [];
+        $middleware = $this->issuerRootMiddleware(
+            [],
+            $requested,
+            cache: $this->justDownloaded($issuer . '/jwks', $this->jwksOf($old)),
+            localKeys: $this->ownKeys($issuer, $this->jwksOf($new)),
+        );
+
+        $middleware($this->request('Bearer ' . $this->jwt([...$this->claims(), 'iss' => $issuer], $new)), $this->handler());
+
+        $this->assertSame([], $requested);
+    }
+
+    public function testTheOwnKeysAreNotReadWhileTheCachedJwksVerifies(): void
+    {
+        $key = JWKFactory::createRSAKey(1024, ['use' => 'sig', 'alg' => 'RS256', 'kid' => 'k1']);
+        $issuer = 'https://idp/oauth/openid/acme';
+        $requested = [];
+        $asked = [];
+        $middleware = $this->issuerRootMiddleware(
+            [],
+            $requested,
+            cache: $this->justDownloaded($issuer . '/jwks', $this->jwksOf($key)),
+            localKeys: $this->ownKeys($issuer, $this->jwksOf($key), $asked),
+        );
+
+        $middleware($this->request('Bearer ' . $this->jwt([...$this->claims(), 'iss' => $issuer], $key)), $this->handler());
+
+        $this->assertSame([], $asked);
+    }
+
+    /** The own keys answer for their issuer: a kid they do not have is rejected without a download. */
+    public function testAKidTheOwnKeysDoNotHaveIsRejectedWithoutADownload(): void
+    {
+        $published = JWKFactory::createRSAKey(1024, ['use' => 'sig', 'alg' => 'RS256', 'kid' => 'k1']);
+        $unknown = JWKFactory::createRSAKey(1024, ['use' => 'sig', 'alg' => 'RS256', 'kid' => 'k9']);
+        $issuer = 'https://idp/oauth/openid/acme';
+        $requested = [];
+        $middleware = $this->issuerRootMiddleware(
+            [$issuer . '/jwks' => $this->jwksOf($unknown)],
+            $requested,
+            localKeys: $this->ownKeys($issuer, $this->jwksOf($published)),
+        );
+
+        try {
+            $middleware($this->request('Bearer ' . $this->jwt([...$this->claims(), 'iss' => $issuer], $unknown)), $this->handler());
+            $this->fail('A kid the issuer does not publish must be rejected');
+        } catch (UnauthorizedException) {
+            $this->assertSame([], $requested);
+        }
+    }
+
+    /** An issuer that is not this application keeps downloading its JWKS. */
+    public function testAnotherIssuerKeepsDownloadingItsJwks(): void
+    {
+        $key = JWKFactory::createRSAKey(1024, ['use' => 'sig', 'alg' => 'RS256', 'kid' => 'k1']);
+        $requested = [];
+        $middleware = $this->issuerRootMiddleware(
+            ['https://idp/oauth/openid/other/jwks' => $this->jwksOf($key)],
+            $requested,
+            localKeys: $this->ownKeys('https://idp/oauth/openid/acme', $this->jwksOf($key)),
+        );
+
+        $middleware($this->request('Bearer ' . $this->jwt([...$this->claims(), 'iss' => 'https://idp/oauth/openid/other'], $key)), $this->handler());
+
+        $this->assertSame(['https://idp/oauth/openid/other/jwks'], $requested);
+    }
+
+    /**
+     * A configured JWKS that is not the issuer's own one stays the only trusted source: the own
+     * keys are not read, even for a token that names this application as its issuer.
+     */
+    public function testAConfiguredJwksOfAnotherServerIsTheOnlyOneTrusted(): void
+    {
+        $old = JWKFactory::createRSAKey(1024, ['use' => 'sig', 'alg' => 'RS256', 'kid' => 'k1']);
+        $new = JWKFactory::createRSAKey(1024, ['use' => 'sig', 'alg' => 'RS256', 'kid' => 'k2']);
+        $issuer = 'https://idp/oauth/openid/acme';
+        $requested = [];
+        $asked = [];
+        $cache = new ArrayCache(['jwks.verify.publickey' => $this->jwksOf($old), 'jwks.verify.publickey.fetched' => '1']);
+        $middleware = $this->issuerRootMiddleware(
+            [],
+            $requested,
+            ['security.jwt.verify.publickey.location' => 'http://jwks'],
+            $cache,
+            $this->ownKeys($issuer, $this->jwksOf($new), $asked),
+        );
+
+        try {
+            $middleware($this->request('Bearer ' . $this->jwt([...$this->claims(), 'iss' => $issuer], $new)), $this->handler());
+            $this->fail('A key outside the configured JWKS must be rejected');
+        } catch (UnauthorizedException) {
+            $this->assertSame([], $asked);
+        }
+    }
+
     public function testRoutesThatVerifyTheirOwnBearerAreLeftAlone(): void
     {
         $route = $this->createStub(\Slim\Interfaces\RouteInterface::class);
@@ -917,7 +1023,7 @@ final class JwtVerifierMiddlewareUnitTest extends TestCase
      * @param array<string, string> $jwksByUrl
      * @param list<string> $requested
      */
-    private function issuerRootMiddleware(array $jwksByUrl, array &$requested, array $config = [], ?ArrayCache $cache = null): JwtVerifierMiddleware
+    private function issuerRootMiddleware(array $jwksByUrl, array &$requested, array $config = [], ?ArrayCache $cache = null, ?LocalSigningKeys $localKeys = null): JwtVerifierMiddleware
     {
         $_SERVER['REQUEST_URI'] = '/';
         $_SERVER['SERVER_NAME'] = 'host';
@@ -944,7 +1050,31 @@ final class JwtVerifierMiddlewareUnitTest extends TestCase
             $this->createStub(Context::class),
             $client,
             requestFactory: $requestFactory,
+            localKeys: $localKeys,
         );
+    }
+
+    /** Own keys of a single issuer: the given JWKS for it, null for any other issuer. */
+    private function ownKeys(string $issuer, string $jwks, array &$asked = []): LocalSigningKeys
+    {
+        return new class ($issuer, $jwks, $asked) implements LocalSigningKeys {
+            public function __construct(private readonly string $issuer, private readonly string $jwks, private array &$asked)
+            {
+            }
+
+            public function jwksOf(string $issuer): ?string
+            {
+                $this->asked[] = $issuer;
+                return $issuer === $this->issuer ? $this->jwks : null;
+            }
+        };
+    }
+
+    /** Cache holding a JWKS downloaded less than a minute ago: it cannot be downloaded again yet. */
+    private function justDownloaded(string $url, string $jwks): ArrayCache
+    {
+        $key = 'jwks.verify.' . hash('sha256', $url);
+        return new ArrayCache([$key => $jwks, $key . '.fetched' => '1']);
     }
 
     private function jwksOf($key): string
@@ -976,7 +1106,7 @@ final class JwtVerifierMiddlewareUnitTest extends TestCase
     /**
      * Ensures JWKS data is fetched and cached.
      */
-    public function testGetJwksFetchesFromClient(): void
+    public function testFetchAndCacheJwksFetchesFromClient(): void
     {
         /*
          * Arrange: configure cache and client with a JWKS response.
@@ -989,7 +1119,7 @@ final class JwtVerifierMiddlewareUnitTest extends TestCase
         $client->expects($this->once())->method('sendRequest')->willReturn($response);
 
         $middleware = $this->middleware(['security.jwt.verify.publickey.location' => 'http://jwks'], $cache, null, $client);
-        $method = new ReflectionMethod($middleware, 'getJwks');
+        $method = new ReflectionMethod($middleware, 'fetchAndCacheJwks');
 
         /*
          * Act: invoke the JWKS retrieval method.
@@ -1441,28 +1571,6 @@ final class JwtVerifierMiddlewareUnitTest extends TestCase
     }
 
     /**
-     * Ensures getJwks throws a RuntimeException when the JWKS URL is empty.
-     */
-    public function testGetJwksThrowsWhenUrlEmpty(): void
-    {
-        /*
-         * Arrange: create middleware with an empty JWKS URL.
-         */
-        $middleware = $this->middleware(['security.jwt.verify.publickey.location' => '']);
-        $method = new ReflectionMethod($middleware, 'getJwks');
-
-        /*
-         * Act: invoke getJwks with an empty URL.
-         */
-        $this->expectException(\RuntimeException::class);
-        $method->invoke($middleware, '');
-
-        /*
-         * Assert: verify a RuntimeException is thrown.
-         */
-    }
-
-    /**
      * Ensures fetchAndCacheJwks throws a RuntimeException when the JWKS URL is empty.
      */
     public function testFetchAndCacheJwksThrowsWhenUrlEmpty(): void
@@ -1535,6 +1643,7 @@ final class JwtVerifierMiddlewareUnitTest extends TestCase
         ?ClientInterface $client = null,
         ?MagicLinkService $magicLinkService = null,
         ?RequestFactoryInterface $requestFactory = null,
+        ?LocalSigningKeys $localKeys = null,
     ): JwtVerifierMiddleware {
         $config = new class ($configOverrides) extends AppConfig {
             public function __construct(private readonly array $overrides)
@@ -1561,7 +1670,7 @@ final class JwtVerifierMiddlewareUnitTest extends TestCase
         $client = $client ?? $this->createMock(ClientInterface::class);
         $magicLinkService = $magicLinkService ?? $this->createMock(MagicLinkService::class);
 
-        return new JwtVerifierMiddleware($config, $context, $cache, $requestFactory, $client, $magicLinkService, new \Slim\Psr7\Factory\StreamFactory());
+        return new JwtVerifierMiddleware($config, $context, $cache, $requestFactory, $client, $magicLinkService, new \Slim\Psr7\Factory\StreamFactory(), localKeys: $localKeys);
     }
 
     /** @return array<string, mixed> claims of a valid access token of the `main` tenant */

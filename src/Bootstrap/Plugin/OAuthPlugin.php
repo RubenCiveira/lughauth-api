@@ -35,6 +35,8 @@ use Civi\Lughauth\Features\OAuth\TokenSecurity\Infrastructure\Driven\JoseTokenSi
 use Civi\Lughauth\Features\OAuth\TokenSecurity\Application\KeyRotationService;
 use Civi\Lughauth\Features\OAuth\TokenSecurity\Application\Listener\ProvisionTenantKeys;
 use Civi\Lughauth\Bootstrap\Middleware\JwtVerifierMiddleware;
+use Civi\Lughauth\Features\OAuth\TokenSecurity\Infrastructure\Driven\OwnIssuerSigningKeys;
+use Civi\Lughauth\Shared\Security\LocalSigningKeys;
 use Civi\Lughauth\Features\OAuth\TokenSecurity\Domain\Gateway\KeyPairGenerator;
 use Civi\Lughauth\Features\OAuth\TokenSecurity\Domain\Gateway\SigningKeyProvisioner;
 use Civi\Lughauth\Features\OAuth\TokenSecurity\Infrastructure\Driven\OpenSslKeyPairGenerator;
@@ -184,6 +186,11 @@ class OAuthPlugin extends MicroPlugin
         $def[SessionSsoTtlGateway::class] = \DI\autowire(TenantConfigSessionSsoTtlAdapter::class);
         $def[KeyPairGenerator::class] = \DI\autowire(OpenSslKeyPairGenerator::class);
         $def[SigningKeyProvisioner::class] = \DI\get(KeyRotationService::class);
+        // A token of this same server is verified with its own published keys when its kid is not
+        // in the downloaded JWKS yet: a key that has just rotated in signs without a minute's wait.
+        $def[LocalSigningKeys::class] = \DI\autowire(OwnIssuerSigningKeys::class);
+        $def[JwtVerifierMiddleware::class] = \DI\autowire()
+            ->constructorParameter('localKeys', \DI\get(LocalSigningKeys::class));
         $def[UserMfaGateway::class] = \DI\autowire(UserMfaAdapter::class);
         $def[DelegateLoginGateway::class] = \DI\autowire(DelegateLoginAdapter::class);
         $def[FederatedIdentityGateway::class] = \DI\autowire(FederatedIdentityAdapter::class);
