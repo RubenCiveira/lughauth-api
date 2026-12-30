@@ -83,7 +83,29 @@ class Install
         }
         self::openApi();
         self::compileDi();
+        self::compileContainer();
         echo "==== Borrar flags\n";
+    }
+
+    /**
+     * With app.container.compiled (APP_CONTAINER_COMPILED=true, set for a deployment and not in a
+     * development copy) the DI container is compiled now, into var/compiled, by building once the
+     * application of public/index.php: a definition that cannot be compiled fails the install
+     * (and the deployment) instead of the first request. Without it nothing is compiled and the
+     * code is read as it is on every request.
+     */
+    private static function compileContainer(): void
+    {
+        if (!(new AppConfig())->is('app.container.compiled', false)) {
+            return;
+        }
+        echo "==== Compiling the DI container\n";
+        if (!defined('MICRO_COMPILE_ONLY')) {
+            define('MICRO_COMPILE_ONLY', true);
+        }
+        $_SERVER['SCRIPT_NAME'] = $_SERVER['SCRIPT_NAME'] ?? '/index.php';
+        require __DIR__ . '/../../public/index.php';
+        echo " - Compiled container in " . realpath(__DIR__ . '/../../var/compiled') . "\n";
     }
 
     private static function openApi(): void

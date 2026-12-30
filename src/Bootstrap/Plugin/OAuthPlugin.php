@@ -215,7 +215,7 @@ class OAuthPlugin extends MicroPlugin
         $def[PasskeyNoticeGateway::class] = \DI\autowire(PasskeyNoticeMailAdapter::class);
         $def[MagicLinkEnabledGateway::class] = \DI\autowire(MagicLinkEnabledAdapter::class);
         $def[InvitationResendUsecase::class] = \DI\autowire()
-            ->constructorParameter('baseUrl', \DI\factory(fn (Context $ctx): string => $ctx->getBaseUrl()));
+            ->constructorParameter('baseUrl', \DI\factory(static fn (Context $ctx): string => $ctx->getBaseUrl()));
         $def[UserInvitationQueryGateway::class] = \DI\autowire(UserInvitationQueryAdapter::class);
         $def[UserInvitationMailGateway::class] = \DI\autowire(UserInvitationMailAdapter::class);
         $def[UserInvitationSessionGateway::class] = \DI\autowire(UserInvitationSessionAdapter::class);
@@ -231,7 +231,7 @@ class OAuthPlugin extends MicroPlugin
             $def[$subjectAware] = \DI\autowire()->constructorParameter('subjects', \DI\get(SubjectResolver::class));
         }
         $def[MtlsDiscoveryContributor::class] = \DI\autowire()
-            ->constructorParameter('mtlsBaseUrl', \DI\factory(fn (AppConfig $config): ?string => $config->get('app.oauth.mtls-base-url')));
+            ->constructorParameter('mtlsBaseUrl', \DI\factory(static fn (AppConfig $config): ?string => $config->get('app.oauth.mtls-base-url')));
         $def[OpenIdConfigurationController::class] = \DI\autowire()
             ->constructorParameter('contributors', [\DI\get(MtlsDiscoveryContributor::class)])
             ->constructorParameter('subjects', \DI\get(SubjectResolver::class));

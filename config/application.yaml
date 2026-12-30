@@ -16,6 +16,11 @@ app:
     telemetry: true
     audit: true
     management: true
+  container:
+    # Compiles the DI container into var/compiled (APP_CONTAINER_COMPILED=true): composer install
+    # (Install) compiles it and clears the previous one. For a deployment only: edited code is not
+    # seen until the next install, so a development copy leaves it off.
+    compiled: false
   log:
     # Minimum level: debug in the dev and test profiles, info otherwise (APP_LOG_LEVEL).
     # level: info

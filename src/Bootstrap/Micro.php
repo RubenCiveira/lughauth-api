@@ -7,8 +7,6 @@ namespace Civi\Lughauth\Bootstrap;
 
 use PDO;
 use Exception;
-use DateInterval;
-use DI\Container;
 use DI\ContainerBuilder;
 use Psr\Container\ContainerInterface;
 use Psr\EventDispatcher\EventDispatcherInterface;
@@ -24,57 +22,24 @@ use Slim\App;
 use Slim\Psr7\Response;
 use Slim\Factory\AppFactory;
 use Slim\Middleware\ErrorMiddleware;
-use GuzzleHttp\Client;
-use Monolog\Level;
-use Monolog\Logger;
-use Monolog\Handler\StreamHandler;
-use Monolog\Formatter\JsonFormatter;
-use Nimbly\Capsule\Factory\RequestFactory;
-use Nimbly\Capsule\Factory\StreamFactory;
 use Prometheus\CollectorRegistry;
-use Prometheus\Storage\PDO as StoragePDO;
-use Prometheus\Storage\Redis as StorageRedis;
 use OpenTelemetry\API\Trace\TracerInterface;
-use OpenTelemetry\Contrib\Otlp\SpanExporter;
-use OpenTelemetry\SDK\Common\Export\Http\PsrTransportFactory;
 use OpenTelemetry\SDK\Trace\SpanExporterInterface;
-use OpenTelemetry\SDK\Common\Attribute\Attributes;
-use OpenTelemetry\SDK\Resource\ResourceInfo;
-use OpenTelemetry\SDK\Trace\TracerProviderBuilder;
-use OpenTelemetry\SDK\Trace\Sampler\AlwaysOnSampler;
-use OpenTelemetry\SDK\Trace\Sampler\ParentBased;
-use OpenTelemetry\SDK\Trace\Sampler\TraceIdRatioBasedSampler;
-use OpenTelemetry\SDK\Trace\SamplerInterface;
-use Symfony\Component\Cache\Adapter\FilesystemAdapter;
-use Symfony\Component\Cache\Adapter\RedisAdapter;
-use Symfony\Component\Cache\Psr16Cache;
 use Symfony\Component\Lock\LockFactory;
-use Civi\Lughauth\Shared\Infrastructure\Lock\NamespacedLockFactory;
-use Symfony\Component\Lock\Store\FlockStore;
-use Symfony\Component\Lock\Store\RedisStore;
-use Symfony\Component\RateLimiter\Storage\CacheStorage;
 use Symfony\Component\RateLimiter\Storage\StorageInterface;
 use Civi\Lughauth\Shared\AppConfig;
-use Civi\Lughauth\Shared\RuntimeProfile;
-use Civi\Lughauth\Shared\Context;
 use Civi\Lughauth\Shared\Event\EventListenersRegistrarInterface;
-use Civi\Lughauth\Shared\Infrastructure\Audit\AuditablePdoWrapper;
 use Civi\Lughauth\Shared\Infrastructure\Audit\AuditContext;
 use Civi\Lughauth\Shared\Infrastructure\Audit\AuditMiddleware;
 use Civi\Lughauth\Shared\Infrastructure\Audit\AuditQueryService;
 use Civi\Lughauth\Bootstrap\Middleware\JwtVerifierMiddleware;
 use Civi\Lughauth\Bootstrap\Middleware\CorsMiddleware;
 use Civi\Lughauth\Shared\Infrastructure\Event\EventBus;
-use Civi\Lughauth\Shared\Infrastructure\Log\MonologGzipRotatingFileHandler;
-use Civi\Lughauth\Shared\Infrastructure\Log\SpanJsonGzipRotatingFileExporter;
-use Civi\Lughauth\Shared\Infrastructure\Log\TraceContextProcessor;
 use Civi\Lughauth\Bootstrap\Middleware\AccessControlMiddleware;
 use Civi\Lughauth\Bootstrap\Middleware\HttpCompressionMiddleware;
-use Civi\Lughauth\Bootstrap\Middleware\Metrics\FixedIntervalWindowPolicy;
 use Civi\Lughauth\Bootstrap\Middleware\Metrics\MetricsFS;
 use Civi\Lughauth\Bootstrap\Middleware\Metrics\TimeWindowPolicy;
 use Civi\Lughauth\Bootstrap\Middleware\PrometheusMetricMiddleware;
-use Civi\Lughauth\Bootstrap\Middleware\Rate\PdoRateLimiterStorage;
 use Civi\Lughauth\Bootstrap\Middleware\RateLimitMiddleware;
 use Civi\Lughauth\Bootstrap\Middleware\TelemetrySpanMiddleware;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
@@ -85,8 +50,6 @@ use Civi\Lughauth\Shared\Infrastructure\TemplateMapper;
 use Civi\Lughauth\Shared\Security\SecurityPlugin;
 use Civi\Lughauth\Bootstrap\Plugin\ErrorsPlugin;
 use Civi\Lughauth\Bootstrap\Plugin\ManagementPlugin;
-use Civi\Lughauth\Bootstrap\Provider\Telemetry\InjectResourceAttrsProcessor;
-use Civi\Lughauth\Bootstrap\Provider\Telemetry\BufferedSpanExporter;
 use Civi\Lughauth\Shared\Security\AcrValues;
 
 /**
@@ -135,6 +98,12 @@ class Micro
     /** @var ContainerInterface|null The built dependency injection container. */
     public ?ContainerInterface $container = null;
 
+    /**
+     * Entry with the folder of the runtime files (var): the factories of {@see MicroFactories} get
+     * it as a parameter, so a subclass that moves it ({@see storeDir()}) moves them too.
+     */
+    public const VAR_DIR = 'micro.var-dir';
+
     /** @var ErrorMiddleware|null The Slim error handling middleware. */
     public ?ErrorMiddleware $errorHandler = null;
 
@@ -171,14 +140,14 @@ class Micro
         } else {
             $defs = [];
         }
-        $defs[AppConfig::class] = $this->config;
+        // AppConfig, MicroConfig and the builder are objects already built: they go to the container
+        // with set() once it is built, as a compiled container holds no objects in its definitions.
+        $defs[self::VAR_DIR] = $this->storeDir('');
         // acr values agreed with other identity providers and relying parties (task 067).
         $defs[AcrValues::class] = \DI\factory([AcrValues::class, 'fromConfig']);
-        $defs[MicroConfig::class] = $this->definition;
         if ($this->definition->withAudit) {
             $this->withAudit($defs);
         }
-        $this->withContainer($defs, $depenencies);
         $this->withRedis($defs);
         $this->withCache($defs);
         $this->withLock($defs);
@@ -208,7 +177,17 @@ class Micro
         $depenencies->addDefinitions($defs);
         $depenencies->useAutowiring(true);
         $depenencies->useAttributes(true);
+        if ($this->config->is('app.container.compiled', false)) {
+            // Opt-in (APP_CONTAINER_COMPILED=true, for a deployment): the definitions are compiled to
+            // var/compiled once and read from there. Code edited in place is not seen until that
+            // folder is removed (Install does it on every composer install), so a development copy
+            // leaves it off.
+            $depenencies->enableCompilation($this->storeDir('compiled'));
+        }
         $container = $depenencies->build();
+        $container->set(AppConfig::class, $this->config);
+        $container->set(MicroConfig::class, $this->definition);
+        $container->set(ContainerBuilder::class, $depenencies);
 
         AppFactory::setContainer($container);
         $this->app = AppFactory::create();
@@ -325,6 +304,12 @@ class Micro
         $vardir = rtrim($this->storeDir(''), '/').'/';
         if (!is_dir($vardir)) {
             mkdir($vardir, 0777, true);
+        }
+        if (defined('MICRO_COMPILE_ONLY')) {
+            // Install compiles the container (app.container.compiled) by building the application of
+            // public/index.php once: no request is answered and no startup task runs.
+            $this->build();
+            return;
         }
         try {
             $this->build();
@@ -454,177 +439,43 @@ class Micro
 
     private function withTelementry(array &$def): void
     {
-        $def[SpanExporterInterface::class] = function (AppConfig $config): SpanExporterInterface {
-            $name = $config->name;
-            $endpoint = $config->get("app.telemetry.collector.url");
-            if ($endpoint) {
-                // OTLP over HTTP with protobuf (port 4318, path /v1/traces). Headers, for a collector
-                // that asks for credentials: "Name=value,Other=value", as OTEL_EXPORTER_OTLP_HEADERS.
-                $transport = (new PsrTransportFactory())->create(
-                    endpoint: $endpoint,
-                    contentType: 'application/x-protobuf',
-                    headers: self::collectorHeaders((string) $config->get('app.telemetry.collector.headers', '')),
-                    // A collector that does not answer holds the FPM worker after the response: keep
-                    // the wait short (the library default is 10 s and 3 retries).
-                    timeout: (float) $config->get('app.telemetry.collector.timeout', 2.0),
-                    maxRetries: (int) $config->get('app.telemetry.collector.max-retries', 1)
-                );
-                // One request to the collector per API request, not one per span.
-                $exporter = new BufferedSpanExporter(new SpanExporter($transport));
-            } else {
-                $base = $config->get('app.telemetry.exporter.path', $this->storeDir('trace'));
-                if (!is_dir($base)) {
-                    mkdir($base, 0777, true);
-                }
-                $segment = (int) ((float) $config->get('app.telemetry.exporter.segment-mb', 16) * 1024 * 1024);
-                $exporter = new SpanJsonGzipRotatingFileExporter($base . '/' . $name . '-telemetry.json', 10, segmentBytes: $segment);
-            }
-            return $exporter;
-        };
-        $def[TracerInterface::class] = function (SpanExporterInterface $exporter, AppConfig $config, Context $context): TracerInterface {
-            $resource = ResourceInfo::create(Attributes::create([
-                'service.name'        => (string) $config->get('app.name', 'php-service'),
-                'service.namespace'   => (string) $config->get('app.telemetry.service-namespace', ''),
-                'service.version'     => (string) $config->get('app.version', '1'),
-                'service.instance.id' => php_uname('n') . '-' . (string) getmypid(),
-                'deployment.environment' => RuntimeProfile::of($config),
-            ]));
-            $processor = new InjectResourceAttrsProcessor($exporter, $context);
-            $provider = (new TracerProviderBuilder())
-                ->setResource($resource)
-                ->setSampler(self::traceSampler($config))
-                ->addSpanProcessor($processor)
-                ->build();
-            return $provider->getTracer($config->get('app.name', 'php-service') . '_' . $config->get('app.version', '1'));
-        };
-    }
-
-    /**
-     * Which traces are recorded: app.telemetry.sample-ratio (APP_TELEMETRY_SAMPLE_RATIO) of them,
-     * 1 (every one) when unset. A trace left out costs almost nothing: its spans are not recorded
-     * nor exported. A parent that comes as not sampled (traceparent flags 00) is not recorded; one
-     * that comes as sampled (the front sends it on every request) goes through the same ratio, so
-     * the cost of the server stays the one configured here: the ratio decides by the trace id, and
-     * a front with the same ratio keeps most of both halves of its traces.
-     */
-    private static function traceSampler(AppConfig $config): SamplerInterface
-    {
-        $ratio = (float) $config->get('app.telemetry.sample-ratio', 1);
-        if ($ratio >= 1) {
-            return new ParentBased(new AlwaysOnSampler());
-        }
-        $sampler = new TraceIdRatioBasedSampler(max(0.0, $ratio));
-        return new ParentBased($sampler, $sampler);
+        $def[SpanExporterInterface::class] = \DI\factory([MicroFactories::class, 'spanExporter'])->parameter('varDir', \DI\get(self::VAR_DIR));
+        $def[TracerInterface::class] = \DI\factory([MicroFactories::class, 'tracer']);
     }
 
     private function withRate(array &$def): void
     {
-        $def[StorageInterface::class] = function (ContainerInterface $container, AppConfig $conf): StorageInterface {
-            if ("redis" === $conf->get("app.state.vault.engine")) {
-                return new CacheStorage(new RedisAdapter($container->get(\Redis::class), self::cacheNamespace($conf) . '.rate'));
-            } else {
-                return new PdoRateLimiterStorage($container->get(PDO::class));
-            }
-        };
+        $def[StorageInterface::class] = \DI\factory([MicroFactories::class, 'rateStorage']);
     }
 
     private function withMetrics(array &$def): void
     {
-        $def[MetricsFS::class] = function (): MetricsFS {
-            $base = $this->storeDir('history-metrics');
-            return new MetricsFS($base);
-        };
-        $def[TimeWindowPolicy::class] = function (): TimeWindowPolicy {
-            $base = $this->storeDir('history-metrics/lock');
-            return new FixedIntervalWindowPolicy($base);
-        };
-        $def[CollectorRegistry::class] = function (ContainerInterface $container, AppConfig $conf): CollectorRegistry {
-            if ("redis" === $conf->get("app.state.vault.engine")) {
-                StorageRedis::setPrefix(self::cacheNamespace($conf) . ':PROMETHEUS_');
-                $storage = StorageRedis::fromExistingConnection($container->get(\Redis::class));
-            } else {
-                $storage = new StoragePDO($container->get(PDO::class), '_prometheus_');
-            }
-            return new CollectorRegistry($storage);
-        };
+        $def[MetricsFS::class] = \DI\factory([MicroFactories::class, 'metricsFs'])->parameter('varDir', \DI\get(self::VAR_DIR));
+        $def[TimeWindowPolicy::class] = \DI\factory([MicroFactories::class, 'timeWindowPolicy'])->parameter('varDir', \DI\get(self::VAR_DIR));
+        $def[CollectorRegistry::class] = \DI\factory([MicroFactories::class, 'collectorRegistry']);
     }
 
     private function withAudit(array &$def): void
     {
         $def[AuditContext::class] = \DI\autowire(AuditContext::class);
-        $def[AuditMiddleware::class] = function (Container $container, Context $appContext, AppConfig $conf): AuditMiddleware {
-            // The connection opens only when the request writes an audit record or purges.
-            $pdo = fn (): PDO => $container->get('DIRECT_PDO');
-            $context = $container->get(AuditContext::class);
-            return new AuditMiddleware($pdo, $context, $appContext, $conf, $container->get(LockFactory::class));
-        };
-        $def[AuditQueryService::class] = function (Container $container): AuditQueryService {
-            $pdo = fn (): PDO => $container->get('DIRECT_PDO');
-            return new AuditQueryService($pdo);
-        };
-    }
-
-    private function withContainer(array &$def, ContainerBuilder $builder): void
-    {
-        $def[ContainerBuilder::class] = $builder;
+        $def[AuditMiddleware::class] = \DI\factory([MicroFactories::class, 'auditMiddleware']);
+        $def[AuditQueryService::class] = \DI\factory([MicroFactories::class, 'auditQueryService']);
     }
 
     private function withCache(array &$def): void
     {
-        $def[CacheInterface::class] = function (ContainerInterface $container, AppConfig $conf): CacheInterface {
-            if ("redis" === $conf->get("app.state.vault.engine")) {
-                $interval = new DateInterval($conf->get('app.cache.lifetime', 'PT2H'));
-                $now = new \DateTimeImmutable();
-                $future = $now->add($interval);
-                $defaultLifetime = $future->getTimestamp() - $now->getTimestamp();
-                return new Psr16Cache(new RedisAdapter($container->get(\Redis::class), self::cacheNamespace($conf), $defaultLifetime));
-            } else {
-                $dir = $this->storeDir('cache');
-                if (!is_dir($dir)) {
-                    mkdir($dir, 0777, true);
-                }
-                return new Psr16Cache(new FilesystemAdapter('', 0, $dir));
-            }
-        };
+        $def[CacheInterface::class] = \DI\factory([MicroFactories::class, 'cache'])->parameter('varDir', \DI\get(self::VAR_DIR));
     }
 
     private function withDatabase(array &$def): void
     {
         $definition = $this->definition ?? new MicroConfig();
         if ($definition->withAudit) {
-            $def['DIRECT_PDO'] = function (AppConfig $config): PDO {
-                return new PDO($config->get('database.url'), $config->get('database.username'), $config->get('database.password'), self::pdoOptions($config, 'direct'));
-            };
-            $def[PDO::class] = function (Container $container, AppConfig $config): PDO {
-                $context = $container->get(AuditContext::class);
-                return new AuditablePdoWrapper($context, $config->get('database.url'), $config->get('database.username'), $config->get('database.password'), self::pdoOptions($config));
-            };
+            $def['DIRECT_PDO'] = \DI\factory([MicroFactories::class, 'directPdo']);
+            $def[PDO::class] = \DI\factory([MicroFactories::class, 'auditedPdo']);
         } else {
-            $def[PDO::class] = function (AppConfig $config): PDO {
-                return new PDO($config->get('database.url'), $config->get('database.username'), $config->get('database.password'), self::pdoOptions($config));
-            };
+            $def[PDO::class] = \DI\factory([MicroFactories::class, 'pdo']);
         }
-    }
-
-    /**
-     * Options of the plain connections. With database.persistent each FPM worker keeps its connection
-     * between requests instead of opening one per request (as a pool would): fewer handshakes and no
-     * sockets in TIME_WAIT under load. It applies to the audited connection too (its statement class goes
-     * with each prepare). PHP shares a persistent connection among the PDOs of the same dsn, user and
-     * password, so DIRECT_PDO, which writes the audit apart from the work of the request, names its own
-     * pool: with the audit on, a worker may keep two connections (count them in max_connections).
-     * A persistent connection keeps its session state: whatever a request leaves open (a transaction, a
-     * session variable) reaches the next one of that worker.
-     *
-     * @return array<int, mixed>
-     */
-    private static function pdoOptions(AppConfig $config, ?string $pool = null): array
-    {
-        $options = [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION];
-        if ($config->is('database.persistent', false)) {
-            $options[PDO::ATTR_PERSISTENT] = $pool ?? true;
-        }
-        return $options;
     }
 
     /**
@@ -664,63 +515,19 @@ class Micro
         return '' === $base ? $installation : $base . '_' . $installation;
     }
 
-    /**
-     * One redis connection per request, shared by the cache, the locks, the rate limiter and the
-     * metrics (each used to open its own, to localhost). Host and port come from app.state.redis;
-     * with app.state.redis.persistent each FPM worker keeps it between requests.
-     */
     private function withRedis(array &$def): void
     {
-        $def[\Redis::class] = function (AppConfig $conf): \Redis {
-            $redis = new \Redis();
-            $host = (string) $conf->get('app.state.redis.host', '127.0.0.1');
-            $port = (int) $conf->get('app.state.redis.port', 6379);
-            $timeout = (float) $conf->get('app.state.redis.timeout', 2.0);
-            if ($conf->is('app.state.redis.persistent', false)) {
-                $redis->pconnect($host, $port, $timeout);
-            } else {
-                $redis->connect($host, $port, $timeout);
-            }
-            $password = (string) $conf->get('app.state.redis.password', '');
-            if ('' !== $password) {
-                $redis->auth($password);
-            }
-            return $redis;
-        };
+        $def[\Redis::class] = \DI\factory([MicroFactories::class, 'redis']);
     }
 
     private function withLock(array &$def): void
     {
-        $def[LockFactory::class] = function (ContainerInterface $container, AppConfig $conf): LockFactory {
-            if ("redis" === $conf->get("app.state.vault.engine")) {
-                return new NamespacedLockFactory(new RedisStore($container->get(\Redis::class)), self::cacheNamespace($conf));
-            }
-            return new LockFactory(new FlockStore());
-        };
+        $def[LockFactory::class] = \DI\factory([MicroFactories::class, 'lockFactory']);
     }
 
     private function withLogging(array &$def): void
     {
-        $def[LoggerInterface::class] = function (AppConfig $config, TraceContextProcessor $tracer): LoggerInterface {
-            $name = $config->name;
-            // DEBUG only in the dev and test profiles: every list writes several debug lines.
-            $level = Level::fromName((string) $config->get('app.log.level', $config->develop ? 'debug' : 'info'));
-            if ('stderr' === $config->get('app.log.target', 'file')) {
-                // Containers: FPM collects it (catch_workers_output) and no file is opened.
-                $handler = new StreamHandler('php://stderr', $level);
-            } else {
-                $base = $this->storeDir('log');
-                if (!is_dir($base)) {
-                    mkdir($base, 0777, true);
-                }
-                $segment = (int) ((float) $config->get('app.log.segment-mb', 16) * 1024 * 1024);
-                $handler = new MonologGzipRotatingFileHandler($base . "/".$name.".jsonl", 10, $level, segmentBytes: $segment);
-            }
-            $handler->setFormatter(new JsonFormatter(JsonFormatter::BATCH_MODE_NEWLINES));
-            $logger = new Logger($name, [$handler]);
-            $logger->pushProcessor($tracer);
-            return $logger;
-        };
+        $def[LoggerInterface::class] = \DI\factory([MicroFactories::class, 'logger'])->parameter('varDir', \DI\get(self::VAR_DIR));
     }
 
     protected function storeDir(string $path): string
@@ -732,29 +539,15 @@ class Micro
 
     private function withEventBus(array &$def): void
     {
-        $def[EventDispatcherInterface::class] = function (EventBus $bus): EventDispatcherInterface {
-            return $bus->dispacher;
-        };
-        $def[EventListenersRegistrarInterface::class] = function (EventBus $bus): EventListenersRegistrarInterface {
-            return $bus;
-        };
+        $def[EventDispatcherInterface::class] = \DI\factory([MicroFactories::class, 'eventDispatcher']);
+        $def[EventListenersRegistrarInterface::class] = \DI\factory([MicroFactories::class, 'eventRegistrar']);
     }
 
     private function withHttpClient(array &$def): void
     {
-        $def[RequestFactoryInterface::class] = function (): RequestFactoryInterface {
-            return new RequestFactory();
-        };
-        $def[StreamFactoryInterface::class] = function (): StreamFactoryInterface {
-            return new StreamFactory();
-        };
-        $def[ClientInterface::class]  = function (): ClientInterface {
-            return new Client([
-                'max_duration' => 10, // Establece un tiempo máximo para la solicitud
-                'timeout' => 10.0,    // Timeout para la espera de respuesta del servidor
-                'http_version' => '1.0', // Prueba especificar HTTP/1.1 explícitamente
-            ]);
-        };
+        $def[RequestFactoryInterface::class] = \DI\factory([MicroFactories::class, 'requestFactory']);
+        $def[StreamFactoryInterface::class] = \DI\factory([MicroFactories::class, 'streamFactory']);
+        $def[ClientInterface::class] = \DI\factory([MicroFactories::class, 'httpClient']);
     }
 
     private function registerManagers(App $app, ContainerInterface $container): void
