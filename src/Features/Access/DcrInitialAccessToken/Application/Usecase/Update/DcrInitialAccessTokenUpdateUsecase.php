@@ -15,6 +15,8 @@ use Civi\Lughauth\Features\Access\DcrInitialAccessToken\Application\Service\Visi
 use Civi\Lughauth\Features\Access\DcrInitialAccessToken\Domain\Gateway\DcrInitialAccessTokenCommandRepositoryGateway;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
 use Civi\Lughauth\Shared\Observability\TracerAwareTrait;
+use Civi\Lughauth\Features\Access\DcrInitialAccessToken\Application\Usecase\BulkEdit\DcrInitialAccessTokenBulkEditChanges;
+use Civi\Lughauth\Shared\Exception\ConstraintException;
 
 class DcrInitialAccessTokenUpdateUsecase
 {
@@ -73,6 +75,44 @@ class DcrInitialAccessTokenUpdateUsecase
             $enriched = $this->dispatcher->dispatch(new DcrInitialAccessTokenUpdateEnrich($params, $original, $attributes));
             $input = $enriched->getEnrichedAttributes();
             $modified = $original->update($input);
+            $result = $this->writer->update($original, $modified);
+            $output = $this->visibility->copyWithHidden($this->visibility->prepareVisibleData($result));
+            return new DcrInitialAccessTokenUpdateResult($output);
+        } catch (Throwable $ex) {
+            $span->recordException($ex);
+            throw $ex;
+        } finally {
+            $span->end();
+        }
+    }
+    /**
+     * Applies the changes of a bulk edit to one item.
+     *
+     * @throws ConstraintException `fixed-fields` when a changed field cannot be edited in the item.
+     */
+    public function bulkUpdate(string $uid, DcrInitialAccessTokenBulkEditChanges $changes): DcrInitialAccessTokenUpdateResult
+    {
+        $this->logDebug("Run bulk update usecase for Dcr initial access token");
+        $span = $this->startSpan("Run bulk update usecase for Dcr initial access token");
+        try {
+            $ref = new DcrInitialAccessTokenRef($uid);
+            $allow = $this->allowUpdate($ref);
+            if (!$allow->allowed) {
+                throw new UnauthorizedException($allow->reason ?? 'Not allowed to update Dcr initial access token');
+            }
+            if (!$original = $this->visibility->retrieveVisibleForUpdate($ref)) {
+                throw new NotFoundException($uid);
+            }
+            $fixed = array_values(array_intersect($changes->fields(), $this->visibility->fieldsToFix($ref)));
+            if ($fixed) {
+                throw ConstraintException::ofError('fixed-fields', $fixed, array_fill(0, count($fixed), ''));
+            }
+            $attributes = $changes->applyTo($original);
+            $params = new DcrInitialAccessTokenUpdateParams($attributes);
+            $this->dispatcher->dispatch(new DcrInitialAccessTokenUpdateCheck($params, $original));
+            $attributes = $this->visibility->copyWithFixed($attributes);
+            $enriched = $this->dispatcher->dispatch(new DcrInitialAccessTokenUpdateEnrich($params, $original, $attributes));
+            $modified = $original->update($enriched->getEnrichedAttributes());
             $result = $this->writer->update($original, $modified);
             $output = $this->visibility->copyWithHidden($this->visibility->prepareVisibleData($result));
             return new DcrInitialAccessTokenUpdateResult($output);

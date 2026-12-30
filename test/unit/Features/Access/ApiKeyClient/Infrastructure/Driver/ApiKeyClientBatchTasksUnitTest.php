@@ -27,6 +27,10 @@ use Civi\Lughauth\Features\Access\ApiKeyClient\Infrastructure\Driver\Batch\ApiKe
 use Civi\Lughauth\Features\Access\ApiKeyClient\Infrastructure\Driver\Batch\ApiKeyClientTaskDelete;
 use Civi\Lughauth\Features\Access\ApiKeyClient\Infrastructure\Driver\Batch\ApiKeyClientTaskEnable;
 use Civi\Lughauth\Features\Access\ApiKeyClient\Infrastructure\Driver\Batch\ApiKeyClientTaskDisable;
+use Civi\Lughauth\Features\Access\ApiKeyClient\Infrastructure\Driver\Batch\ApiKeyClientTaskBulkEdit;
+use Civi\Lughauth\Features\Access\ApiKeyClient\Application\Usecase\BulkEdit\ApiKeyClientBulkEditChanges;
+use Civi\Lughauth\Features\Access\ApiKeyClient\Domain\ApiKeyClientRef;
+use Civi\Lughauth\Shared\Exception\ConstraintException;
 
 #[AllowMockObjectsWithoutExpectations]
 final class ApiKeyClientBatchTasksUnitTest extends TestCase
@@ -119,7 +123,8 @@ final class ApiKeyClientBatchTasksUnitTest extends TestCase
         $args = [];
         foreach ((new \ReflectionMethod($type, '__construct'))->getParameters() as $param) {
             $dependency = (string) $param->getType();
-            $args[] = str_ends_with($dependency, 'Usecase') ? $this->usecase($dependency) : $this->build($dependency);
+            $args[] = SqlTemplate::class === $dependency ? new SqlTemplate($this->pdo)
+              : (str_ends_with($dependency, 'Usecase') ? $this->usecase($dependency) : $this->build($dependency));
         }
         return new $type(...$args);
     }
@@ -269,5 +274,96 @@ final class ApiKeyClientBatchTasksUnitTest extends TestCase
         $expected = [$one->uid(), $other->uid()];
         sort($expected);
         $this->assertSame($expected, $uids);
+    }
+
+    public function test_bulk_edit_task_changes_every_entity_of_the_query(): void
+    {
+        // @Arrange
+        $one = $this->writer->create(new ApiKeyClient(
+            uid: 'one',
+            code: 'one',
+            key: 'hmac-sha256:p1:cypher',
+            enabled: true,
+            scopes: 'one',
+            version: 1,
+        ));
+        $other = $this->writer->create(new ApiKeyClient(
+            uid: 'other',
+            code: 'other',
+            key: 'hmac-sha256:p1:ocyphered',
+            enabled: false,
+            scopes: 'other',
+            version: 2,
+        ));
+        $values = new ApiKeyClient(
+            uid: 'other',
+            code: 'other',
+            key: 'hmac-sha256:p1:ocyphered',
+            enabled: false,
+            scopes: 'other',
+            version: 2,
+        );
+        $changes = ApiKeyClientBulkEditChanges::parse([['field' => 'scopes', 'operation' => 'replace', 'value' => $values->getScopes()]]);
+
+        // @Act
+        $processed = $this->runTask(ApiKeyClientTaskBulkEdit::class, ['filter' => new ApiKeyClientFilter(), 'changes' => $changes]);
+
+        // @Assert
+        $this->assertCount(2, $processed);
+        foreach ([$one, $other] as $item) {
+            $changed = $this->reader->resolve(new ApiKeyClientRef($item->uid()));
+            $this->assertEquals($values->getScopes(), $changed->getScopes());
+        }
+    }
+
+    public function test_bulk_edit_refuses_a_field_that_cannot_be_changed_in_bulk(): void
+    {
+        // @Arrange
+        $raw = [['field' => 'no-such-field', 'operation' => 'replace', 'value' => 'x']];
+
+        // @Act & Assert
+        $this->expectException(ConstraintException::class);
+        ApiKeyClientBulkEditChanges::parse($raw);
+    }
+
+    public function test_bulk_edit_prefix_is_computed_with_the_value_of_each_entity(): void
+    {
+        // @Arrange
+        $one = $this->writer->create(new ApiKeyClient(
+            uid: 'one',
+            code: 'one',
+            key: 'hmac-sha256:p1:cypher',
+            enabled: true,
+            scopes: 'one',
+            version: 1,
+        ));
+        $changes = ApiKeyClientBulkEditChanges::parse([['field' => 'scopes', 'operation' => 'prefix', 'value' => 'P-']]);
+
+        // @Act
+        $this->runTask(ApiKeyClientTaskBulkEdit::class, ['filter' => new ApiKeyClientFilter(), 'changes' => $changes]);
+
+        // @Assert
+        $changed = $this->reader->resolve(new ApiKeyClientRef($one->uid()));
+        $this->assertSame(null === $one->getScopes() ? null : 'P-' . $one->getScopes(), $changed->getScopes());
+    }
+
+    public function test_bulk_edit_clear_empties_an_optional_field(): void
+    {
+        // @Arrange
+        $one = $this->writer->create(new ApiKeyClient(
+            uid: 'one',
+            code: 'one',
+            key: 'hmac-sha256:p1:cypher',
+            enabled: true,
+            scopes: 'one',
+            version: 1,
+        ));
+        $changes = ApiKeyClientBulkEditChanges::parse([['field' => 'scopes', 'operation' => 'clear']]);
+
+        // @Act
+        $this->runTask(ApiKeyClientTaskBulkEdit::class, ['filter' => new ApiKeyClientFilter(), 'changes' => $changes]);
+
+        // @Assert
+        $this->assertNull($this->reader->resolve(new ApiKeyClientRef($one->uid()))->getScopes());
     }
 }

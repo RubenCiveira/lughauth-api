@@ -28,6 +28,10 @@ use Civi\Lughauth\Features\Identity\User\Domain\UserRef;
 use Civi\Lughauth\Features\Access\ResourceServer\Domain\ResourceServerRef;
 use Civi\Lughauth\Features\Access\OauthClient\Domain\OauthClientRef;
 use Civi\Lughauth\Features\Access\UserGroupMembership\Infrastructure\Driver\Batch\UserGroupMembershipTaskDelete;
+use Civi\Lughauth\Features\Access\UserGroupMembership\Infrastructure\Driver\Batch\UserGroupMembershipTaskBulkEdit;
+use Civi\Lughauth\Features\Access\UserGroupMembership\Application\Usecase\BulkEdit\UserGroupMembershipBulkEditChanges;
+use Civi\Lughauth\Features\Access\UserGroupMembership\Domain\UserGroupMembershipRef;
+use Civi\Lughauth\Shared\Exception\ConstraintException;
 
 #[AllowMockObjectsWithoutExpectations]
 final class UserGroupMembershipBatchTasksUnitTest extends TestCase
@@ -120,7 +124,8 @@ final class UserGroupMembershipBatchTasksUnitTest extends TestCase
         $args = [];
         foreach ((new \ReflectionMethod($type, '__construct'))->getParameters() as $param) {
             $dependency = (string) $param->getType();
-            $args[] = str_ends_with($dependency, 'Usecase') ? $this->usecase($dependency) : $this->build($dependency);
+            $args[] = SqlTemplate::class === $dependency ? new SqlTemplate($this->pdo)
+              : (str_ends_with($dependency, 'Usecase') ? $this->usecase($dependency) : $this->build($dependency));
         }
         return new $type(...$args);
     }
@@ -208,5 +213,96 @@ final class UserGroupMembershipBatchTasksUnitTest extends TestCase
         // @Assert
         $this->assertCount(2, $processed);
         $this->assertSame(0, $this->writer->count());
+    }
+
+    public function test_bulk_edit_task_changes_every_entity_of_the_query(): void
+    {
+        // @Arrange
+        $one = $this->writer->create(new UserGroupMembership(
+            uid: 'one',
+            user: new UserRef('one'),
+            resourceServer: new ResourceServerRef('one'),
+            oauthClient: new OauthClientRef('one'),
+            groups: 'one',
+            version: 1,
+        ));
+        $other = $this->writer->create(new UserGroupMembership(
+            uid: 'other',
+            user: new UserRef('other'),
+            resourceServer: new ResourceServerRef('other'),
+            oauthClient: new OauthClientRef('other'),
+            groups: 'other',
+            version: 2,
+        ));
+        $values = new UserGroupMembership(
+            uid: 'other',
+            user: new UserRef('other'),
+            resourceServer: new ResourceServerRef('other'),
+            oauthClient: new OauthClientRef('other'),
+            groups: 'other',
+            version: 2,
+        );
+        $changes = UserGroupMembershipBulkEditChanges::parse([['field' => 'resourceServer', 'operation' => 'setNull']]);
+
+        // @Act
+        $processed = $this->runTask(UserGroupMembershipTaskBulkEdit::class, ['filter' => new UserGroupMembershipFilter(), 'changes' => $changes]);
+
+        // @Assert
+        $this->assertCount(2, $processed);
+        foreach ([$one, $other] as $item) {
+            $changed = $this->reader->resolve(new UserGroupMembershipRef($item->uid()));
+            $this->assertEquals(null, $changed->getResourceServer());
+        }
+    }
+
+    public function test_bulk_edit_refuses_a_field_that_cannot_be_changed_in_bulk(): void
+    {
+        // @Arrange
+        $raw = [['field' => 'no-such-field', 'operation' => 'replace', 'value' => 'x']];
+
+        // @Act & Assert
+        $this->expectException(ConstraintException::class);
+        UserGroupMembershipBulkEditChanges::parse($raw);
+    }
+
+    public function test_bulk_edit_prefix_is_computed_with_the_value_of_each_entity(): void
+    {
+        // @Arrange
+        $one = $this->writer->create(new UserGroupMembership(
+            uid: 'one',
+            user: new UserRef('one'),
+            resourceServer: new ResourceServerRef('one'),
+            oauthClient: new OauthClientRef('one'),
+            groups: 'one',
+            version: 1,
+        ));
+        $changes = UserGroupMembershipBulkEditChanges::parse([['field' => 'groups', 'operation' => 'prefix', 'value' => 'P-']]);
+
+        // @Act
+        $this->runTask(UserGroupMembershipTaskBulkEdit::class, ['filter' => new UserGroupMembershipFilter(), 'changes' => $changes]);
+
+        // @Assert
+        $changed = $this->reader->resolve(new UserGroupMembershipRef($one->uid()));
+        $this->assertSame(null === $one->getGroups() ? null : 'P-' . $one->getGroups(), $changed->getGroups());
+    }
+
+    public function test_bulk_edit_clear_empties_an_optional_field(): void
+    {
+        // @Arrange
+        $one = $this->writer->create(new UserGroupMembership(
+            uid: 'one',
+            user: new UserRef('one'),
+            resourceServer: new ResourceServerRef('one'),
+            oauthClient: new OauthClientRef('one'),
+            groups: 'one',
+            version: 1,
+        ));
+        $changes = UserGroupMembershipBulkEditChanges::parse([['field' => 'groups', 'operation' => 'clear']]);
+
+        // @Act
+        $this->runTask(UserGroupMembershipTaskBulkEdit::class, ['filter' => new UserGroupMembershipFilter(), 'changes' => $changes]);
+
+        // @Assert
+        $this->assertNull($this->reader->resolve(new UserGroupMembershipRef($one->uid()))->getGroups());
     }
 }

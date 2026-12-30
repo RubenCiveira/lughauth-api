@@ -28,6 +28,10 @@ use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
 use Civi\Lughauth\Features\Template\Snippet\Infrastructure\Driver\Batch\SnippetTaskDelete;
 use Civi\Lughauth\Features\Template\Snippet\Infrastructure\Driver\Batch\SnippetTaskEnable;
 use Civi\Lughauth\Features\Template\Snippet\Infrastructure\Driver\Batch\SnippetTaskDisable;
+use Civi\Lughauth\Features\Template\Snippet\Infrastructure\Driver\Batch\SnippetTaskBulkEdit;
+use Civi\Lughauth\Features\Template\Snippet\Application\Usecase\BulkEdit\SnippetBulkEditChanges;
+use Civi\Lughauth\Features\Template\Snippet\Domain\SnippetRef;
+use Civi\Lughauth\Shared\Exception\ConstraintException;
 
 #[AllowMockObjectsWithoutExpectations]
 final class SnippetBatchTasksUnitTest extends TestCase
@@ -120,7 +124,8 @@ final class SnippetBatchTasksUnitTest extends TestCase
         $args = [];
         foreach ((new \ReflectionMethod($type, '__construct'))->getParameters() as $param) {
             $dependency = (string) $param->getType();
-            $args[] = str_ends_with($dependency, 'Usecase') ? $this->usecase($dependency) : $this->build($dependency);
+            $args[] = SqlTemplate::class === $dependency ? new SqlTemplate($this->pdo)
+              : (str_ends_with($dependency, 'Usecase') ? $this->usecase($dependency) : $this->build($dependency));
         }
         return new $type(...$args);
     }
@@ -262,5 +267,72 @@ final class SnippetBatchTasksUnitTest extends TestCase
         $expected = [$one->uid(), $other->uid()];
         sort($expected);
         $this->assertSame($expected, $uids);
+    }
+
+    public function test_bulk_edit_task_changes_every_entity_of_the_query(): void
+    {
+        // @Arrange
+        $one = $this->writer->create(new Snippet(
+            uid: 'one',
+            code: 'one',
+            tenant: new TenantRef('one'),
+            enabled: true,
+            version: 1,
+        ));
+        $other = $this->writer->create(new Snippet(
+            uid: 'other',
+            code: 'other',
+            tenant: new TenantRef('other'),
+            enabled: false,
+            version: 2,
+        ));
+        $values = new Snippet(
+            uid: 'other',
+            code: 'other',
+            tenant: new TenantRef('other'),
+            enabled: false,
+            version: 2,
+        );
+        $changes = SnippetBulkEditChanges::parse([['field' => 'code', 'operation' => 'replace', 'value' => $values->getCode()]]);
+
+        // @Act
+        $processed = $this->runTask(SnippetTaskBulkEdit::class, ['filter' => new SnippetFilter(), 'changes' => $changes]);
+
+        // @Assert
+        $this->assertCount(2, $processed);
+        foreach ([$one, $other] as $item) {
+            $changed = $this->reader->resolve(new SnippetRef($item->uid()));
+            $this->assertEquals($values->getCode(), $changed->getCode());
+        }
+    }
+
+    public function test_bulk_edit_refuses_a_field_that_cannot_be_changed_in_bulk(): void
+    {
+        // @Arrange
+        $raw = [['field' => 'no-such-field', 'operation' => 'replace', 'value' => 'x']];
+
+        // @Act & Assert
+        $this->expectException(ConstraintException::class);
+        SnippetBulkEditChanges::parse($raw);
+    }
+
+    public function test_bulk_edit_prefix_is_computed_with_the_value_of_each_entity(): void
+    {
+        // @Arrange
+        $one = $this->writer->create(new Snippet(
+            uid: 'one',
+            code: 'one',
+            tenant: new TenantRef('one'),
+            enabled: true,
+            version: 1,
+        ));
+        $changes = SnippetBulkEditChanges::parse([['field' => 'code', 'operation' => 'prefix', 'value' => 'P-']]);
+
+        // @Act
+        $this->runTask(SnippetTaskBulkEdit::class, ['filter' => new SnippetFilter(), 'changes' => $changes]);
+
+        // @Assert
+        $changed = $this->reader->resolve(new SnippetRef($one->uid()));
+        $this->assertSame(null === $one->getCode() ? null : 'P-' . $one->getCode(), $changed->getCode());
     }
 }

@@ -6,12 +6,22 @@ declare(strict_types=1);
 namespace Civi\Lughauth\Shared\Infrastructure\LongTask;
 
 use DateTimeImmutable;
-use Exception;
+use DateTimeInterface;
+use JsonSerializable;
+use Override;
+use Throwable;
+use Civi\Lughauth\Shared\Exception\ConstraintException;
+use Civi\Lughauth\Shared\Exception\NotFoundException;
+use Civi\Lughauth\Shared\Exception\OptimistLockException;
+use Civi\Lughauth\Shared\Exception\UnauthorizedException;
 
 /**
  * Represents progress for a single long-running task step.
+ *
+ * Errors are kept by item as a list of fails (`code`, `violation`, `wrongValues`), the shape of the
+ * `BatchStepProgress` of the api, so they survive the storage as json and reach the client.
  */
-class TaskStepProgress
+class TaskStepProgress implements JsonSerializable
 {
     public function __construct(
         /** @var string Current step status. */
@@ -28,10 +38,12 @@ class TaskStepProgress
         public ?DateTimeImmutable $endTime,
         /** @var array<string> Successful item identifiers. */
         public array $oks,
-        /** @var array<string, array<string>> Warning messages by code. */
+        /** @var array<string, array<string>> Warning messages by item. */
         public array $warns,
-        /** @var array<string, Exception> Error details by code. */
-        public array $errors
+        /** @var array<string, array<int, array{code: string, violation: string, wrongValues: array}>> Fails by item. */
+        public array $errors,
+        /** @var string Name of the step. */
+        public string $name = 'process'
     ) {
     }
 
@@ -57,12 +69,80 @@ class TaskStepProgress
     }
 
     /**
-     * Registers an error for the step.
+     * Registers the failure of an item: an exception, turned into its fails, or the fails as stored.
+     *
+     * @param Throwable|array<int, array{code: string, violation: string, wrongValues: array}> $fail
      */
-    public function addError(string $code, Exception $fail): void
+    public function addError(string $code, Throwable|array $fail): void
     {
-        $this->errors[$code] = $fail;
+        $fails = is_array($fail) ? $fail : self::failsOf($fail);
+        $this->errors[$code] = array_merge($this->errors[$code] ?? [], $fails);
         $this->processedItems = $this->countProcessedItems();
+    }
+
+    /**
+     * The fails of an exception: one per constraint of a validation, or one with the code of the
+     * error (`not-allowed`, `not-found`, `optimistic-lock` or `error`) and its message.
+     *
+     * @return array<int, array{code: string, violation: string, wrongValues: array}>
+     */
+    public static function failsOf(Throwable $ex): array
+    {
+        if ($ex instanceof ConstraintException) {
+            $fails = [];
+            foreach ($ex as $fail) {
+                $wrong = [];
+                foreach ($fail->fields as $k => $field) {
+                    $value = $fail->wrongValues[$k] ?? null;
+                    $wrong[] = [
+                        'field' => (string) $field,
+                        'error' => $fail->code,
+                        'wrong' => is_scalar($value) ? (string) $value : json_encode($value),
+                    ];
+                }
+                $fails[] = ['code' => $fail->code, 'violation' => $fail->code, 'wrongValues' => $wrong];
+            }
+            return $fails ?: [['code' => 'constraint', 'violation' => $ex->getMessage(), 'wrongValues' => []]];
+        }
+        $code = match (true) {
+            $ex instanceof UnauthorizedException => 'not-allowed',
+            $ex instanceof NotFoundException => 'not-found',
+            $ex instanceof OptimistLockException => 'optimistic-lock',
+            default => 'error',
+        };
+        // some exceptions (the optimistic lock) carry no message: the code says what happened
+        return [['code' => $code, 'violation' => $ex->getMessage() !== '' ? $ex->getMessage() : $code, 'wrongValues' => []]];
+    }
+
+    /**
+     * The step as the api gives it (`BatchStepProgress`).
+     */
+    #[Override]
+    public function jsonSerialize(): array
+    {
+        $errors = [];
+        foreach ($this->errors as $item => $fails) {
+            $errors[] = ['item' => (string) $item, 'fails' => array_values($fails)];
+        }
+        $warns = [];
+        foreach ($this->warns as $item => $messages) {
+            $warns[] = ['item' => (string) $item, 'fails' => array_map(
+                static fn ($message) => ['code' => 'warn', 'violation' => (string) $message, 'wrongValues' => []],
+                array_values($messages)
+            )];
+        }
+        return [
+            'name' => $this->name,
+            'stepStatus' => $this->status,
+            'error' => $this->error,
+            'startTime' => $this->startTime?->format(DateTimeInterface::ATOM),
+            'endTime' => $this->endTime?->format(DateTimeInterface::ATOM),
+            'totalItems' => $this->totalItem,
+            'processedItems' => $this->processedItems ?? 0,
+            'oks' => array_values($this->oks),
+            'warns' => $warns,
+            'errors' => $errors,
+        ];
     }
 
     private function countProcessedItems(): int

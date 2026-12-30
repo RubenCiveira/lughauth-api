@@ -15,6 +15,8 @@ use Civi\Lughauth\Features\Access\Role\Application\Service\Visibility\RoleVisibi
 use Civi\Lughauth\Features\Access\Role\Domain\Gateway\RoleCommandRepositoryGateway;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
 use Civi\Lughauth\Shared\Observability\TracerAwareTrait;
+use Civi\Lughauth\Features\Access\Role\Application\Usecase\BulkEdit\RoleBulkEditChanges;
+use Civi\Lughauth\Shared\Exception\ConstraintException;
 
 class RoleUpdateUsecase
 {
@@ -73,6 +75,44 @@ class RoleUpdateUsecase
             $enriched = $this->dispatcher->dispatch(new RoleUpdateEnrich($params, $original, $attributes));
             $input = $enriched->getEnrichedAttributes();
             $modified = $original->update($input);
+            $result = $this->writer->update($original, $modified);
+            $output = $this->visibility->copyWithHidden($this->visibility->prepareVisibleData($result));
+            return new RoleUpdateResult($output);
+        } catch (Throwable $ex) {
+            $span->recordException($ex);
+            throw $ex;
+        } finally {
+            $span->end();
+        }
+    }
+    /**
+     * Applies the changes of a bulk edit to one item.
+     *
+     * @throws ConstraintException `fixed-fields` when a changed field cannot be edited in the item.
+     */
+    public function bulkUpdate(string $uid, RoleBulkEditChanges $changes): RoleUpdateResult
+    {
+        $this->logDebug("Run bulk update usecase for Role");
+        $span = $this->startSpan("Run bulk update usecase for Role");
+        try {
+            $ref = new RoleRef($uid);
+            $allow = $this->allowUpdate($ref);
+            if (!$allow->allowed) {
+                throw new UnauthorizedException($allow->reason ?? 'Not allowed to update Role');
+            }
+            if (!$original = $this->visibility->retrieveVisibleForUpdate($ref)) {
+                throw new NotFoundException($uid);
+            }
+            $fixed = array_values(array_intersect($changes->fields(), $this->visibility->fieldsToFix($ref)));
+            if ($fixed) {
+                throw ConstraintException::ofError('fixed-fields', $fixed, array_fill(0, count($fixed), ''));
+            }
+            $attributes = $changes->applyTo($original);
+            $params = new RoleUpdateParams($attributes);
+            $this->dispatcher->dispatch(new RoleUpdateCheck($params, $original));
+            $attributes = $this->visibility->copyWithFixed($attributes);
+            $enriched = $this->dispatcher->dispatch(new RoleUpdateEnrich($params, $original, $attributes));
+            $modified = $original->update($enriched->getEnrichedAttributes());
             $result = $this->writer->update($original, $modified);
             $output = $this->visibility->copyWithHidden($this->visibility->prepareVisibleData($result));
             return new RoleUpdateResult($output);

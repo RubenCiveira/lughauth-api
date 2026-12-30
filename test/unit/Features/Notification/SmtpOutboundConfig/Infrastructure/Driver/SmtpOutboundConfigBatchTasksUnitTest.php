@@ -26,6 +26,10 @@ use Civi\Lughauth\Shared\Infrastructure\LongTask\TaskContext;
 use Civi\Lughauth\Features\Notification\SmtpOutboundConfig\Infrastructure\Driver\Batch\SmtpOutboundConfigTaskReader;
 use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
 use Civi\Lughauth\Features\Notification\SmtpOutboundConfig\Infrastructure\Driver\Batch\SmtpOutboundConfigTaskDelete;
+use Civi\Lughauth\Features\Notification\SmtpOutboundConfig\Infrastructure\Driver\Batch\SmtpOutboundConfigTaskBulkEdit;
+use Civi\Lughauth\Features\Notification\SmtpOutboundConfig\Application\Usecase\BulkEdit\SmtpOutboundConfigBulkEditChanges;
+use Civi\Lughauth\Features\Notification\SmtpOutboundConfig\Domain\SmtpOutboundConfigRef;
+use Civi\Lughauth\Shared\Exception\ConstraintException;
 
 #[AllowMockObjectsWithoutExpectations]
 final class SmtpOutboundConfigBatchTasksUnitTest extends TestCase
@@ -118,7 +122,8 @@ final class SmtpOutboundConfigBatchTasksUnitTest extends TestCase
         $args = [];
         foreach ((new \ReflectionMethod($type, '__construct'))->getParameters() as $param) {
             $dependency = (string) $param->getType();
-            $args[] = str_ends_with($dependency, 'Usecase') ? $this->usecase($dependency) : $this->build($dependency);
+            $args[] = SqlTemplate::class === $dependency ? new SqlTemplate($this->pdo)
+              : (str_ends_with($dependency, 'Usecase') ? $this->usecase($dependency) : $this->build($dependency));
         }
         return new $type(...$args);
     }
@@ -238,5 +243,136 @@ final class SmtpOutboundConfigBatchTasksUnitTest extends TestCase
         // @Assert
         $this->assertCount(2, $processed);
         $this->assertSame(0, $this->writer->count());
+    }
+
+    public function test_bulk_edit_task_changes_every_entity_of_the_query(): void
+    {
+        // @Arrange
+        $one = $this->writer->create(new SmtpOutboundConfig(
+            uid: 'one',
+            tenant: new TenantRef('one'),
+            host: 'one',
+            port: 1,
+            login: 'one',
+            password: 'sealed:k1:cypher',
+            senderName: 'one',
+            senderEmail: 'one',
+            timeout: 1,
+            useTls: true,
+            maxRetries: 1,
+            retryDelay: 1,
+            rateLimit: 1,
+            version: 1,
+        ));
+        $other = $this->writer->create(new SmtpOutboundConfig(
+            uid: 'other',
+            tenant: new TenantRef('other'),
+            host: 'other',
+            port: 2,
+            login: 'other',
+            password: 'sealed:k1:ocyphered',
+            senderName: 'other',
+            senderEmail: 'other',
+            timeout: 2,
+            useTls: false,
+            maxRetries: 2,
+            retryDelay: 2,
+            rateLimit: 2,
+            version: 2,
+        ));
+        $values = new SmtpOutboundConfig(
+            uid: 'other',
+            tenant: new TenantRef('other'),
+            host: 'other',
+            port: 2,
+            login: 'other',
+            password: 'sealed:k1:ocyphered',
+            senderName: 'other',
+            senderEmail: 'other',
+            timeout: 2,
+            useTls: false,
+            maxRetries: 2,
+            retryDelay: 2,
+            rateLimit: 2,
+            version: 2,
+        );
+        $changes = SmtpOutboundConfigBulkEditChanges::parse([['field' => 'host', 'operation' => 'replace', 'value' => $values->getHost()]]);
+
+        // @Act
+        $processed = $this->runTask(SmtpOutboundConfigTaskBulkEdit::class, ['filter' => new SmtpOutboundConfigFilter(), 'changes' => $changes]);
+
+        // @Assert
+        $this->assertCount(2, $processed);
+        foreach ([$one, $other] as $item) {
+            $changed = $this->reader->resolve(new SmtpOutboundConfigRef($item->uid()));
+            $this->assertEquals($values->getHost(), $changed->getHost());
+        }
+    }
+
+    public function test_bulk_edit_refuses_a_field_that_cannot_be_changed_in_bulk(): void
+    {
+        // @Arrange
+        $raw = [['field' => 'no-such-field', 'operation' => 'replace', 'value' => 'x']];
+
+        // @Act & Assert
+        $this->expectException(ConstraintException::class);
+        SmtpOutboundConfigBulkEditChanges::parse($raw);
+    }
+
+    public function test_bulk_edit_prefix_is_computed_with_the_value_of_each_entity(): void
+    {
+        // @Arrange
+        $one = $this->writer->create(new SmtpOutboundConfig(
+            uid: 'one',
+            tenant: new TenantRef('one'),
+            host: 'one',
+            port: 1,
+            login: 'one',
+            password: 'sealed:k1:cypher',
+            senderName: 'one',
+            senderEmail: 'one',
+            timeout: 1,
+            useTls: true,
+            maxRetries: 1,
+            retryDelay: 1,
+            rateLimit: 1,
+            version: 1,
+        ));
+        $changes = SmtpOutboundConfigBulkEditChanges::parse([['field' => 'host', 'operation' => 'prefix', 'value' => 'P-']]);
+
+        // @Act
+        $this->runTask(SmtpOutboundConfigTaskBulkEdit::class, ['filter' => new SmtpOutboundConfigFilter(), 'changes' => $changes]);
+
+        // @Assert
+        $changed = $this->reader->resolve(new SmtpOutboundConfigRef($one->uid()));
+        $this->assertSame(null === $one->getHost() ? null : 'P-' . $one->getHost(), $changed->getHost());
+    }
+
+    public function test_bulk_edit_clear_empties_an_optional_field(): void
+    {
+        // @Arrange
+        $one = $this->writer->create(new SmtpOutboundConfig(
+            uid: 'one',
+            tenant: new TenantRef('one'),
+            host: 'one',
+            port: 1,
+            login: 'one',
+            password: 'sealed:k1:cypher',
+            senderName: 'one',
+            senderEmail: 'one',
+            timeout: 1,
+            useTls: true,
+            maxRetries: 1,
+            retryDelay: 1,
+            rateLimit: 1,
+            version: 1,
+        ));
+        $changes = SmtpOutboundConfigBulkEditChanges::parse([['field' => 'senderName', 'operation' => 'clear']]);
+
+        // @Act
+        $this->runTask(SmtpOutboundConfigTaskBulkEdit::class, ['filter' => new SmtpOutboundConfigFilter(), 'changes' => $changes]);
+
+        // @Assert
+        $this->assertNull($this->reader->resolve(new SmtpOutboundConfigRef($one->uid()))->getSenderName());
     }
 }

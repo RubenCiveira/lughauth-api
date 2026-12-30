@@ -119,7 +119,8 @@ final class ResourceServerBatchTasksUnitTest extends TestCase
         $args = [];
         foreach ((new \ReflectionMethod($type, '__construct'))->getParameters() as $param) {
             $dependency = (string) $param->getType();
-            $args[] = str_ends_with($dependency, 'Usecase') ? $this->usecase($dependency) : $this->build($dependency);
+            $args[] = SqlTemplate::class === $dependency ? new SqlTemplate($this->pdo)
+              : (str_ends_with($dependency, 'Usecase') ? $this->usecase($dependency) : $this->build($dependency));
         }
         return new $type(...$args);
     }

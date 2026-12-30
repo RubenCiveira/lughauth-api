@@ -15,6 +15,8 @@ use Civi\Lughauth\Features\Template\SnippetVersion\Application\Service\Visibilit
 use Civi\Lughauth\Features\Template\SnippetVersion\Domain\Gateway\SnippetVersionCommandRepositoryGateway;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
 use Civi\Lughauth\Shared\Observability\TracerAwareTrait;
+use Civi\Lughauth\Features\Template\SnippetVersion\Application\Usecase\BulkEdit\SnippetVersionBulkEditChanges;
+use Civi\Lughauth\Shared\Exception\ConstraintException;
 
 class SnippetVersionUpdateUsecase
 {
@@ -73,6 +75,44 @@ class SnippetVersionUpdateUsecase
             $enriched = $this->dispatcher->dispatch(new SnippetVersionUpdateEnrich($params, $original, $attributes));
             $input = $enriched->getEnrichedAttributes();
             $modified = $original->update($input);
+            $result = $this->writer->update($original, $modified);
+            $output = $this->visibility->copyWithHidden($this->visibility->prepareVisibleData($result));
+            return new SnippetVersionUpdateResult($output);
+        } catch (Throwable $ex) {
+            $span->recordException($ex);
+            throw $ex;
+        } finally {
+            $span->end();
+        }
+    }
+    /**
+     * Applies the changes of a bulk edit to one item.
+     *
+     * @throws ConstraintException `fixed-fields` when a changed field cannot be edited in the item.
+     */
+    public function bulkUpdate(string $uid, SnippetVersionBulkEditChanges $changes): SnippetVersionUpdateResult
+    {
+        $this->logDebug("Run bulk update usecase for Snippet version");
+        $span = $this->startSpan("Run bulk update usecase for Snippet version");
+        try {
+            $ref = new SnippetVersionRef($uid);
+            $allow = $this->allowUpdate($ref);
+            if (!$allow->allowed) {
+                throw new UnauthorizedException($allow->reason ?? 'Not allowed to update Snippet version');
+            }
+            if (!$original = $this->visibility->retrieveVisibleForUpdate($ref)) {
+                throw new NotFoundException($uid);
+            }
+            $fixed = array_values(array_intersect($changes->fields(), $this->visibility->fieldsToFix($ref)));
+            if ($fixed) {
+                throw ConstraintException::ofError('fixed-fields', $fixed, array_fill(0, count($fixed), ''));
+            }
+            $attributes = $changes->applyTo($original);
+            $params = new SnippetVersionUpdateParams($attributes);
+            $this->dispatcher->dispatch(new SnippetVersionUpdateCheck($params, $original));
+            $attributes = $this->visibility->copyWithFixed($attributes);
+            $enriched = $this->dispatcher->dispatch(new SnippetVersionUpdateEnrich($params, $original, $attributes));
+            $modified = $original->update($enriched->getEnrichedAttributes());
             $result = $this->writer->update($original, $modified);
             $output = $this->visibility->copyWithHidden($this->visibility->prepareVisibleData($result));
             return new SnippetVersionUpdateResult($output);

@@ -6,7 +6,6 @@ declare(strict_types=1);
 namespace Civi\Lughauth\Shared\Infrastructure\LongTask;
 
 use Throwable;
-use Exception;
 use DateInterval;
 use DateTimeImmutable;
 use Psr\Container\ContainerInterface;
@@ -83,7 +82,8 @@ class Runner
                             foreach ($items as $item) {
                                 try {
                                     $processed[] = $descriptor->process($context, $item);
-                                } catch (Exception $ex) {
+                                } catch (Throwable $ex) {
+                                    // anything an item throws (also a TypeError) is the error of that item
                                     $step->addError($descriptor->describe($item), $ex);
                                 }
                             }
@@ -100,7 +100,7 @@ class Runner
                     $step->status = 'FINISHED';
                     $progress->status = 'FINISHED';
                     $this->store->update($progress);
-                } catch (Exception $ex) {
+                } catch (Throwable $ex) {
                     $progress->endTime = $step->endTime = new \DateTimeImmutable();
                     $step->status = 'FAILED';
                     $progress->status = 'FAILED';

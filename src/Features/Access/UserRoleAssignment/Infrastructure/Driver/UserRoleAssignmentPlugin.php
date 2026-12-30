@@ -14,6 +14,7 @@ use Civi\Lughauth\Features\Access\UserRoleAssignment\Infrastructure\Driver\Rest\
 use Civi\Lughauth\Features\Access\UserRoleAssignment\Infrastructure\Driver\Rest\UserRoleAssignmentRetrieveController;
 use Civi\Lughauth\Features\Access\UserRoleAssignment\Infrastructure\Driver\Rest\UserRoleAssignmentUpdateController;
 use Civi\Lughauth\Features\Access\UserRoleAssignment\Infrastructure\Driver\Rest\UserRoleAssignmentDeleteController;
+use Civi\Lughauth\Features\Access\UserRoleAssignment\Infrastructure\Driver\Rest\UserRoleAssignmentBulkEditController;
 use Civi\Lughauth\Shared\Security\Rbac\Handler;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
 use Civi\Lughauth\Shared\Security\SecurityPlugin;
@@ -90,6 +91,8 @@ class UserRoleAssignmentPlugin extends MicroPlugin
         $userRoleAssignmentGroup->post('', [UserRoleAssignmentCreateController::class, 'create']);
         $userRoleAssignmentGroup->get('/{uid}', [UserRoleAssignmentRetrieveController::class, 'retrieve']);
         $userRoleAssignmentGroup->put('/{uid}', [UserRoleAssignmentUpdateController::class, 'update']);
+        $userRoleAssignmentGroup->patch('/~/bulk-edit', [UserRoleAssignmentBulkEditController::class, 'bulkEditAllForQuery']);
+        $userRoleAssignmentGroup->get('/~/bulk-edit-status/{uid}', [UserRoleAssignmentBulkEditController::class, 'checkBulkEditAllForQueryStatus']);
         $userRoleAssignmentGroup->delete('/{uid}', [UserRoleAssignmentDeleteController::class, 'delete']);
         $userRoleAssignmentGroup->delete('', [UserRoleAssignmentDeleteController::class, 'deleteAllForQuery']);
         $userRoleAssignmentGroup->get('/~/delete-status/{uid}', [UserRoleAssignmentDeleteController::class, 'checkDeleteAllForQueryStatus']);

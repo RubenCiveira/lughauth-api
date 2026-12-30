@@ -28,6 +28,10 @@ use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
 use Civi\Lughauth\Features\Template\Theme\Infrastructure\Driver\Batch\ThemeTaskDelete;
 use Civi\Lughauth\Features\Template\Theme\Infrastructure\Driver\Batch\ThemeTaskEnable;
 use Civi\Lughauth\Features\Template\Theme\Infrastructure\Driver\Batch\ThemeTaskDisable;
+use Civi\Lughauth\Features\Template\Theme\Infrastructure\Driver\Batch\ThemeTaskBulkEdit;
+use Civi\Lughauth\Features\Template\Theme\Application\Usecase\BulkEdit\ThemeBulkEditChanges;
+use Civi\Lughauth\Features\Template\Theme\Domain\ThemeRef;
+use Civi\Lughauth\Shared\Exception\ConstraintException;
 
 #[AllowMockObjectsWithoutExpectations]
 final class ThemeBatchTasksUnitTest extends TestCase
@@ -120,7 +124,8 @@ final class ThemeBatchTasksUnitTest extends TestCase
         $args = [];
         foreach ((new \ReflectionMethod($type, '__construct'))->getParameters() as $param) {
             $dependency = (string) $param->getType();
-            $args[] = str_ends_with($dependency, 'Usecase') ? $this->usecase($dependency) : $this->build($dependency);
+            $args[] = SqlTemplate::class === $dependency ? new SqlTemplate($this->pdo)
+              : (str_ends_with($dependency, 'Usecase') ? $this->usecase($dependency) : $this->build($dependency));
         }
         return new $type(...$args);
     }
@@ -270,5 +275,76 @@ final class ThemeBatchTasksUnitTest extends TestCase
         $expected = [$one->uid(), $other->uid()];
         sort($expected);
         $this->assertSame($expected, $uids);
+    }
+
+    public function test_bulk_edit_task_changes_every_entity_of_the_query(): void
+    {
+        // @Arrange
+        $one = $this->writer->create(new Theme(
+            uid: 'one',
+            tenant: new TenantRef('one'),
+            name: 'one',
+            isDefault: true,
+            enabled: true,
+            version: 1,
+        ));
+        $other = $this->writer->create(new Theme(
+            uid: 'other',
+            tenant: new TenantRef('other'),
+            name: 'other',
+            isDefault: false,
+            enabled: false,
+            version: 2,
+        ));
+        $values = new Theme(
+            uid: 'other',
+            tenant: new TenantRef('other'),
+            name: 'other',
+            isDefault: false,
+            enabled: false,
+            version: 2,
+        );
+        $changes = ThemeBulkEditChanges::parse([['field' => 'tenant', 'operation' => 'setNull']]);
+
+        // @Act
+        $processed = $this->runTask(ThemeTaskBulkEdit::class, ['filter' => new ThemeFilter(), 'changes' => $changes]);
+
+        // @Assert
+        $this->assertCount(2, $processed);
+        foreach ([$one, $other] as $item) {
+            $changed = $this->reader->resolve(new ThemeRef($item->uid()));
+            $this->assertEquals(null, $changed->getTenant());
+        }
+    }
+
+    public function test_bulk_edit_refuses_a_field_that_cannot_be_changed_in_bulk(): void
+    {
+        // @Arrange
+        $raw = [['field' => 'no-such-field', 'operation' => 'replace', 'value' => 'x']];
+
+        // @Act & Assert
+        $this->expectException(ConstraintException::class);
+        ThemeBulkEditChanges::parse($raw);
+    }
+
+    public function test_bulk_edit_prefix_is_computed_with_the_value_of_each_entity(): void
+    {
+        // @Arrange
+        $one = $this->writer->create(new Theme(
+            uid: 'one',
+            tenant: new TenantRef('one'),
+            name: 'one',
+            isDefault: true,
+            enabled: true,
+            version: 1,
+        ));
+        $changes = ThemeBulkEditChanges::parse([['field' => 'name', 'operation' => 'prefix', 'value' => 'P-']]);
+
+        // @Act
+        $this->runTask(ThemeTaskBulkEdit::class, ['filter' => new ThemeFilter(), 'changes' => $changes]);
+
+        // @Assert
+        $changed = $this->reader->resolve(new ThemeRef($one->uid()));
+        $this->assertSame(null === $one->getName() ? null : 'P-' . $one->getName(), $changed->getName());
     }
 }

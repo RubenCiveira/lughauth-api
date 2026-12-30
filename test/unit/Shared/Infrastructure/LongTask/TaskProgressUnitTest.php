@@ -33,4 +33,17 @@ final class TaskProgressUnitTest extends TestCase
         $this->assertSame($end, $progress->endTime);
         $this->assertSame($steps, $progress->steps);
     }
+
+    /**
+     * Ensures the progress is serialized as the BatchTaskDetail of the api.
+     */
+    public function testJsonHasTheShapeOfTheApi(): void
+    {
+        $progress = new TaskProgress(new TaskKey('task-3'), 'PROCESSING', new DateTimeImmutable('2024-01-01T00:00:00+00:00'), null, []);
+
+        $json = json_decode((string) json_encode($progress), true);
+
+        $this->assertSame(['uid' => 'task-3', 'detailStatus' => 'PROCESSING', 'startTime' => '2024-01-01T00:00:00+00:00',
+            'endTime' => null, 'steps' => []], $json);
+    }
 }

@@ -14,6 +14,7 @@ use Civi\Lughauth\Features\Access\UserGroupMembership\Infrastructure\Driver\Rest
 use Civi\Lughauth\Features\Access\UserGroupMembership\Infrastructure\Driver\Rest\UserGroupMembershipRetrieveController;
 use Civi\Lughauth\Features\Access\UserGroupMembership\Infrastructure\Driver\Rest\UserGroupMembershipUpdateController;
 use Civi\Lughauth\Features\Access\UserGroupMembership\Infrastructure\Driver\Rest\UserGroupMembershipDeleteController;
+use Civi\Lughauth\Features\Access\UserGroupMembership\Infrastructure\Driver\Rest\UserGroupMembershipBulkEditController;
 use Civi\Lughauth\Shared\Security\Rbac\Handler;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
 use Civi\Lughauth\Shared\Security\SecurityPlugin;
@@ -90,6 +91,8 @@ class UserGroupMembershipPlugin extends MicroPlugin
         $userGroupMembershipGroup->post('', [UserGroupMembershipCreateController::class, 'create']);
         $userGroupMembershipGroup->get('/{uid}', [UserGroupMembershipRetrieveController::class, 'retrieve']);
         $userGroupMembershipGroup->put('/{uid}', [UserGroupMembershipUpdateController::class, 'update']);
+        $userGroupMembershipGroup->patch('/~/bulk-edit', [UserGroupMembershipBulkEditController::class, 'bulkEditAllForQuery']);
+        $userGroupMembershipGroup->get('/~/bulk-edit-status/{uid}', [UserGroupMembershipBulkEditController::class, 'checkBulkEditAllForQueryStatus']);
         $userGroupMembershipGroup->delete('/{uid}', [UserGroupMembershipDeleteController::class, 'delete']);
         $userGroupMembershipGroup->delete('', [UserGroupMembershipDeleteController::class, 'deleteAllForQuery']);
         $userGroupMembershipGroup->get('/~/delete-status/{uid}', [UserGroupMembershipDeleteController::class, 'checkDeleteAllForQueryStatus']);

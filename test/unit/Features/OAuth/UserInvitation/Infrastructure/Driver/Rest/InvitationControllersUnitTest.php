@@ -9,7 +9,9 @@ use Slim\Psr7\Response;
 use Civi\Lughauth\Features\Identity\Tenant\Domain\Tenant;
 use Civi\Lughauth\Features\Identity\User\Domain\Gateway\UserQueryRepositoryGateway;
 use Civi\Lughauth\Features\Identity\User\Domain\User;
+use Civi\Lughauth\Features\OAuth\UserInvitation\Application\InvitationMailLimitException;
 use Civi\Lughauth\Features\OAuth\UserInvitation\Application\InvitationNotFoundException;
+use Civi\Lughauth\Features\OAuth\UserInvitation\Application\Policy\InvitationRoles;
 use Civi\Lughauth\Features\OAuth\UserInvitation\Application\Policy\ManagedTenant;
 use Civi\Lughauth\Features\OAuth\UserInvitation\Application\Usecase\Cancel\InvitationCancelUsecase;
 use Civi\Lughauth\Features\OAuth\UserInvitation\Application\Usecase\Create\InvitationCreateParams;
@@ -77,6 +79,18 @@ final class InvitationControllersUnitTest extends TestCase
 
         $this->assertSame(403, $response->getStatusCode());
         $this->assertStringContainsString('root', (string) $response->getBody());
+    }
+
+    public function testAnInvitationCannotNameARoleThatDoesNotExist(): void
+    {
+        $usecase = $this->createMock(InvitationCreateUsecase::class);
+        $usecase->expects($this->never())->method('create');
+        $request = (new ServerRequestFactory())->createServerRequest('POST', '/api/acme/invitations')
+            ->withParsedBody(['email' => 'bob@example.com', 'roles' => 'GHOST']);
+
+        $response = $this->create($usecase, $this->admin(['admin', 'ghost']))->create($request, new Response(), ['tenant' => 'acme']);
+
+        $this->assertSame(400, $response->getStatusCode());
     }
 
     public function testAnInvitationNeedsAValidEmail(): void
@@ -148,6 +162,19 @@ final class InvitationControllersUnitTest extends TestCase
         $this->assertSame('application/json', $response->getHeaderLine('Content-Type'));
     }
 
+    public function testTooManyResendsAreAnsweredWithTooManyRequests(): void
+    {
+        $usecase = $this->createStub(InvitationResendUsecase::class);
+        $usecase->method('resend')->willThrowException(new InvitationMailLimitException());
+
+        $response = (new InvitationResendController($usecase, $this->managed(true)))
+            ->resend($this->request('POST'), new Response(), ['uid' => 'inv-1', 'tenant' => 'acme']);
+
+        $this->assertSame(429, $response->getStatusCode());
+        $this->assertSame('60', $response->getHeaderLine('Retry-After'));
+        $this->assertSame('too_many_requests', json_decode((string) $response->getBody(), true)['error']);
+    }
+
     private function create(InvitationCreateUsecase $usecase, Identity $identity, bool $managed = true): InvitationCreateController
     {
         $context = $this->createStub(Context::class);
@@ -158,7 +185,12 @@ final class InvitationControllersUnitTest extends TestCase
         $inviter->method('getEmail')->willReturn('ana@example.com');
         $users = $this->createStub(UserQueryRepositoryGateway::class);
         $users->method('findOneByUid')->willReturn($identity->isAnonymous() ? null : $inviter);
-        return new InvitationCreateController($usecase, $context, $this->managed($managed), $users);
+        // every role exists but GHOST
+        $roles = $this->createStub(InvitationRoles::class);
+        $roles->method('globalUids')->willReturnCallback(
+            fn (?string $names): ?array => in_array('GHOST', InvitationRoles::names($names), true) ? null : []
+        );
+        return new InvitationCreateController($usecase, $context, $this->managed($managed), $users, $roles);
     }
 
     private function managed(bool $allowed): ManagedTenant

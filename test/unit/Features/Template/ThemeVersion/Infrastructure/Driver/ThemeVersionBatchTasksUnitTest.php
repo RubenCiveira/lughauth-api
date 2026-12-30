@@ -27,6 +27,10 @@ use Civi\Lughauth\Features\Template\ThemeVersion\Infrastructure\Driver\Batch\The
 use Civi\Lughauth\Features\Template\Theme\Domain\ThemeRef;
 use Civi\Lughauth\Features\Template\ThemeVersion\Domain\ThemeVersionChannelOptions;
 use Civi\Lughauth\Features\Template\ThemeVersion\Infrastructure\Driver\Batch\ThemeVersionTaskDelete;
+use Civi\Lughauth\Features\Template\ThemeVersion\Infrastructure\Driver\Batch\ThemeVersionTaskBulkEdit;
+use Civi\Lughauth\Features\Template\ThemeVersion\Application\Usecase\BulkEdit\ThemeVersionBulkEditChanges;
+use Civi\Lughauth\Features\Template\ThemeVersion\Domain\ThemeVersionRef;
+use Civi\Lughauth\Shared\Exception\ConstraintException;
 
 #[AllowMockObjectsWithoutExpectations]
 final class ThemeVersionBatchTasksUnitTest extends TestCase
@@ -119,7 +123,8 @@ final class ThemeVersionBatchTasksUnitTest extends TestCase
         $args = [];
         foreach ((new \ReflectionMethod($type, '__construct'))->getParameters() as $param) {
             $dependency = (string) $param->getType();
-            $args[] = str_ends_with($dependency, 'Usecase') ? $this->usecase($dependency) : $this->build($dependency);
+            $args[] = SqlTemplate::class === $dependency ? new SqlTemplate($this->pdo)
+              : (str_ends_with($dependency, 'Usecase') ? $this->usecase($dependency) : $this->build($dependency));
         }
         return new $type(...$args);
     }
@@ -211,5 +216,101 @@ final class ThemeVersionBatchTasksUnitTest extends TestCase
         // @Assert
         $this->assertCount(2, $processed);
         $this->assertSame(0, $this->writer->count());
+    }
+
+    public function test_bulk_edit_task_changes_every_entity_of_the_query(): void
+    {
+        // @Arrange
+        $one = $this->writer->create(new ThemeVersion(
+            uid: 'one',
+            theme: new ThemeRef('one'),
+            channel: ThemeVersionChannelOptions::MAIL,
+            locale: 'one',
+            contentHtml: 'one',
+            contentText: 'one',
+            version: 1,
+        ));
+        $other = $this->writer->create(new ThemeVersion(
+            uid: 'other',
+            theme: new ThemeRef('other'),
+            channel: ThemeVersionChannelOptions::HTML,
+            locale: 'other',
+            contentHtml: 'other',
+            contentText: 'other',
+            version: 2,
+        ));
+        $values = new ThemeVersion(
+            uid: 'other',
+            theme: new ThemeRef('other'),
+            channel: ThemeVersionChannelOptions::HTML,
+            locale: 'other',
+            contentHtml: 'other',
+            contentText: 'other',
+            version: 2,
+        );
+        $changes = ThemeVersionBulkEditChanges::parse([['field' => 'channel', 'operation' => 'replace', 'value' => $values->getChannel()]]);
+
+        // @Act
+        $processed = $this->runTask(ThemeVersionTaskBulkEdit::class, ['filter' => new ThemeVersionFilter(), 'changes' => $changes]);
+
+        // @Assert
+        $this->assertCount(2, $processed);
+        foreach ([$one, $other] as $item) {
+            $changed = $this->reader->resolve(new ThemeVersionRef($item->uid()));
+            $this->assertEquals($values->getChannel(), $changed->getChannel());
+        }
+    }
+
+    public function test_bulk_edit_refuses_a_field_that_cannot_be_changed_in_bulk(): void
+    {
+        // @Arrange
+        $raw = [['field' => 'no-such-field', 'operation' => 'replace', 'value' => 'x']];
+
+        // @Act & Assert
+        $this->expectException(ConstraintException::class);
+        ThemeVersionBulkEditChanges::parse($raw);
+    }
+
+    public function test_bulk_edit_prefix_is_computed_with_the_value_of_each_entity(): void
+    {
+        // @Arrange
+        $one = $this->writer->create(new ThemeVersion(
+            uid: 'one',
+            theme: new ThemeRef('one'),
+            channel: ThemeVersionChannelOptions::MAIL,
+            locale: 'one',
+            contentHtml: 'one',
+            contentText: 'one',
+            version: 1,
+        ));
+        $changes = ThemeVersionBulkEditChanges::parse([['field' => 'locale', 'operation' => 'prefix', 'value' => 'P-']]);
+
+        // @Act
+        $this->runTask(ThemeVersionTaskBulkEdit::class, ['filter' => new ThemeVersionFilter(), 'changes' => $changes]);
+
+        // @Assert
+        $changed = $this->reader->resolve(new ThemeVersionRef($one->uid()));
+        $this->assertSame(null === $one->getLocale() ? null : 'P-' . $one->getLocale(), $changed->getLocale());
+    }
+
+    public function test_bulk_edit_clear_empties_an_optional_field(): void
+    {
+        // @Arrange
+        $one = $this->writer->create(new ThemeVersion(
+            uid: 'one',
+            theme: new ThemeRef('one'),
+            channel: ThemeVersionChannelOptions::MAIL,
+            locale: 'one',
+            contentHtml: 'one',
+            contentText: 'one',
+            version: 1,
+        ));
+        $changes = ThemeVersionBulkEditChanges::parse([['field' => 'locale', 'operation' => 'clear']]);
+
+        // @Act
+        $this->runTask(ThemeVersionTaskBulkEdit::class, ['filter' => new ThemeVersionFilter(), 'changes' => $changes]);
+
+        // @Assert
+        $this->assertNull($this->reader->resolve(new ThemeVersionRef($one->uid()))->getLocale());
     }
 }

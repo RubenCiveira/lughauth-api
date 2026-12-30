@@ -34,6 +34,10 @@ use Civi\Lughauth\Features\Access\Role\Domain\RoleRef;
 use Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\ValueObject\UserRoleAssignmentRolesVersionVO;
 use Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\ValueObject\UserRoleAssignmentRolesItem;
 use Civi\Lughauth\Features\Access\UserRoleAssignment\Infrastructure\Driver\Batch\UserRoleAssignmentTaskDelete;
+use Civi\Lughauth\Features\Access\UserRoleAssignment\Infrastructure\Driver\Batch\UserRoleAssignmentTaskBulkEdit;
+use Civi\Lughauth\Features\Access\UserRoleAssignment\Application\Usecase\BulkEdit\UserRoleAssignmentBulkEditChanges;
+use Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\UserRoleAssignmentRef;
+use Civi\Lughauth\Shared\Exception\ConstraintException;
 
 #[AllowMockObjectsWithoutExpectations]
 final class UserRoleAssignmentBatchTasksUnitTest extends TestCase
@@ -126,7 +130,8 @@ final class UserRoleAssignmentBatchTasksUnitTest extends TestCase
         $args = [];
         foreach ((new \ReflectionMethod($type, '__construct'))->getParameters() as $param) {
             $dependency = (string) $param->getType();
-            $args[] = str_ends_with($dependency, 'Usecase') ? $this->usecase($dependency) : $this->build($dependency);
+            $args[] = SqlTemplate::class === $dependency ? new SqlTemplate($this->pdo)
+              : (str_ends_with($dependency, 'Usecase') ? $this->usecase($dependency) : $this->build($dependency));
         }
         return new $type(...$args);
     }
@@ -230,5 +235,67 @@ final class UserRoleAssignmentBatchTasksUnitTest extends TestCase
         // @Assert
         $this->assertCount(2, $processed);
         $this->assertSame(0, $this->writer->count());
+    }
+
+    public function test_bulk_edit_task_changes_every_entity_of_the_query(): void
+    {
+        // @Arrange
+        $one = $this->writer->create(new UserRoleAssignment(
+            uid: 'one',
+            user: new UserRef('one'),
+            resourceServer: new ResourceServerRef('one'),
+            oauthClient: new OauthClientRef('one'),
+            roles: new UserRoleAssignmentRolesListRef(new UserRoleAssignmentRolesItem(
+                UserRoleAssignmentRolesUidVO::from('one'),
+                UserRoleAssignmentRolesRoleVO::from(new RoleRef('one')),
+                UserRoleAssignmentRolesVersionVO::from(1)
+            )),
+            version: 1,
+        ));
+        $other = $this->writer->create(new UserRoleAssignment(
+            uid: 'other',
+            user: new UserRef('other'),
+            resourceServer: new ResourceServerRef('other'),
+            oauthClient: new OauthClientRef('other'),
+            roles: new UserRoleAssignmentRolesListRef(new UserRoleAssignmentRolesItem(
+                UserRoleAssignmentRolesUidVO::from('other'),
+                UserRoleAssignmentRolesRoleVO::from(new RoleRef('other')),
+                UserRoleAssignmentRolesVersionVO::from(2)
+            )),
+            version: 2,
+        ));
+        $values = new UserRoleAssignment(
+            uid: 'other',
+            user: new UserRef('other'),
+            resourceServer: new ResourceServerRef('other'),
+            oauthClient: new OauthClientRef('other'),
+            roles: new UserRoleAssignmentRolesListRef(new UserRoleAssignmentRolesItem(
+                UserRoleAssignmentRolesUidVO::from('other'),
+                UserRoleAssignmentRolesRoleVO::from(new RoleRef('other')),
+                UserRoleAssignmentRolesVersionVO::from(2)
+            )),
+            version: 2,
+        );
+        $changes = UserRoleAssignmentBulkEditChanges::parse([['field' => 'resourceServer', 'operation' => 'setNull']]);
+
+        // @Act
+        $processed = $this->runTask(UserRoleAssignmentTaskBulkEdit::class, ['filter' => new UserRoleAssignmentFilter(), 'changes' => $changes]);
+
+        // @Assert
+        $this->assertCount(2, $processed);
+        foreach ([$one, $other] as $item) {
+            $changed = $this->reader->resolve(new UserRoleAssignmentRef($item->uid()));
+            $this->assertEquals(null, $changed->getResourceServer());
+        }
+    }
+
+    public function test_bulk_edit_refuses_a_field_that_cannot_be_changed_in_bulk(): void
+    {
+        // @Arrange
+        $raw = [['field' => 'no-such-field', 'operation' => 'replace', 'value' => 'x']];
+
+        // @Act & Assert
+        $this->expectException(ConstraintException::class);
+        UserRoleAssignmentBulkEditChanges::parse($raw);
     }
 }

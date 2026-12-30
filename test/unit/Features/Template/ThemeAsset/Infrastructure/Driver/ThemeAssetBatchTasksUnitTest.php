@@ -29,6 +29,10 @@ use Civi\Lughauth\Features\Template\Theme\Domain\ThemeRef;
 use Civi\Lughauth\Features\Template\ThemeAsset\Infrastructure\Driver\Batch\ThemeAssetTaskDelete;
 use Civi\Lughauth\Features\Template\ThemeAsset\Infrastructure\Driver\Batch\ThemeAssetTaskEnable;
 use Civi\Lughauth\Features\Template\ThemeAsset\Infrastructure\Driver\Batch\ThemeAssetTaskDisable;
+use Civi\Lughauth\Features\Template\ThemeAsset\Infrastructure\Driver\Batch\ThemeAssetTaskBulkEdit;
+use Civi\Lughauth\Features\Template\ThemeAsset\Application\Usecase\BulkEdit\ThemeAssetBulkEditChanges;
+use Civi\Lughauth\Features\Template\ThemeAsset\Domain\ThemeAssetRef;
+use Civi\Lughauth\Shared\Exception\ConstraintException;
 
 #[AllowMockObjectsWithoutExpectations]
 final class ThemeAssetBatchTasksUnitTest extends TestCase
@@ -125,7 +129,8 @@ final class ThemeAssetBatchTasksUnitTest extends TestCase
         $args = [];
         foreach ((new \ReflectionMethod($type, '__construct'))->getParameters() as $param) {
             $dependency = (string) $param->getType();
-            $args[] = str_ends_with($dependency, 'Usecase') ? $this->usecase($dependency) : $this->build($dependency);
+            $args[] = SqlTemplate::class === $dependency ? new SqlTemplate($this->pdo)
+              : (str_ends_with($dependency, 'Usecase') ? $this->usecase($dependency) : $this->build($dependency));
         }
         return new $type(...$args);
     }
@@ -283,5 +288,80 @@ final class ThemeAssetBatchTasksUnitTest extends TestCase
         $expected = [$one->uid(), $other->uid()];
         sort($expected);
         $this->assertSame($expected, $uids);
+    }
+
+    public function test_bulk_edit_task_changes_every_entity_of_the_query(): void
+    {
+        // @Arrange
+        $one = $this->writer->create(new ThemeAsset(
+            uid: 'one',
+            theme: new ThemeRef('one'),
+            code: 'one',
+            type: 'one',
+            content: 'store://bin',
+            enabled: true,
+            version: 1,
+        ));
+        $other = $this->writer->create(new ThemeAsset(
+            uid: 'other',
+            theme: new ThemeRef('other'),
+            code: 'other',
+            type: 'other',
+            content: 'store://obin',
+            enabled: false,
+            version: 2,
+        ));
+        $values = new ThemeAsset(
+            uid: 'other',
+            theme: new ThemeRef('other'),
+            code: 'other',
+            type: 'other',
+            content: 'store://obin',
+            enabled: false,
+            version: 2,
+        );
+        $changes = ThemeAssetBulkEditChanges::parse([['field' => 'code', 'operation' => 'replace', 'value' => $values->getCode()]]);
+
+        // @Act
+        $processed = $this->runTask(ThemeAssetTaskBulkEdit::class, ['filter' => new ThemeAssetFilter(), 'changes' => $changes]);
+
+        // @Assert
+        $this->assertCount(2, $processed);
+        foreach ([$one, $other] as $item) {
+            $changed = $this->reader->resolve(new ThemeAssetRef($item->uid()));
+            $this->assertEquals($values->getCode(), $changed->getCode());
+        }
+    }
+
+    public function test_bulk_edit_refuses_a_field_that_cannot_be_changed_in_bulk(): void
+    {
+        // @Arrange
+        $raw = [['field' => 'no-such-field', 'operation' => 'replace', 'value' => 'x']];
+
+        // @Act & Assert
+        $this->expectException(ConstraintException::class);
+        ThemeAssetBulkEditChanges::parse($raw);
+    }
+
+    public function test_bulk_edit_prefix_is_computed_with_the_value_of_each_entity(): void
+    {
+        // @Arrange
+        $one = $this->writer->create(new ThemeAsset(
+            uid: 'one',
+            theme: new ThemeRef('one'),
+            code: 'one',
+            type: 'one',
+            content: 'store://bin',
+            enabled: true,
+            version: 1,
+        ));
+        $changes = ThemeAssetBulkEditChanges::parse([['field' => 'code', 'operation' => 'prefix', 'value' => 'P-']]);
+
+        // @Act
+        $this->runTask(ThemeAssetTaskBulkEdit::class, ['filter' => new ThemeAssetFilter(), 'changes' => $changes]);
+
+        // @Assert
+        $changed = $this->reader->resolve(new ThemeAssetRef($one->uid()));
+        $this->assertSame(null === $one->getCode() ? null : 'P-' . $one->getCode(), $changed->getCode());
     }
 }

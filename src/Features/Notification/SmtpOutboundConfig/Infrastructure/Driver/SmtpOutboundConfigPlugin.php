@@ -14,6 +14,7 @@ use Civi\Lughauth\Features\Notification\SmtpOutboundConfig\Infrastructure\Driver
 use Civi\Lughauth\Features\Notification\SmtpOutboundConfig\Infrastructure\Driver\Rest\SmtpOutboundConfigRetrieveController;
 use Civi\Lughauth\Features\Notification\SmtpOutboundConfig\Infrastructure\Driver\Rest\SmtpOutboundConfigUpdateController;
 use Civi\Lughauth\Features\Notification\SmtpOutboundConfig\Infrastructure\Driver\Rest\SmtpOutboundConfigDeleteController;
+use Civi\Lughauth\Features\Notification\SmtpOutboundConfig\Infrastructure\Driver\Rest\SmtpOutboundConfigBulkEditController;
 use Civi\Lughauth\Shared\Security\Rbac\Handler;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
 use Civi\Lughauth\Shared\Security\SecurityPlugin;
@@ -104,6 +105,8 @@ class SmtpOutboundConfigPlugin extends MicroPlugin
         $smtpOutboundConfigGroup->post('', [SmtpOutboundConfigCreateController::class, 'create']);
         $smtpOutboundConfigGroup->get('/{uid}', [SmtpOutboundConfigRetrieveController::class, 'retrieve']);
         $smtpOutboundConfigGroup->put('/{uid}', [SmtpOutboundConfigUpdateController::class, 'update']);
+        $smtpOutboundConfigGroup->patch('/~/bulk-edit', [SmtpOutboundConfigBulkEditController::class, 'bulkEditAllForQuery']);
+        $smtpOutboundConfigGroup->get('/~/bulk-edit-status/{uid}', [SmtpOutboundConfigBulkEditController::class, 'checkBulkEditAllForQueryStatus']);
         $smtpOutboundConfigGroup->delete('/{uid}', [SmtpOutboundConfigDeleteController::class, 'delete']);
         $smtpOutboundConfigGroup->delete('', [SmtpOutboundConfigDeleteController::class, 'deleteAllForQuery']);
         $smtpOutboundConfigGroup->get('/~/delete-status/{uid}', [SmtpOutboundConfigDeleteController::class, 'checkDeleteAllForQueryStatus']);

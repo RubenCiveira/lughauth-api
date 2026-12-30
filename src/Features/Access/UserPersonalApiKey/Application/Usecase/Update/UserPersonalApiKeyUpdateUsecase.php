@@ -15,6 +15,8 @@ use Civi\Lughauth\Features\Access\UserPersonalApiKey\Application\Service\Visibil
 use Civi\Lughauth\Features\Access\UserPersonalApiKey\Domain\Gateway\UserPersonalApiKeyCommandRepositoryGateway;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
 use Civi\Lughauth\Shared\Observability\TracerAwareTrait;
+use Civi\Lughauth\Features\Access\UserPersonalApiKey\Application\Usecase\BulkEdit\UserPersonalApiKeyBulkEditChanges;
+use Civi\Lughauth\Shared\Exception\ConstraintException;
 
 class UserPersonalApiKeyUpdateUsecase
 {
@@ -73,6 +75,44 @@ class UserPersonalApiKeyUpdateUsecase
             $enriched = $this->dispatcher->dispatch(new UserPersonalApiKeyUpdateEnrich($params, $original, $attributes));
             $input = $enriched->getEnrichedAttributes();
             $modified = $original->update($input);
+            $result = $this->writer->update($original, $modified);
+            $output = $this->visibility->copyWithHidden($this->visibility->prepareVisibleData($result));
+            return new UserPersonalApiKeyUpdateResult($output);
+        } catch (Throwable $ex) {
+            $span->recordException($ex);
+            throw $ex;
+        } finally {
+            $span->end();
+        }
+    }
+    /**
+     * Applies the changes of a bulk edit to one item.
+     *
+     * @throws ConstraintException `fixed-fields` when a changed field cannot be edited in the item.
+     */
+    public function bulkUpdate(string $uid, UserPersonalApiKeyBulkEditChanges $changes): UserPersonalApiKeyUpdateResult
+    {
+        $this->logDebug("Run bulk update usecase for User personal api key");
+        $span = $this->startSpan("Run bulk update usecase for User personal api key");
+        try {
+            $ref = new UserPersonalApiKeyRef($uid);
+            $allow = $this->allowUpdate($ref);
+            if (!$allow->allowed) {
+                throw new UnauthorizedException($allow->reason ?? 'Not allowed to update User personal api key');
+            }
+            if (!$original = $this->visibility->retrieveVisibleForUpdate($ref)) {
+                throw new NotFoundException($uid);
+            }
+            $fixed = array_values(array_intersect($changes->fields(), $this->visibility->fieldsToFix($ref)));
+            if ($fixed) {
+                throw ConstraintException::ofError('fixed-fields', $fixed, array_fill(0, count($fixed), ''));
+            }
+            $attributes = $changes->applyTo($original);
+            $params = new UserPersonalApiKeyUpdateParams($attributes);
+            $this->dispatcher->dispatch(new UserPersonalApiKeyUpdateCheck($params, $original));
+            $attributes = $this->visibility->copyWithFixed($attributes);
+            $enriched = $this->dispatcher->dispatch(new UserPersonalApiKeyUpdateEnrich($params, $original, $attributes));
+            $modified = $original->update($enriched->getEnrichedAttributes());
             $result = $this->writer->update($original, $modified);
             $output = $this->visibility->copyWithHidden($this->visibility->prepareVisibleData($result));
             return new UserPersonalApiKeyUpdateResult($output);

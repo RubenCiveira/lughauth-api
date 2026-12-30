@@ -5,6 +5,10 @@ declare(strict_types=1);
 
 use PHPUnit\Framework\TestCase;
 use Civi\Lughauth\Shared\Infrastructure\LongTask\TaskStepProgress;
+use Civi\Lughauth\Shared\Exception\ConstraintException;
+use Civi\Lughauth\Shared\Exception\NotFoundException;
+use Civi\Lughauth\Shared\Exception\OptimistLockException;
+use Civi\Lughauth\Shared\Exception\UnauthorizedException;
 
 /**
  * Unit tests for {@see TaskStepProgress}.
@@ -38,6 +42,52 @@ final class TaskStepProgressUnitTest extends TestCase
         $this->assertSame(3, $progress->processedItems);
         $this->assertSame(['ok'], $progress->oks);
         $this->assertSame(['warn' => ['Be careful']], $progress->warns);
-        $this->assertInstanceOf(RuntimeException::class, $progress->errors['error']);
+        $this->assertSame([['code' => 'error', 'violation' => 'Boom', 'wrongValues' => []]], $progress->errors['error']);
+    }
+
+    /**
+     * Ensures each kind of exception gives the code the client shows.
+     */
+    public function testFailsOfMapsTheExceptions(): void
+    {
+        $this->assertSame('not-allowed', TaskStepProgress::failsOf(new UnauthorizedException('no'))[0]['code']);
+        $this->assertSame('not-found', TaskStepProgress::failsOf(new NotFoundException('x'))[0]['code']);
+        $lock = TaskStepProgress::failsOf(new OptimistLockException('task-1', '3'))[0];
+        $this->assertSame(['code' => 'optimistic-lock', 'violation' => 'optimistic-lock', 'wrongValues' => []], $lock);
+        $fails = TaskStepProgress::failsOf(ConstraintException::ofError('fixed-fields', ['title'], ['A']));
+        $this->assertSame('fixed-fields', $fails[0]['code']);
+        $this->assertSame([['field' => 'title', 'error' => 'fixed-fields', 'wrong' => 'A']], $fails[0]['wrongValues']);
+    }
+
+    /**
+     * Ensures the step is serialized as the BatchStepProgress of the api.
+     */
+    public function testJsonHasTheShapeOfTheApi(): void
+    {
+        $progress = new TaskStepProgress(
+            status: 'FINISHED',
+            totalItem: 2,
+            processedItems: 0,
+            error: null,
+            startTime: new DateTimeImmutable('2024-01-01T00:00:00+00:00'),
+            endTime: null,
+            oks: [],
+            warns: [],
+            errors: []
+        );
+        $progress->addOk('one');
+        $progress->addError('two', new UnauthorizedException('Not allowed'));
+
+        $json = json_decode((string) json_encode($progress), true);
+
+        $this->assertSame('process', $json['name']);
+        $this->assertSame('FINISHED', $json['stepStatus']);
+        $this->assertSame(2, $json['totalItems']);
+        $this->assertSame(2, $json['processedItems']);
+        $this->assertSame('2024-01-01T00:00:00+00:00', $json['startTime']);
+        $this->assertSame(['one'], $json['oks']);
+        $this->assertSame([['item' => 'two', 'fails' => [
+            ['code' => 'not-allowed', 'violation' => 'Not allowed', 'wrongValues' => []],
+        ]]], $json['errors']);
     }
 }

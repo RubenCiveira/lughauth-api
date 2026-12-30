@@ -14,6 +14,7 @@ use Civi\Lughauth\Features\Template\SnippetVersion\Infrastructure\Driver\Rest\Sn
 use Civi\Lughauth\Features\Template\SnippetVersion\Infrastructure\Driver\Rest\SnippetVersionRetrieveController;
 use Civi\Lughauth\Features\Template\SnippetVersion\Infrastructure\Driver\Rest\SnippetVersionUpdateController;
 use Civi\Lughauth\Features\Template\SnippetVersion\Infrastructure\Driver\Rest\SnippetVersionDeleteController;
+use Civi\Lughauth\Features\Template\SnippetVersion\Infrastructure\Driver\Rest\SnippetVersionBulkEditController;
 use Civi\Lughauth\Shared\Security\Rbac\Handler;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
 use Civi\Lughauth\Shared\Security\SecurityPlugin;
@@ -91,6 +92,8 @@ class SnippetVersionPlugin extends MicroPlugin
         $snippetVersionGroup->post('', [SnippetVersionCreateController::class, 'create']);
         $snippetVersionGroup->get('/{uid}', [SnippetVersionRetrieveController::class, 'retrieve']);
         $snippetVersionGroup->put('/{uid}', [SnippetVersionUpdateController::class, 'update']);
+        $snippetVersionGroup->patch('/~/bulk-edit', [SnippetVersionBulkEditController::class, 'bulkEditAllForQuery']);
+        $snippetVersionGroup->get('/~/bulk-edit-status/{uid}', [SnippetVersionBulkEditController::class, 'checkBulkEditAllForQueryStatus']);
         $snippetVersionGroup->delete('/{uid}', [SnippetVersionDeleteController::class, 'delete']);
         $snippetVersionGroup->delete('', [SnippetVersionDeleteController::class, 'deleteAllForQuery']);
         $snippetVersionGroup->get('/~/delete-status/{uid}', [SnippetVersionDeleteController::class, 'checkDeleteAllForQueryStatus']);

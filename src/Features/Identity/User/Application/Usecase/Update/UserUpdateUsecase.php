@@ -15,6 +15,8 @@ use Civi\Lughauth\Features\Identity\User\Application\Service\Visibility\UserVisi
 use Civi\Lughauth\Features\Identity\User\Domain\Gateway\UserCommandRepositoryGateway;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
 use Civi\Lughauth\Shared\Observability\TracerAwareTrait;
+use Civi\Lughauth\Features\Identity\User\Application\Usecase\BulkEdit\UserBulkEditChanges;
+use Civi\Lughauth\Shared\Exception\ConstraintException;
 
 class UserUpdateUsecase
 {
@@ -73,6 +75,44 @@ class UserUpdateUsecase
             $enriched = $this->dispatcher->dispatch(new UserUpdateEnrich($params, $original, $attributes));
             $input = $enriched->getEnrichedAttributes();
             $modified = $original->update($input);
+            $result = $this->writer->update($original, $modified);
+            $output = $this->visibility->copyWithHidden($this->visibility->prepareVisibleData($result));
+            return new UserUpdateResult($output);
+        } catch (Throwable $ex) {
+            $span->recordException($ex);
+            throw $ex;
+        } finally {
+            $span->end();
+        }
+    }
+    /**
+     * Applies the changes of a bulk edit to one item.
+     *
+     * @throws ConstraintException `fixed-fields` when a changed field cannot be edited in the item.
+     */
+    public function bulkUpdate(string $uid, UserBulkEditChanges $changes): UserUpdateResult
+    {
+        $this->logDebug("Run bulk update usecase for User");
+        $span = $this->startSpan("Run bulk update usecase for User");
+        try {
+            $ref = new UserRef($uid);
+            $allow = $this->allowUpdate($ref);
+            if (!$allow->allowed) {
+                throw new UnauthorizedException($allow->reason ?? 'Not allowed to update User');
+            }
+            if (!$original = $this->visibility->retrieveVisibleForUpdate($ref)) {
+                throw new NotFoundException($uid);
+            }
+            $fixed = array_values(array_intersect($changes->fields(), $this->visibility->fieldsToFix($ref)));
+            if ($fixed) {
+                throw ConstraintException::ofError('fixed-fields', $fixed, array_fill(0, count($fixed), ''));
+            }
+            $attributes = $changes->applyTo($original);
+            $params = new UserUpdateParams($attributes);
+            $this->dispatcher->dispatch(new UserUpdateCheck($params, $original));
+            $attributes = $this->visibility->copyWithFixed($attributes);
+            $enriched = $this->dispatcher->dispatch(new UserUpdateEnrich($params, $original, $attributes));
+            $modified = $original->update($enriched->getEnrichedAttributes());
             $result = $this->writer->update($original, $modified);
             $output = $this->visibility->copyWithHidden($this->visibility->prepareVisibleData($result));
             return new UserUpdateResult($output);

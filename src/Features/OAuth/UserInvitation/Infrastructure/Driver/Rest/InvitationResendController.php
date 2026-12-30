@@ -7,6 +7,7 @@ namespace Civi\Lughauth\Features\OAuth\UserInvitation\Infrastructure\Driver\Rest
 
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
+use Civi\Lughauth\Features\OAuth\UserInvitation\Application\InvitationMailLimitException;
 use Civi\Lughauth\Features\OAuth\UserInvitation\Application\InvitationNotFoundException;
 use Civi\Lughauth\Features\OAuth\UserInvitation\Application\Policy\ManagedTenant;
 use Civi\Lughauth\Features\OAuth\UserInvitation\Application\Usecase\Resend\InvitationResendUsecase;
@@ -33,6 +34,8 @@ class InvitationResendController
         try {
             $this->usecase->resend((string) $args['uid'], $tenantName, $tenant->uid() ?? '');
             return $response->withStatus(204);
+        } catch (InvitationMailLimitException $e) {
+            return InvitationJson::error($response, 429, 'too_many_requests', $e->getMessage())->withHeader('Retry-After', '60');
         } catch (InvitationNotFoundException $e) {
             return InvitationJson::error($response, 404, 'not_found', $e->getMessage());
         } catch (\DomainException $e) {

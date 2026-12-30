@@ -15,6 +15,8 @@ use Civi\Lughauth\Features\Template\ThemeVersion\Application\Service\Visibility\
 use Civi\Lughauth\Features\Template\ThemeVersion\Domain\Gateway\ThemeVersionCommandRepositoryGateway;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
 use Civi\Lughauth\Shared\Observability\TracerAwareTrait;
+use Civi\Lughauth\Features\Template\ThemeVersion\Application\Usecase\BulkEdit\ThemeVersionBulkEditChanges;
+use Civi\Lughauth\Shared\Exception\ConstraintException;
 
 class ThemeVersionUpdateUsecase
 {
@@ -73,6 +75,44 @@ class ThemeVersionUpdateUsecase
             $enriched = $this->dispatcher->dispatch(new ThemeVersionUpdateEnrich($params, $original, $attributes));
             $input = $enriched->getEnrichedAttributes();
             $modified = $original->update($input);
+            $result = $this->writer->update($original, $modified);
+            $output = $this->visibility->copyWithHidden($this->visibility->prepareVisibleData($result));
+            return new ThemeVersionUpdateResult($output);
+        } catch (Throwable $ex) {
+            $span->recordException($ex);
+            throw $ex;
+        } finally {
+            $span->end();
+        }
+    }
+    /**
+     * Applies the changes of a bulk edit to one item.
+     *
+     * @throws ConstraintException `fixed-fields` when a changed field cannot be edited in the item.
+     */
+    public function bulkUpdate(string $uid, ThemeVersionBulkEditChanges $changes): ThemeVersionUpdateResult
+    {
+        $this->logDebug("Run bulk update usecase for Theme version");
+        $span = $this->startSpan("Run bulk update usecase for Theme version");
+        try {
+            $ref = new ThemeVersionRef($uid);
+            $allow = $this->allowUpdate($ref);
+            if (!$allow->allowed) {
+                throw new UnauthorizedException($allow->reason ?? 'Not allowed to update Theme version');
+            }
+            if (!$original = $this->visibility->retrieveVisibleForUpdate($ref)) {
+                throw new NotFoundException($uid);
+            }
+            $fixed = array_values(array_intersect($changes->fields(), $this->visibility->fieldsToFix($ref)));
+            if ($fixed) {
+                throw ConstraintException::ofError('fixed-fields', $fixed, array_fill(0, count($fixed), ''));
+            }
+            $attributes = $changes->applyTo($original);
+            $params = new ThemeVersionUpdateParams($attributes);
+            $this->dispatcher->dispatch(new ThemeVersionUpdateCheck($params, $original));
+            $attributes = $this->visibility->copyWithFixed($attributes);
+            $enriched = $this->dispatcher->dispatch(new ThemeVersionUpdateEnrich($params, $original, $attributes));
+            $modified = $original->update($enriched->getEnrichedAttributes());
             $result = $this->writer->update($original, $modified);
             $output = $this->visibility->copyWithHidden($this->visibility->prepareVisibleData($result));
             return new ThemeVersionUpdateResult($output);

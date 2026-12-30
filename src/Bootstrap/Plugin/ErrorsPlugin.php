@@ -16,6 +16,7 @@ use Slim\Middleware\ErrorMiddleware;
 use Slim\Exception\HttpMethodNotAllowedException;
 use Civi\Lughauth\Shared\Exception\ConstraintException;
 use Civi\Lughauth\Shared\Exception\PayloadTooLargeException;
+use Civi\Lughauth\Shared\Exception\UnsupportedMediaTypeException;
 use Civi\Lughauth\Shared\Exception\InsufficientUserAuthenticationException;
 use Civi\Lughauth\Shared\Exception\NotEmptyChildsException;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
@@ -74,6 +75,12 @@ class ErrorsPlugin extends MicroPlugin
             $json = json_encode(['message' => $exception->getMessage(), 'max_size' => $exception->maxBytes]);
             $response->getBody()->write($json !== false ? $json : '{}');
             return $response->withStatus(413)->withHeader('Content-Type', 'application/json');
+        });
+        $errorHandler->setErrorHandler(UnsupportedMediaTypeException::class, function (ServerRequestInterface $request, UnsupportedMediaTypeException $exception): ResponseInterface {
+            $response = new Response();
+            $json = json_encode(['message' => $exception->getMessage(), 'accept' => $exception->accept]);
+            $response->getBody()->write($json !== false ? $json : '{}');
+            return $response->withStatus(415)->withHeader('Content-Type', 'application/json');
         });
         $logger = $this->logger;
         $errorHandler->setErrorHandler(InsufficientUserAuthenticationException::class, function (ServerRequestInterface $request, InsufficientUserAuthenticationException $exception) use ($logger): ResponseInterface {

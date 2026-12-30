@@ -30,6 +30,10 @@ use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
 use Civi\Lughauth\Features\Template\TemplateAsset\Infrastructure\Driver\Batch\TemplateAssetTaskDelete;
 use Civi\Lughauth\Features\Template\TemplateAsset\Infrastructure\Driver\Batch\TemplateAssetTaskEnable;
 use Civi\Lughauth\Features\Template\TemplateAsset\Infrastructure\Driver\Batch\TemplateAssetTaskDisable;
+use Civi\Lughauth\Features\Template\TemplateAsset\Infrastructure\Driver\Batch\TemplateAssetTaskBulkEdit;
+use Civi\Lughauth\Features\Template\TemplateAsset\Application\Usecase\BulkEdit\TemplateAssetBulkEditChanges;
+use Civi\Lughauth\Features\Template\TemplateAsset\Domain\TemplateAssetRef;
+use Civi\Lughauth\Shared\Exception\ConstraintException;
 
 #[AllowMockObjectsWithoutExpectations]
 final class TemplateAssetBatchTasksUnitTest extends TestCase
@@ -126,7 +130,8 @@ final class TemplateAssetBatchTasksUnitTest extends TestCase
         $args = [];
         foreach ((new \ReflectionMethod($type, '__construct'))->getParameters() as $param) {
             $dependency = (string) $param->getType();
-            $args[] = str_ends_with($dependency, 'Usecase') ? $this->usecase($dependency) : $this->build($dependency);
+            $args[] = SqlTemplate::class === $dependency ? new SqlTemplate($this->pdo)
+              : (str_ends_with($dependency, 'Usecase') ? $this->usecase($dependency) : $this->build($dependency));
         }
         return new $type(...$args);
     }
@@ -292,5 +297,84 @@ final class TemplateAssetBatchTasksUnitTest extends TestCase
         $expected = [$one->uid(), $other->uid()];
         sort($expected);
         $this->assertSame($expected, $uids);
+    }
+
+    public function test_bulk_edit_task_changes_every_entity_of_the_query(): void
+    {
+        // @Arrange
+        $one = $this->writer->create(new TemplateAsset(
+            uid: 'one',
+            template: new TemplateRef('one'),
+            tenant: new TenantRef('one'),
+            code: 'one',
+            type: 'one',
+            content: 'store://bin',
+            enabled: true,
+            version: 1,
+        ));
+        $other = $this->writer->create(new TemplateAsset(
+            uid: 'other',
+            template: new TemplateRef('other'),
+            tenant: new TenantRef('other'),
+            code: 'other',
+            type: 'other',
+            content: 'store://obin',
+            enabled: false,
+            version: 2,
+        ));
+        $values = new TemplateAsset(
+            uid: 'other',
+            template: new TemplateRef('other'),
+            tenant: new TenantRef('other'),
+            code: 'other',
+            type: 'other',
+            content: 'store://obin',
+            enabled: false,
+            version: 2,
+        );
+        $changes = TemplateAssetBulkEditChanges::parse([['field' => 'tenant', 'operation' => 'setNull']]);
+
+        // @Act
+        $processed = $this->runTask(TemplateAssetTaskBulkEdit::class, ['filter' => new TemplateAssetFilter(), 'changes' => $changes]);
+
+        // @Assert
+        $this->assertCount(2, $processed);
+        foreach ([$one, $other] as $item) {
+            $changed = $this->reader->resolve(new TemplateAssetRef($item->uid()));
+            $this->assertEquals(null, $changed->getTenant());
+        }
+    }
+
+    public function test_bulk_edit_refuses_a_field_that_cannot_be_changed_in_bulk(): void
+    {
+        // @Arrange
+        $raw = [['field' => 'no-such-field', 'operation' => 'replace', 'value' => 'x']];
+
+        // @Act & Assert
+        $this->expectException(ConstraintException::class);
+        TemplateAssetBulkEditChanges::parse($raw);
+    }
+
+    public function test_bulk_edit_prefix_is_computed_with_the_value_of_each_entity(): void
+    {
+        // @Arrange
+        $one = $this->writer->create(new TemplateAsset(
+            uid: 'one',
+            template: new TemplateRef('one'),
+            tenant: new TenantRef('one'),
+            code: 'one',
+            type: 'one',
+            content: 'store://bin',
+            enabled: true,
+            version: 1,
+        ));
+        $changes = TemplateAssetBulkEditChanges::parse([['field' => 'code', 'operation' => 'prefix', 'value' => 'P-']]);
+
+        // @Act
+        $this->runTask(TemplateAssetTaskBulkEdit::class, ['filter' => new TemplateAssetFilter(), 'changes' => $changes]);
+
+        // @Assert
+        $changed = $this->reader->resolve(new TemplateAssetRef($one->uid()));
+        $this->assertSame(null === $one->getCode() ? null : 'P-' . $one->getCode(), $changed->getCode());
     }
 }

@@ -16,6 +16,7 @@ use Civi\Lughauth\Features\Identity\Tenant\Infrastructure\Driver\Rest\TenantUpda
 use Civi\Lughauth\Features\Identity\Tenant\Infrastructure\Driver\Rest\TenantDeleteController;
 use Civi\Lughauth\Features\Identity\Tenant\Infrastructure\Driver\Rest\TenantEnableController;
 use Civi\Lughauth\Features\Identity\Tenant\Infrastructure\Driver\Rest\TenantDisableController;
+use Civi\Lughauth\Features\Identity\Tenant\Infrastructure\Driver\Rest\TenantBulkEditController;
 use Civi\Lughauth\Shared\Security\Rbac\Handler;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
 use Civi\Lughauth\Shared\Security\SecurityPlugin;
@@ -59,13 +60,13 @@ class TenantPlugin extends MicroPlugin
     public function registerEvents(EventListenersRegistrarInterface $listener): void
     {
         $listener->registerListener(TenantRestrictFilterToVisibility::class, TenantAccessible::class);
-        $listener->registerListener(TenantListAllowDecision::class, AuthenticatedAllow::class, 'checkList');
-        $listener->registerListener(TenantRetrieveAllowDecision::class, AuthenticatedAllow::class, 'checkRetrieve');
         $listener->registerListener(TenantCreateAllowDecision::class, OnlyForRootAllow::class, 'checkCreate');
         $listener->registerListener(TenantUpdateAllowDecision::class, OnlyForRootAllow::class, 'checkUpdate');
         $listener->registerListener(TenantDeleteAllowDecision::class, OnlyForRootAllow::class, 'checkDelete');
         $listener->registerListener(TenantEnableAllowDecision::class, OnlyForRootAllow::class, 'checkEnable');
         $listener->registerListener(TenantDisableAllowDecision::class, OnlyForRootAllow::class, 'checkDisable');
+        $listener->registerListener(TenantListAllowDecision::class, AuthenticatedAllow::class, 'checkList');
+        $listener->registerListener(TenantRetrieveAllowDecision::class, AuthenticatedAllow::class, 'checkRetrieve');
     }
     #[Override]
     public function registerStartup(StartupProcessor $processor): void
@@ -101,6 +102,8 @@ class TenantPlugin extends MicroPlugin
         $tenantGroup->post('', [TenantCreateController::class, 'create']);
         $tenantGroup->get('/{uid}', [TenantRetrieveController::class, 'retrieve']);
         $tenantGroup->put('/{uid}', [TenantUpdateController::class, 'update']);
+        $tenantGroup->patch('/~/bulk-edit', [TenantBulkEditController::class, 'bulkEditAllForQuery']);
+        $tenantGroup->get('/~/bulk-edit-status/{uid}', [TenantBulkEditController::class, 'checkBulkEditAllForQueryStatus']);
         $tenantGroup->delete('/{uid}', [TenantDeleteController::class, 'delete']);
         $tenantGroup->delete('', [TenantDeleteController::class, 'deleteAllForQuery']);
         $tenantGroup->get('/~/delete-status/{uid}', [TenantDeleteController::class, 'checkDeleteAllForQueryStatus']);

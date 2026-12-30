@@ -26,6 +26,10 @@ use Civi\Lughauth\Shared\Infrastructure\LongTask\TaskContext;
 use Civi\Lughauth\Features\Notification\Message\Infrastructure\Driver\Batch\MessageTaskReader;
 use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
 use Civi\Lughauth\Features\Notification\Message\Infrastructure\Driver\Batch\MessageTaskDelete;
+use Civi\Lughauth\Features\Notification\Message\Infrastructure\Driver\Batch\MessageTaskBulkEdit;
+use Civi\Lughauth\Features\Notification\Message\Application\Usecase\BulkEdit\MessageBulkEditChanges;
+use Civi\Lughauth\Features\Notification\Message\Domain\MessageRef;
+use Civi\Lughauth\Shared\Exception\ConstraintException;
 
 #[AllowMockObjectsWithoutExpectations]
 final class MessageBatchTasksUnitTest extends TestCase
@@ -118,7 +122,8 @@ final class MessageBatchTasksUnitTest extends TestCase
         $args = [];
         foreach ((new \ReflectionMethod($type, '__construct'))->getParameters() as $param) {
             $dependency = (string) $param->getType();
-            $args[] = str_ends_with($dependency, 'Usecase') ? $this->usecase($dependency) : $this->build($dependency);
+            $args[] = SqlTemplate::class === $dependency ? new SqlTemplate($this->pdo)
+              : (str_ends_with($dependency, 'Usecase') ? $this->usecase($dependency) : $this->build($dependency));
         }
         return new $type(...$args);
     }
@@ -222,5 +227,92 @@ final class MessageBatchTasksUnitTest extends TestCase
         // @Assert
         $this->assertCount(2, $processed);
         $this->assertSame(0, $this->writer->count());
+    }
+
+    public function test_bulk_edit_task_changes_every_entity_of_the_query(): void
+    {
+        // @Arrange
+        $one = $this->writer->create(new Message(
+            uid: 'one',
+            target: 'one',
+            tenant: new TenantRef('one'),
+            urgent: true,
+            content: 'one',
+            retries: 1,
+            createdAt: (new \DateTimeImmutable('1980-08-20T14:32:45.123Z')),
+            sendAt: (new \DateTimeImmutable('1980-08-20T14:32:45.123Z')),
+            lockAt: (new \DateTimeImmutable('1980-08-20T14:32:45.123Z')),
+            version: 1,
+        ));
+        $other = $this->writer->create(new Message(
+            uid: 'other',
+            target: 'other',
+            tenant: new TenantRef('other'),
+            urgent: false,
+            content: 'other',
+            retries: 2,
+            createdAt: (new \DateTimeImmutable('1981-09-06T14:32:45.123Z')),
+            sendAt: (new \DateTimeImmutable('1981-09-06T14:32:45.123Z')),
+            lockAt: (new \DateTimeImmutable('1981-09-06T14:32:45.123Z')),
+            version: 2,
+        ));
+        $values = new Message(
+            uid: 'other',
+            target: 'other',
+            tenant: new TenantRef('other'),
+            urgent: false,
+            content: 'other',
+            retries: 2,
+            createdAt: (new \DateTimeImmutable('1981-09-06T14:32:45.123Z')),
+            sendAt: (new \DateTimeImmutable('1981-09-06T14:32:45.123Z')),
+            lockAt: (new \DateTimeImmutable('1981-09-06T14:32:45.123Z')),
+            version: 2,
+        );
+        $changes = MessageBulkEditChanges::parse([['field' => 'target', 'operation' => 'replace', 'value' => $values->getTarget()]]);
+
+        // @Act
+        $processed = $this->runTask(MessageTaskBulkEdit::class, ['filter' => new MessageFilter(), 'changes' => $changes]);
+
+        // @Assert
+        $this->assertCount(2, $processed);
+        foreach ([$one, $other] as $item) {
+            $changed = $this->reader->resolve(new MessageRef($item->uid()));
+            $this->assertEquals($values->getTarget(), $changed->getTarget());
+        }
+    }
+
+    public function test_bulk_edit_refuses_a_field_that_cannot_be_changed_in_bulk(): void
+    {
+        // @Arrange
+        $raw = [['field' => 'no-such-field', 'operation' => 'replace', 'value' => 'x']];
+
+        // @Act & Assert
+        $this->expectException(ConstraintException::class);
+        MessageBulkEditChanges::parse($raw);
+    }
+
+    public function test_bulk_edit_prefix_is_computed_with_the_value_of_each_entity(): void
+    {
+        // @Arrange
+        $one = $this->writer->create(new Message(
+            uid: 'one',
+            target: 'one',
+            tenant: new TenantRef('one'),
+            urgent: true,
+            content: 'one',
+            retries: 1,
+            createdAt: (new \DateTimeImmutable('1980-08-20T14:32:45.123Z')),
+            sendAt: (new \DateTimeImmutable('1980-08-20T14:32:45.123Z')),
+            lockAt: (new \DateTimeImmutable('1980-08-20T14:32:45.123Z')),
+            version: 1,
+        ));
+        $changes = MessageBulkEditChanges::parse([['field' => 'target', 'operation' => 'prefix', 'value' => 'P-']]);
+
+        // @Act
+        $this->runTask(MessageTaskBulkEdit::class, ['filter' => new MessageFilter(), 'changes' => $changes]);
+
+        // @Assert
+        $changed = $this->reader->resolve(new MessageRef($one->uid()));
+        $this->assertSame(null === $one->getTarget() ? null : 'P-' . $one->getTarget(), $changed->getTarget());
     }
 }

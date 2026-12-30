@@ -15,11 +15,21 @@ use Civi\Lughauth\Features\Identity\TenantConfig\Domain\Gateway\TenantConfigQuer
 use Civi\Lughauth\Features\Identity\User\Domain\User;
 use Civi\Lughauth\Features\Identity\User\Domain\UserRef;
 use Civi\Lughauth\Features\Identity\User\Domain\Gateway\UserCommandRepositoryGateway;
+use Civi\Lughauth\Features\Access\Role\Domain\RoleRef;
 use Civi\Lughauth\Features\Access\UserInvitation\Domain\UserInvitationStatusOptions;
+use Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\Gateway\UserRoleAssignmentCommandRepositoryGateway;
+use Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\UserRoleAssignment;
+use Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\UserRoleAssignmentAttributes;
+use Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\ValueObject\UserRoleAssignmentRolesItem;
+use Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\ValueObject\UserRoleAssignmentRolesListRef;
+use Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\ValueObject\UserRoleAssignmentRolesRoleVO;
+use Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\ValueObject\UserRoleAssignmentRolesUidVO;
+use Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\ValueObject\UserRoleAssignmentRolesVersionVO;
 use Civi\Lughauth\Features\Access\UserInvitation\Domain\ValueObject\UserInvitationTokenHashVO;
 use Civi\Lughauth\Features\Access\UserInvitation\Domain\Gateway\UserInvitationCommandRepositoryGateway;
 use Civi\Lughauth\Features\OAuth\UserInvitation\Domain\Gateway\UserInvitationQueryGateway;
 use Civi\Lughauth\Features\OAuth\UserInvitation\Domain\Gateway\UserInvitationSessionGateway;
+use Civi\Lughauth\Features\OAuth\UserInvitation\Application\Policy\InvitationRoles;
 use Civi\Lughauth\Features\OAuth\UserInvitation\Application\Policy\ProfileInvitationRights;
 
 class InvitationAcceptUsecase
@@ -33,6 +43,8 @@ class InvitationAcceptUsecase
         private readonly PasswordHasher $hasher,
         private readonly SecretDigester $digester,
         private readonly TenantConfigQueryRepositoryGateway $configs,
+        private readonly InvitationRoles $roles,
+        private readonly UserRoleAssignmentCommandRepositoryGateway $assignments,
     ) {
     }
 
@@ -56,6 +68,12 @@ class InvitationAcceptUsecase
         }
 
         $tenantRef = new TenantRef($tenantUid);
+        // The roles of the invitation are global roles (no resource server), resolved before anything is written:
+        // one that no longer exists refuses the acceptance, as in Rust.
+        $roleUids = $this->roles->globalUids($invitation->getRoles());
+        if ($roleUids === null) {
+            throw new \DomainException('This invitation is no longer valid: one of its roles does not exist.');
+        }
 
         $user = $this->userWriter->create(
             User::register(
@@ -76,6 +94,21 @@ class InvitationAcceptUsecase
         $userUid = $user->uid();
         if ($userUid === null) {
             throw new \DomainException('User creation failed.');
+        }
+
+        if ($roleUids !== []) {
+            $assignment = new UserRoleAssignmentAttributes();
+            $assignment->uid(Random::comb());
+            $assignment->user(new UserRef($userUid));
+            $assignment->roles(new UserRoleAssignmentRolesListRef(...array_map(
+                static fn (string $roleUid): UserRoleAssignmentRolesItem => new UserRoleAssignmentRolesItem(
+                    uid: UserRoleAssignmentRolesUidVO::from(Random::comb()),
+                    role: UserRoleAssignmentRolesRoleVO::from(new RoleRef($roleUid)),
+                    version: UserRoleAssignmentRolesVersionVO::from(0)
+                ),
+                $roleUids
+            )));
+            $this->assignments->create(UserRoleAssignment::create($assignment));
         }
 
         $email = $invitation->getEmail();

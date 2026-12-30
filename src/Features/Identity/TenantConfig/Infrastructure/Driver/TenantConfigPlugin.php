@@ -14,6 +14,7 @@ use Civi\Lughauth\Features\Identity\TenantConfig\Infrastructure\Driver\Rest\Tena
 use Civi\Lughauth\Features\Identity\TenantConfig\Infrastructure\Driver\Rest\TenantConfigRetrieveController;
 use Civi\Lughauth\Features\Identity\TenantConfig\Infrastructure\Driver\Rest\TenantConfigUpdateController;
 use Civi\Lughauth\Features\Identity\TenantConfig\Infrastructure\Driver\Rest\TenantConfigDeleteController;
+use Civi\Lughauth\Features\Identity\TenantConfig\Infrastructure\Driver\Rest\TenantConfigBulkEditController;
 use Civi\Lughauth\Shared\Security\Rbac\Handler;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
 use Civi\Lughauth\Shared\Security\SecurityPlugin;
@@ -120,6 +121,8 @@ class TenantConfigPlugin extends MicroPlugin
         $tenantConfigGroup->post('', [TenantConfigCreateController::class, 'create']);
         $tenantConfigGroup->get('/{uid}', [TenantConfigRetrieveController::class, 'retrieve']);
         $tenantConfigGroup->put('/{uid}', [TenantConfigUpdateController::class, 'update']);
+        $tenantConfigGroup->patch('/~/bulk-edit', [TenantConfigBulkEditController::class, 'bulkEditAllForQuery']);
+        $tenantConfigGroup->get('/~/bulk-edit-status/{uid}', [TenantConfigBulkEditController::class, 'checkBulkEditAllForQueryStatus']);
         $tenantConfigGroup->delete('/{uid}', [TenantConfigDeleteController::class, 'delete']);
         $tenantConfigGroup->delete('', [TenantConfigDeleteController::class, 'deleteAllForQuery']);
         $tenantConfigGroup->get('/~/delete-status/{uid}', [TenantConfigDeleteController::class, 'checkDeleteAllForQueryStatus']);

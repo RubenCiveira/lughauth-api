@@ -6,23 +6,34 @@ declare(strict_types=1);
 namespace Civi\Lughauth\Shared\Infrastructure\LongTask;
 
 use DateTimeImmutable;
+use DateTimeInterface;
+use JsonSerializable;
+use Override;
 
 /**
- * Aggregates overall progress for a long-running task.
+ * The progress of a long-running task, serialized as the api gives it (`BatchTaskDetail`): what the
+ * status endpoints return and what the store keeps.
  */
-class TaskProgress
+class TaskProgress implements JsonSerializable
 {
     public function __construct(
-        /** @var TaskKey Task identifier. */
         public TaskKey $key,
-        /** @var string Current task status. */
         public string $status,
-        /** @var DateTimeImmutable|null Task start time. */
         public ?DateTimeImmutable $startTime,
-        /** @var DateTimeImmutable|null Task end time. */
         public ?DateTimeImmutable $endTime,
-        /** @var TaskStepProgress[] Step progress list. */
         public array $steps
     ) {
+    }
+
+    #[Override]
+    public function jsonSerialize(): array
+    {
+        return [
+            'uid' => $this->key->uid,
+            'detailStatus' => $this->status,
+            'startTime' => $this->startTime?->format(DateTimeInterface::ATOM),
+            'endTime' => $this->endTime?->format(DateTimeInterface::ATOM),
+            'steps' => array_values($this->steps),
+        ];
     }
 }

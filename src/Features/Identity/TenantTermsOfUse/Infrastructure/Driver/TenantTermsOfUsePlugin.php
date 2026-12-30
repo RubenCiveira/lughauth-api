@@ -17,6 +17,7 @@ use Civi\Lughauth\Features\Identity\TenantTermsOfUse\Infrastructure\Driver\Rest\
 use Civi\Lughauth\Features\Identity\TenantTermsOfUse\Infrastructure\Driver\Rest\TenantTermsOfUseEnableController;
 use Civi\Lughauth\Features\Identity\TenantTermsOfUse\Infrastructure\Driver\Rest\TenantTermsOfUseDisableController;
 use Civi\Lughauth\Features\Identity\TenantTermsOfUse\Infrastructure\Driver\Rest\TenantTermsOfUseTempDocumentUploadController;
+use Civi\Lughauth\Features\Identity\TenantTermsOfUse\Infrastructure\Driver\Rest\TenantTermsOfUseBulkEditController;
 use Civi\Lughauth\Shared\Security\Rbac\Handler;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
 use Civi\Lughauth\Shared\Security\SecurityPlugin;
@@ -110,6 +111,8 @@ class TenantTermsOfUsePlugin extends MicroPlugin
         $tenantTermsOfUseGroup->get('/{uid}', [TenantTermsOfUseRetrieveController::class, 'retrieve']);
         $tenantTermsOfUseGroup->get('/{uid}/document', [TenantTermsOfUseRetrieveController::class, 'retrieveDocument']);
         $tenantTermsOfUseGroup->put('/{uid}', [TenantTermsOfUseUpdateController::class, 'update']);
+        $tenantTermsOfUseGroup->patch('/~/bulk-edit', [TenantTermsOfUseBulkEditController::class, 'bulkEditAllForQuery']);
+        $tenantTermsOfUseGroup->get('/~/bulk-edit-status/{uid}', [TenantTermsOfUseBulkEditController::class, 'checkBulkEditAllForQueryStatus']);
         $tenantTermsOfUseGroup->delete('/{uid}', [TenantTermsOfUseDeleteController::class, 'delete']);
         $tenantTermsOfUseGroup->delete('', [TenantTermsOfUseDeleteController::class, 'deleteAllForQuery']);
         $tenantTermsOfUseGroup->get('/~/delete-status/{uid}', [TenantTermsOfUseDeleteController::class, 'checkDeleteAllForQueryStatus']);

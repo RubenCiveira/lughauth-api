@@ -15,6 +15,7 @@ use Civi\Lughauth\Shared\Exception\NotFoundException;
 use Civi\Lughauth\Shared\Value\StreamResource;
 use Civi\Lughauth\Shared\Value\UploadBinaryContent;
 use Civi\Lughauth\Shared\Value\UploadLimit;
+use Civi\Lughauth\Shared\Value\UploadAccept;
 use Civi\Lughauth\Features\Identity\TenantLoginProvider\Application\Usecase\UploadMetadata\TenantLoginProviderUploadMetadataUsecase;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
 use Civi\Lughauth\Shared\Observability\TracerAwareTrait;
@@ -23,6 +24,9 @@ class TenantLoginProviderTempMetadataUploadController
 {
     use LoggerAwareTrait;
     use TracerAwareTrait;
+
+    /** The types the field accepts (accept of the model); empty accepts any. */
+    private const ACCEPT = '';
 
     public function __construct(
         private readonly Context $context,
@@ -43,6 +47,7 @@ class TenantLoginProviderTempMetadataUploadController
                 return $response->withStatus(400)->withHeader('Content-Type', 'application/json');
             }
             $this->uploadLimit->checkReceived($upload);
+            UploadAccept::check(self::ACCEPT, $upload->mime, $upload->stream);
             $result = $this->uploadUsecase->temporalStore($upload);
             $response->getBody()->write($this->urlForTemporalMetadata($request, $result));
             return $response->withStatus(200)
@@ -68,6 +73,8 @@ class TenantLoginProviderTempMetadataUploadController
                 (string) ($body['contentType'] ?? ''),
                 $size
             );
+            // After the use case, that authorizes: who cannot upload is told so, not which types are accepted.
+            UploadAccept::check(self::ACCEPT, (string) ($body['contentType'] ?? ''), null);
             $key = $ticket->key->key;
             $encoded = json_encode([
               'key' => base64_encode($key),
@@ -101,7 +108,9 @@ class TenantLoginProviderTempMetadataUploadController
                 throw new NotFoundException('-');
             }
             rewind($stream);
-            $this->uploadUsecase->receiveTemporal(base64_decode($query['temp']), $this->uploadLimit->bounded($stream));
+            $bounded = $this->uploadLimit->bounded($stream);
+            UploadAccept::check(self::ACCEPT, null, $bounded);
+            $this->uploadUsecase->receiveTemporal(base64_decode($query['temp']), $bounded);
             return $response->withStatus(204);
         } catch (Throwable $ex) {
             $span->recordException($ex);

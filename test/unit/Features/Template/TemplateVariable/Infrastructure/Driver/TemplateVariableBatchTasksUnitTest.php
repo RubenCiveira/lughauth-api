@@ -28,6 +28,10 @@ use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
 use Civi\Lughauth\Features\Template\TemplateVariable\Infrastructure\Driver\Batch\TemplateVariableTaskDelete;
 use Civi\Lughauth\Features\Template\TemplateVariable\Infrastructure\Driver\Batch\TemplateVariableTaskEnable;
 use Civi\Lughauth\Features\Template\TemplateVariable\Infrastructure\Driver\Batch\TemplateVariableTaskDisable;
+use Civi\Lughauth\Features\Template\TemplateVariable\Infrastructure\Driver\Batch\TemplateVariableTaskBulkEdit;
+use Civi\Lughauth\Features\Template\TemplateVariable\Application\Usecase\BulkEdit\TemplateVariableBulkEditChanges;
+use Civi\Lughauth\Features\Template\TemplateVariable\Domain\TemplateVariableRef;
+use Civi\Lughauth\Shared\Exception\ConstraintException;
 
 #[AllowMockObjectsWithoutExpectations]
 final class TemplateVariableBatchTasksUnitTest extends TestCase
@@ -120,7 +124,8 @@ final class TemplateVariableBatchTasksUnitTest extends TestCase
         $args = [];
         foreach ((new \ReflectionMethod($type, '__construct'))->getParameters() as $param) {
             $dependency = (string) $param->getType();
-            $args[] = str_ends_with($dependency, 'Usecase') ? $this->usecase($dependency) : $this->build($dependency);
+            $args[] = SqlTemplate::class === $dependency ? new SqlTemplate($this->pdo)
+              : (str_ends_with($dependency, 'Usecase') ? $this->usecase($dependency) : $this->build($dependency));
         }
         return new $type(...$args);
     }
@@ -278,5 +283,101 @@ final class TemplateVariableBatchTasksUnitTest extends TestCase
         $expected = [$one->uid(), $other->uid()];
         sort($expected);
         $this->assertSame($expected, $uids);
+    }
+
+    public function test_bulk_edit_task_changes_every_entity_of_the_query(): void
+    {
+        // @Arrange
+        $one = $this->writer->create(new TemplateVariable(
+            uid: 'one',
+            code: 'one',
+            tenant: new TenantRef('one'),
+            type: 'one',
+            value: 'one',
+            enabled: true,
+            version: 1,
+        ));
+        $other = $this->writer->create(new TemplateVariable(
+            uid: 'other',
+            code: 'other',
+            tenant: new TenantRef('other'),
+            type: 'other',
+            value: 'other',
+            enabled: false,
+            version: 2,
+        ));
+        $values = new TemplateVariable(
+            uid: 'other',
+            code: 'other',
+            tenant: new TenantRef('other'),
+            type: 'other',
+            value: 'other',
+            enabled: false,
+            version: 2,
+        );
+        $changes = TemplateVariableBulkEditChanges::parse([['field' => 'code', 'operation' => 'replace', 'value' => $values->getCode()]]);
+
+        // @Act
+        $processed = $this->runTask(TemplateVariableTaskBulkEdit::class, ['filter' => new TemplateVariableFilter(), 'changes' => $changes]);
+
+        // @Assert
+        $this->assertCount(2, $processed);
+        foreach ([$one, $other] as $item) {
+            $changed = $this->reader->resolve(new TemplateVariableRef($item->uid()));
+            $this->assertEquals($values->getCode(), $changed->getCode());
+        }
+    }
+
+    public function test_bulk_edit_refuses_a_field_that_cannot_be_changed_in_bulk(): void
+    {
+        // @Arrange
+        $raw = [['field' => 'no-such-field', 'operation' => 'replace', 'value' => 'x']];
+
+        // @Act & Assert
+        $this->expectException(ConstraintException::class);
+        TemplateVariableBulkEditChanges::parse($raw);
+    }
+
+    public function test_bulk_edit_prefix_is_computed_with_the_value_of_each_entity(): void
+    {
+        // @Arrange
+        $one = $this->writer->create(new TemplateVariable(
+            uid: 'one',
+            code: 'one',
+            tenant: new TenantRef('one'),
+            type: 'one',
+            value: 'one',
+            enabled: true,
+            version: 1,
+        ));
+        $changes = TemplateVariableBulkEditChanges::parse([['field' => 'code', 'operation' => 'prefix', 'value' => 'P-']]);
+
+        // @Act
+        $this->runTask(TemplateVariableTaskBulkEdit::class, ['filter' => new TemplateVariableFilter(), 'changes' => $changes]);
+
+        // @Assert
+        $changed = $this->reader->resolve(new TemplateVariableRef($one->uid()));
+        $this->assertSame(null === $one->getCode() ? null : 'P-' . $one->getCode(), $changed->getCode());
+    }
+
+    public function test_bulk_edit_clear_empties_an_optional_field(): void
+    {
+        // @Arrange
+        $one = $this->writer->create(new TemplateVariable(
+            uid: 'one',
+            code: 'one',
+            tenant: new TenantRef('one'),
+            type: 'one',
+            value: 'one',
+            enabled: true,
+            version: 1,
+        ));
+        $changes = TemplateVariableBulkEditChanges::parse([['field' => 'value', 'operation' => 'clear']]);
+
+        // @Act
+        $this->runTask(TemplateVariableTaskBulkEdit::class, ['filter' => new TemplateVariableFilter(), 'changes' => $changes]);
+
+        // @Assert
+        $this->assertNull($this->reader->resolve(new TemplateVariableRef($one->uid()))->getValue());
     }
 }

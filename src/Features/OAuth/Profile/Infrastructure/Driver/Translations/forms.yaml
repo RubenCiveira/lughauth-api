@@ -154,6 +154,7 @@ profile:
     submit: Send invitation
     cancel: Cancel
     success: Invitation sent successfully.
+    tooMany: You have sent too many invitations; try again later.
     backToProfile: Back to profile
 error:
   wrong_old_pass: Current password is incorrect.

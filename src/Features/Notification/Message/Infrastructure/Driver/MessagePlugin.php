@@ -14,6 +14,7 @@ use Civi\Lughauth\Features\Notification\Message\Infrastructure\Driver\Rest\Messa
 use Civi\Lughauth\Features\Notification\Message\Infrastructure\Driver\Rest\MessageRetrieveController;
 use Civi\Lughauth\Features\Notification\Message\Infrastructure\Driver\Rest\MessageUpdateController;
 use Civi\Lughauth\Features\Notification\Message\Infrastructure\Driver\Rest\MessageDeleteController;
+use Civi\Lughauth\Features\Notification\Message\Infrastructure\Driver\Rest\MessageBulkEditController;
 use Civi\Lughauth\Shared\Security\Rbac\Handler;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
 use Civi\Lughauth\Shared\Security\SecurityPlugin;
@@ -100,6 +101,8 @@ class MessagePlugin extends MicroPlugin
         $messageGroup->post('', [MessageCreateController::class, 'create']);
         $messageGroup->get('/{uid}', [MessageRetrieveController::class, 'retrieve']);
         $messageGroup->put('/{uid}', [MessageUpdateController::class, 'update']);
+        $messageGroup->patch('/~/bulk-edit', [MessageBulkEditController::class, 'bulkEditAllForQuery']);
+        $messageGroup->get('/~/bulk-edit-status/{uid}', [MessageBulkEditController::class, 'checkBulkEditAllForQueryStatus']);
         $messageGroup->delete('/{uid}', [MessageDeleteController::class, 'delete']);
         $messageGroup->delete('', [MessageDeleteController::class, 'deleteAllForQuery']);
         $messageGroup->get('/~/delete-status/{uid}', [MessageDeleteController::class, 'checkDeleteAllForQueryStatus']);

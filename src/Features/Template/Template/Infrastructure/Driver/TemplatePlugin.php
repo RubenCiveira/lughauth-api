@@ -16,6 +16,7 @@ use Civi\Lughauth\Features\Template\Template\Infrastructure\Driver\Rest\Template
 use Civi\Lughauth\Features\Template\Template\Infrastructure\Driver\Rest\TemplateDeleteController;
 use Civi\Lughauth\Features\Template\Template\Infrastructure\Driver\Rest\TemplateEnableController;
 use Civi\Lughauth\Features\Template\Template\Infrastructure\Driver\Rest\TemplateDisableController;
+use Civi\Lughauth\Features\Template\Template\Infrastructure\Driver\Rest\TemplateBulkEditController;
 use Civi\Lughauth\Shared\Security\Rbac\Handler;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
 use Civi\Lughauth\Shared\Security\SecurityPlugin;
@@ -105,6 +106,8 @@ class TemplatePlugin extends MicroPlugin
         $templateGroup->post('', [TemplateCreateController::class, 'create']);
         $templateGroup->get('/{uid}', [TemplateRetrieveController::class, 'retrieve']);
         $templateGroup->put('/{uid}', [TemplateUpdateController::class, 'update']);
+        $templateGroup->patch('/~/bulk-edit', [TemplateBulkEditController::class, 'bulkEditAllForQuery']);
+        $templateGroup->get('/~/bulk-edit-status/{uid}', [TemplateBulkEditController::class, 'checkBulkEditAllForQueryStatus']);
         $templateGroup->delete('/{uid}', [TemplateDeleteController::class, 'delete']);
         $templateGroup->delete('', [TemplateDeleteController::class, 'deleteAllForQuery']);
         $templateGroup->get('/~/delete-status/{uid}', [TemplateDeleteController::class, 'checkDeleteAllForQueryStatus']);

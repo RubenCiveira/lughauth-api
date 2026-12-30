@@ -29,6 +29,10 @@ use Civi\Lughauth\Features\Template\Snippet\Domain\SnippetRef;
 use Civi\Lughauth\Features\Template\SnippetAsset\Infrastructure\Driver\Batch\SnippetAssetTaskDelete;
 use Civi\Lughauth\Features\Template\SnippetAsset\Infrastructure\Driver\Batch\SnippetAssetTaskEnable;
 use Civi\Lughauth\Features\Template\SnippetAsset\Infrastructure\Driver\Batch\SnippetAssetTaskDisable;
+use Civi\Lughauth\Features\Template\SnippetAsset\Infrastructure\Driver\Batch\SnippetAssetTaskBulkEdit;
+use Civi\Lughauth\Features\Template\SnippetAsset\Application\Usecase\BulkEdit\SnippetAssetBulkEditChanges;
+use Civi\Lughauth\Features\Template\SnippetAsset\Domain\SnippetAssetRef;
+use Civi\Lughauth\Shared\Exception\ConstraintException;
 
 #[AllowMockObjectsWithoutExpectations]
 final class SnippetAssetBatchTasksUnitTest extends TestCase
@@ -125,7 +129,8 @@ final class SnippetAssetBatchTasksUnitTest extends TestCase
         $args = [];
         foreach ((new \ReflectionMethod($type, '__construct'))->getParameters() as $param) {
             $dependency = (string) $param->getType();
-            $args[] = str_ends_with($dependency, 'Usecase') ? $this->usecase($dependency) : $this->build($dependency);
+            $args[] = SqlTemplate::class === $dependency ? new SqlTemplate($this->pdo)
+              : (str_ends_with($dependency, 'Usecase') ? $this->usecase($dependency) : $this->build($dependency));
         }
         return new $type(...$args);
     }
@@ -283,5 +288,80 @@ final class SnippetAssetBatchTasksUnitTest extends TestCase
         $expected = [$one->uid(), $other->uid()];
         sort($expected);
         $this->assertSame($expected, $uids);
+    }
+
+    public function test_bulk_edit_task_changes_every_entity_of_the_query(): void
+    {
+        // @Arrange
+        $one = $this->writer->create(new SnippetAsset(
+            uid: 'one',
+            snippet: new SnippetRef('one'),
+            code: 'one',
+            type: 'one',
+            content: 'store://bin',
+            enabled: true,
+            version: 1,
+        ));
+        $other = $this->writer->create(new SnippetAsset(
+            uid: 'other',
+            snippet: new SnippetRef('other'),
+            code: 'other',
+            type: 'other',
+            content: 'store://obin',
+            enabled: false,
+            version: 2,
+        ));
+        $values = new SnippetAsset(
+            uid: 'other',
+            snippet: new SnippetRef('other'),
+            code: 'other',
+            type: 'other',
+            content: 'store://obin',
+            enabled: false,
+            version: 2,
+        );
+        $changes = SnippetAssetBulkEditChanges::parse([['field' => 'code', 'operation' => 'replace', 'value' => $values->getCode()]]);
+
+        // @Act
+        $processed = $this->runTask(SnippetAssetTaskBulkEdit::class, ['filter' => new SnippetAssetFilter(), 'changes' => $changes]);
+
+        // @Assert
+        $this->assertCount(2, $processed);
+        foreach ([$one, $other] as $item) {
+            $changed = $this->reader->resolve(new SnippetAssetRef($item->uid()));
+            $this->assertEquals($values->getCode(), $changed->getCode());
+        }
+    }
+
+    public function test_bulk_edit_refuses_a_field_that_cannot_be_changed_in_bulk(): void
+    {
+        // @Arrange
+        $raw = [['field' => 'no-such-field', 'operation' => 'replace', 'value' => 'x']];
+
+        // @Act & Assert
+        $this->expectException(ConstraintException::class);
+        SnippetAssetBulkEditChanges::parse($raw);
+    }
+
+    public function test_bulk_edit_prefix_is_computed_with_the_value_of_each_entity(): void
+    {
+        // @Arrange
+        $one = $this->writer->create(new SnippetAsset(
+            uid: 'one',
+            snippet: new SnippetRef('one'),
+            code: 'one',
+            type: 'one',
+            content: 'store://bin',
+            enabled: true,
+            version: 1,
+        ));
+        $changes = SnippetAssetBulkEditChanges::parse([['field' => 'code', 'operation' => 'prefix', 'value' => 'P-']]);
+
+        // @Act
+        $this->runTask(SnippetAssetTaskBulkEdit::class, ['filter' => new SnippetAssetFilter(), 'changes' => $changes]);
+
+        // @Assert
+        $changed = $this->reader->resolve(new SnippetAssetRef($one->uid()));
+        $this->assertSame(null === $one->getCode() ? null : 'P-' . $one->getCode(), $changed->getCode());
     }
 }

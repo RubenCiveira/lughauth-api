@@ -27,6 +27,10 @@ use Civi\Lughauth\Features\Identity\TenantConfig\Infrastructure\Driver\Batch\Ten
 use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
 use Civi\Lughauth\Features\Identity\TenantConfig\Domain\TenantConfigDynamicRegistrationPolicyOptions;
 use Civi\Lughauth\Features\Identity\TenantConfig\Infrastructure\Driver\Batch\TenantConfigTaskDelete;
+use Civi\Lughauth\Features\Identity\TenantConfig\Infrastructure\Driver\Batch\TenantConfigTaskBulkEdit;
+use Civi\Lughauth\Features\Identity\TenantConfig\Application\Usecase\BulkEdit\TenantConfigBulkEditChanges;
+use Civi\Lughauth\Features\Identity\TenantConfig\Domain\TenantConfigRef;
+use Civi\Lughauth\Shared\Exception\ConstraintException;
 
 #[AllowMockObjectsWithoutExpectations]
 final class TenantConfigBatchTasksUnitTest extends TestCase
@@ -119,7 +123,8 @@ final class TenantConfigBatchTasksUnitTest extends TestCase
         $args = [];
         foreach ((new \ReflectionMethod($type, '__construct'))->getParameters() as $param) {
             $dependency = (string) $param->getType();
-            $args[] = str_ends_with($dependency, 'Usecase') ? $this->usecase($dependency) : $this->build($dependency);
+            $args[] = SqlTemplate::class === $dependency ? new SqlTemplate($this->pdo)
+              : (str_ends_with($dependency, 'Usecase') ? $this->usecase($dependency) : $this->build($dependency));
         }
         return new $type(...$args);
     }
@@ -303,5 +308,216 @@ final class TenantConfigBatchTasksUnitTest extends TestCase
         // @Assert
         $this->assertCount(2, $processed);
         $this->assertSame(0, $this->writer->count());
+    }
+
+    public function test_bulk_edit_task_changes_every_entity_of_the_query(): void
+    {
+        // @Arrange
+        $one = $this->writer->create(new TenantConfig(
+            uid: 'one',
+            tenant: new TenantRef('one'),
+            displayName: 'one',
+            forceMfa: true,
+            dynamicRegistrationPolicy: TenantConfigDynamicRegistrationPolicyOptions::OPEN,
+            selfRegistrationEnabled: true,
+            autoApproveRegisteredUsers: true,
+            userInvitationsEnabled: true,
+            magicLinkEnabled: true,
+            requireEmailVerification: true,
+            invitationExpiryDays: 1,
+            magicLinkExpiryMinutes: 1,
+            sessionSsoTtlSeconds: 1,
+            refreshTokenTtlSeconds: 1,
+            refreshTokenMaxLifetimeSeconds: 1,
+            dcrAllowedGrantTypes: 'one',
+            dcrAllowedAuthMethods: 'one',
+            allowPasswordGrant: true,
+            requirePushedAuthorizationRequests: true,
+            acrValuesSupported: 'one',
+            webauthnEnabled: true,
+            webauthnRpId: 'one',
+            webauthnRpName: 'one',
+            welcomeEmailTemplate: 'one',
+            registeredEmailTemplate: 'one',
+            disabledUserEmailTemplate: 'one',
+            enabledUserEmailTemplate: 'one',
+            passwordRecoveryEnabled: true,
+            recoverPassEmailTemplate: 'one',
+            version: 1,
+        ));
+        $other = $this->writer->create(new TenantConfig(
+            uid: 'other',
+            tenant: new TenantRef('other'),
+            displayName: 'other',
+            forceMfa: false,
+            dynamicRegistrationPolicy: TenantConfigDynamicRegistrationPolicyOptions::TOKEN_REQUIRED,
+            selfRegistrationEnabled: false,
+            autoApproveRegisteredUsers: false,
+            userInvitationsEnabled: false,
+            magicLinkEnabled: false,
+            requireEmailVerification: false,
+            invitationExpiryDays: 2,
+            magicLinkExpiryMinutes: 2,
+            sessionSsoTtlSeconds: 2,
+            refreshTokenTtlSeconds: 2,
+            refreshTokenMaxLifetimeSeconds: 2,
+            dcrAllowedGrantTypes: 'other',
+            dcrAllowedAuthMethods: 'other',
+            allowPasswordGrant: false,
+            requirePushedAuthorizationRequests: false,
+            acrValuesSupported: 'other',
+            webauthnEnabled: false,
+            webauthnRpId: 'other',
+            webauthnRpName: 'other',
+            welcomeEmailTemplate: 'other',
+            registeredEmailTemplate: 'other',
+            disabledUserEmailTemplate: 'other',
+            enabledUserEmailTemplate: 'other',
+            passwordRecoveryEnabled: false,
+            recoverPassEmailTemplate: 'other',
+            version: 2,
+        ));
+        $values = new TenantConfig(
+            uid: 'other',
+            tenant: new TenantRef('other'),
+            displayName: 'other',
+            forceMfa: false,
+            dynamicRegistrationPolicy: TenantConfigDynamicRegistrationPolicyOptions::TOKEN_REQUIRED,
+            selfRegistrationEnabled: false,
+            autoApproveRegisteredUsers: false,
+            userInvitationsEnabled: false,
+            magicLinkEnabled: false,
+            requireEmailVerification: false,
+            invitationExpiryDays: 2,
+            magicLinkExpiryMinutes: 2,
+            sessionSsoTtlSeconds: 2,
+            refreshTokenTtlSeconds: 2,
+            refreshTokenMaxLifetimeSeconds: 2,
+            dcrAllowedGrantTypes: 'other',
+            dcrAllowedAuthMethods: 'other',
+            allowPasswordGrant: false,
+            requirePushedAuthorizationRequests: false,
+            acrValuesSupported: 'other',
+            webauthnEnabled: false,
+            webauthnRpId: 'other',
+            webauthnRpName: 'other',
+            welcomeEmailTemplate: 'other',
+            registeredEmailTemplate: 'other',
+            disabledUserEmailTemplate: 'other',
+            enabledUserEmailTemplate: 'other',
+            passwordRecoveryEnabled: false,
+            recoverPassEmailTemplate: 'other',
+            version: 2,
+        );
+        $changes = TenantConfigBulkEditChanges::parse([['field' => 'displayName', 'operation' => 'replace', 'value' => $values->getDisplayName()]]);
+
+        // @Act
+        $processed = $this->runTask(TenantConfigTaskBulkEdit::class, ['filter' => new TenantConfigFilter(), 'changes' => $changes]);
+
+        // @Assert
+        $this->assertCount(2, $processed);
+        foreach ([$one, $other] as $item) {
+            $changed = $this->reader->resolve(new TenantConfigRef($item->uid()));
+            $this->assertEquals($values->getDisplayName(), $changed->getDisplayName());
+        }
+    }
+
+    public function test_bulk_edit_refuses_a_field_that_cannot_be_changed_in_bulk(): void
+    {
+        // @Arrange
+        $raw = [['field' => 'no-such-field', 'operation' => 'replace', 'value' => 'x']];
+
+        // @Act & Assert
+        $this->expectException(ConstraintException::class);
+        TenantConfigBulkEditChanges::parse($raw);
+    }
+
+    public function test_bulk_edit_prefix_is_computed_with_the_value_of_each_entity(): void
+    {
+        // @Arrange
+        $one = $this->writer->create(new TenantConfig(
+            uid: 'one',
+            tenant: new TenantRef('one'),
+            displayName: 'one',
+            forceMfa: true,
+            dynamicRegistrationPolicy: TenantConfigDynamicRegistrationPolicyOptions::OPEN,
+            selfRegistrationEnabled: true,
+            autoApproveRegisteredUsers: true,
+            userInvitationsEnabled: true,
+            magicLinkEnabled: true,
+            requireEmailVerification: true,
+            invitationExpiryDays: 1,
+            magicLinkExpiryMinutes: 1,
+            sessionSsoTtlSeconds: 1,
+            refreshTokenTtlSeconds: 1,
+            refreshTokenMaxLifetimeSeconds: 1,
+            dcrAllowedGrantTypes: 'one',
+            dcrAllowedAuthMethods: 'one',
+            allowPasswordGrant: true,
+            requirePushedAuthorizationRequests: true,
+            acrValuesSupported: 'one',
+            webauthnEnabled: true,
+            webauthnRpId: 'one',
+            webauthnRpName: 'one',
+            welcomeEmailTemplate: 'one',
+            registeredEmailTemplate: 'one',
+            disabledUserEmailTemplate: 'one',
+            enabledUserEmailTemplate: 'one',
+            passwordRecoveryEnabled: true,
+            recoverPassEmailTemplate: 'one',
+            version: 1,
+        ));
+        $changes = TenantConfigBulkEditChanges::parse([['field' => 'displayName', 'operation' => 'prefix', 'value' => 'P-']]);
+
+        // @Act
+        $this->runTask(TenantConfigTaskBulkEdit::class, ['filter' => new TenantConfigFilter(), 'changes' => $changes]);
+
+        // @Assert
+        $changed = $this->reader->resolve(new TenantConfigRef($one->uid()));
+        $this->assertSame(null === $one->getDisplayName() ? null : 'P-' . $one->getDisplayName(), $changed->getDisplayName());
+    }
+
+    public function test_bulk_edit_clear_empties_an_optional_field(): void
+    {
+        // @Arrange
+        $one = $this->writer->create(new TenantConfig(
+            uid: 'one',
+            tenant: new TenantRef('one'),
+            displayName: 'one',
+            forceMfa: true,
+            dynamicRegistrationPolicy: TenantConfigDynamicRegistrationPolicyOptions::OPEN,
+            selfRegistrationEnabled: true,
+            autoApproveRegisteredUsers: true,
+            userInvitationsEnabled: true,
+            magicLinkEnabled: true,
+            requireEmailVerification: true,
+            invitationExpiryDays: 1,
+            magicLinkExpiryMinutes: 1,
+            sessionSsoTtlSeconds: 1,
+            refreshTokenTtlSeconds: 1,
+            refreshTokenMaxLifetimeSeconds: 1,
+            dcrAllowedGrantTypes: 'one',
+            dcrAllowedAuthMethods: 'one',
+            allowPasswordGrant: true,
+            requirePushedAuthorizationRequests: true,
+            acrValuesSupported: 'one',
+            webauthnEnabled: true,
+            webauthnRpId: 'one',
+            webauthnRpName: 'one',
+            welcomeEmailTemplate: 'one',
+            registeredEmailTemplate: 'one',
+            disabledUserEmailTemplate: 'one',
+            enabledUserEmailTemplate: 'one',
+            passwordRecoveryEnabled: true,
+            recoverPassEmailTemplate: 'one',
+            version: 1,
+        ));
+        $changes = TenantConfigBulkEditChanges::parse([['field' => 'displayName', 'operation' => 'clear']]);
+
+        // @Act
+        $this->runTask(TenantConfigTaskBulkEdit::class, ['filter' => new TenantConfigFilter(), 'changes' => $changes]);
+
+        // @Assert
+        $this->assertNull($this->reader->resolve(new TenantConfigRef($one->uid()))->getDisplayName());
     }
 }

@@ -14,6 +14,7 @@ use Civi\Lughauth\Features\Identity\ConsentPurpose\Infrastructure\Driver\Rest\Co
 use Civi\Lughauth\Features\Identity\ConsentPurpose\Infrastructure\Driver\Rest\ConsentPurposeRetrieveController;
 use Civi\Lughauth\Features\Identity\ConsentPurpose\Infrastructure\Driver\Rest\ConsentPurposeUpdateController;
 use Civi\Lughauth\Features\Identity\ConsentPurpose\Infrastructure\Driver\Rest\ConsentPurposeDeleteController;
+use Civi\Lughauth\Features\Identity\ConsentPurpose\Infrastructure\Driver\Rest\ConsentPurposeBulkEditController;
 use Civi\Lughauth\Shared\Security\Rbac\Handler;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
 use Civi\Lughauth\Shared\Security\SecurityPlugin;
@@ -98,6 +99,8 @@ class ConsentPurposePlugin extends MicroPlugin
         $consentPurposeGroup->post('', [ConsentPurposeCreateController::class, 'create']);
         $consentPurposeGroup->get('/{uid}', [ConsentPurposeRetrieveController::class, 'retrieve']);
         $consentPurposeGroup->put('/{uid}', [ConsentPurposeUpdateController::class, 'update']);
+        $consentPurposeGroup->patch('/~/bulk-edit', [ConsentPurposeBulkEditController::class, 'bulkEditAllForQuery']);
+        $consentPurposeGroup->get('/~/bulk-edit-status/{uid}', [ConsentPurposeBulkEditController::class, 'checkBulkEditAllForQueryStatus']);
         $consentPurposeGroup->delete('/{uid}', [ConsentPurposeDeleteController::class, 'delete']);
         $consentPurposeGroup->delete('', [ConsentPurposeDeleteController::class, 'deleteAllForQuery']);
         $consentPurposeGroup->get('/~/delete-status/{uid}', [ConsentPurposeDeleteController::class, 'checkDeleteAllForQueryStatus']);

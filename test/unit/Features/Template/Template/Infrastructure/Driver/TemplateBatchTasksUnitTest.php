@@ -29,6 +29,10 @@ use Civi\Lughauth\Features\Template\Template\Domain\TemplateChannelOptions;
 use Civi\Lughauth\Features\Template\Template\Infrastructure\Driver\Batch\TemplateTaskDelete;
 use Civi\Lughauth\Features\Template\Template\Infrastructure\Driver\Batch\TemplateTaskEnable;
 use Civi\Lughauth\Features\Template\Template\Infrastructure\Driver\Batch\TemplateTaskDisable;
+use Civi\Lughauth\Features\Template\Template\Infrastructure\Driver\Batch\TemplateTaskBulkEdit;
+use Civi\Lughauth\Features\Template\Template\Application\Usecase\BulkEdit\TemplateBulkEditChanges;
+use Civi\Lughauth\Features\Template\Template\Domain\TemplateRef;
+use Civi\Lughauth\Shared\Exception\ConstraintException;
 
 #[AllowMockObjectsWithoutExpectations]
 final class TemplateBatchTasksUnitTest extends TestCase
@@ -121,7 +125,8 @@ final class TemplateBatchTasksUnitTest extends TestCase
         $args = [];
         foreach ((new \ReflectionMethod($type, '__construct'))->getParameters() as $param) {
             $dependency = (string) $param->getType();
-            $args[] = str_ends_with($dependency, 'Usecase') ? $this->usecase($dependency) : $this->build($dependency);
+            $args[] = SqlTemplate::class === $dependency ? new SqlTemplate($this->pdo)
+              : (str_ends_with($dependency, 'Usecase') ? $this->usecase($dependency) : $this->build($dependency));
         }
         return new $type(...$args);
     }
@@ -279,5 +284,101 @@ final class TemplateBatchTasksUnitTest extends TestCase
         $expected = [$one->uid(), $other->uid()];
         sort($expected);
         $this->assertSame($expected, $uids);
+    }
+
+    public function test_bulk_edit_task_changes_every_entity_of_the_query(): void
+    {
+        // @Arrange
+        $one = $this->writer->create(new Template(
+            uid: 'one',
+            code: 'one',
+            tenant: new TenantRef('one'),
+            theme: 'one',
+            channel: TemplateChannelOptions::MAIL,
+            enabled: true,
+            version: 1,
+        ));
+        $other = $this->writer->create(new Template(
+            uid: 'other',
+            code: 'other',
+            tenant: new TenantRef('other'),
+            theme: 'other',
+            channel: TemplateChannelOptions::SMS,
+            enabled: false,
+            version: 2,
+        ));
+        $values = new Template(
+            uid: 'other',
+            code: 'other',
+            tenant: new TenantRef('other'),
+            theme: 'other',
+            channel: TemplateChannelOptions::SMS,
+            enabled: false,
+            version: 2,
+        );
+        $changes = TemplateBulkEditChanges::parse([['field' => 'code', 'operation' => 'replace', 'value' => $values->getCode()]]);
+
+        // @Act
+        $processed = $this->runTask(TemplateTaskBulkEdit::class, ['filter' => new TemplateFilter(), 'changes' => $changes]);
+
+        // @Assert
+        $this->assertCount(2, $processed);
+        foreach ([$one, $other] as $item) {
+            $changed = $this->reader->resolve(new TemplateRef($item->uid()));
+            $this->assertEquals($values->getCode(), $changed->getCode());
+        }
+    }
+
+    public function test_bulk_edit_refuses_a_field_that_cannot_be_changed_in_bulk(): void
+    {
+        // @Arrange
+        $raw = [['field' => 'no-such-field', 'operation' => 'replace', 'value' => 'x']];
+
+        // @Act & Assert
+        $this->expectException(ConstraintException::class);
+        TemplateBulkEditChanges::parse($raw);
+    }
+
+    public function test_bulk_edit_prefix_is_computed_with_the_value_of_each_entity(): void
+    {
+        // @Arrange
+        $one = $this->writer->create(new Template(
+            uid: 'one',
+            code: 'one',
+            tenant: new TenantRef('one'),
+            theme: 'one',
+            channel: TemplateChannelOptions::MAIL,
+            enabled: true,
+            version: 1,
+        ));
+        $changes = TemplateBulkEditChanges::parse([['field' => 'code', 'operation' => 'prefix', 'value' => 'P-']]);
+
+        // @Act
+        $this->runTask(TemplateTaskBulkEdit::class, ['filter' => new TemplateFilter(), 'changes' => $changes]);
+
+        // @Assert
+        $changed = $this->reader->resolve(new TemplateRef($one->uid()));
+        $this->assertSame(null === $one->getCode() ? null : 'P-' . $one->getCode(), $changed->getCode());
+    }
+
+    public function test_bulk_edit_clear_empties_an_optional_field(): void
+    {
+        // @Arrange
+        $one = $this->writer->create(new Template(
+            uid: 'one',
+            code: 'one',
+            tenant: new TenantRef('one'),
+            theme: 'one',
+            channel: TemplateChannelOptions::MAIL,
+            enabled: true,
+            version: 1,
+        ));
+        $changes = TemplateBulkEditChanges::parse([['field' => 'theme', 'operation' => 'clear']]);
+
+        // @Act
+        $this->runTask(TemplateTaskBulkEdit::class, ['filter' => new TemplateFilter(), 'changes' => $changes]);
+
+        // @Assert
+        $this->assertNull($this->reader->resolve(new TemplateRef($one->uid()))->getTheme());
     }
 }

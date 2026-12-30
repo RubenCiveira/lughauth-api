@@ -31,6 +31,10 @@ use Civi\Lughauth\Features\Identity\TenantLoginProvider\Domain\TenantLoginProvid
 use Civi\Lughauth\Features\Identity\TenantLoginProvider\Infrastructure\Driver\Batch\TenantLoginProviderTaskDelete;
 use Civi\Lughauth\Features\Identity\TenantLoginProvider\Infrastructure\Driver\Batch\TenantLoginProviderTaskEnable;
 use Civi\Lughauth\Features\Identity\TenantLoginProvider\Infrastructure\Driver\Batch\TenantLoginProviderTaskDisable;
+use Civi\Lughauth\Features\Identity\TenantLoginProvider\Infrastructure\Driver\Batch\TenantLoginProviderTaskBulkEdit;
+use Civi\Lughauth\Features\Identity\TenantLoginProvider\Application\Usecase\BulkEdit\TenantLoginProviderBulkEditChanges;
+use Civi\Lughauth\Features\Identity\TenantLoginProvider\Domain\TenantLoginProviderRef;
+use Civi\Lughauth\Shared\Exception\ConstraintException;
 
 #[AllowMockObjectsWithoutExpectations]
 final class TenantLoginProviderBatchTasksUnitTest extends TestCase
@@ -127,7 +131,8 @@ final class TenantLoginProviderBatchTasksUnitTest extends TestCase
         $args = [];
         foreach ((new \ReflectionMethod($type, '__construct'))->getParameters() as $param) {
             $dependency = (string) $param->getType();
-            $args[] = str_ends_with($dependency, 'Usecase') ? $this->usecase($dependency) : $this->build($dependency);
+            $args[] = SqlTemplate::class === $dependency ? new SqlTemplate($this->pdo)
+              : (str_ends_with($dependency, 'Usecase') ? $this->usecase($dependency) : $this->build($dependency));
         }
         return new $type(...$args);
     }
@@ -389,5 +394,166 @@ final class TenantLoginProviderBatchTasksUnitTest extends TestCase
         $expected = [$one->uid(), $other->uid()];
         sort($expected);
         $this->assertSame($expected, $uids);
+    }
+
+    public function test_bulk_edit_task_changes_every_entity_of_the_query(): void
+    {
+        // @Arrange
+        $one = $this->writer->create(new TenantLoginProvider(
+            uid: 'one',
+            tenant: new TenantRef('one'),
+            name: 'one',
+            providerType: TenantLoginProviderProviderTypeOptions::GOOGLE,
+            enabled: true,
+            directAccess: true,
+            publicKey: 'one',
+            privateKey: 'sealed:k1:cypher',
+            certificate: 'one',
+            metadata: 'store://bin',
+            oidcScopes: 'one',
+            oidcClaimMapping: 'one',
+            accountLinkPolicy: TenantLoginProviderAccountLinkPolicyOptions::NONE,
+            oidcDiscoveryUrl: 'one',
+            samlIdpMetadataUrl: 'one',
+            samlIdpEntityId: 'one',
+            samlIdpSsoUrl: 'one',
+            samlIdpCert: 'store://bin',
+            usersEnabledByDefault: true,
+            version: 1,
+        ));
+        $other = $this->writer->create(new TenantLoginProvider(
+            uid: 'other',
+            tenant: new TenantRef('other'),
+            name: 'other',
+            providerType: TenantLoginProviderProviderTypeOptions::GITHUB,
+            enabled: false,
+            directAccess: false,
+            publicKey: 'other',
+            privateKey: 'sealed:k1:ocyphered',
+            certificate: 'other',
+            metadata: 'store://obin',
+            oidcScopes: 'other',
+            oidcClaimMapping: 'other',
+            accountLinkPolicy: TenantLoginProviderAccountLinkPolicyOptions::VERIFIED_EMAIL,
+            oidcDiscoveryUrl: 'other',
+            samlIdpMetadataUrl: 'other',
+            samlIdpEntityId: 'other',
+            samlIdpSsoUrl: 'other',
+            samlIdpCert: 'store://obin',
+            usersEnabledByDefault: false,
+            version: 2,
+        ));
+        $values = new TenantLoginProvider(
+            uid: 'other',
+            tenant: new TenantRef('other'),
+            name: 'other',
+            providerType: TenantLoginProviderProviderTypeOptions::GITHUB,
+            enabled: false,
+            directAccess: false,
+            publicKey: 'other',
+            privateKey: 'sealed:k1:ocyphered',
+            certificate: 'other',
+            metadata: 'store://obin',
+            oidcScopes: 'other',
+            oidcClaimMapping: 'other',
+            accountLinkPolicy: TenantLoginProviderAccountLinkPolicyOptions::VERIFIED_EMAIL,
+            oidcDiscoveryUrl: 'other',
+            samlIdpMetadataUrl: 'other',
+            samlIdpEntityId: 'other',
+            samlIdpSsoUrl: 'other',
+            samlIdpCert: 'store://obin',
+            usersEnabledByDefault: false,
+            version: 2,
+        );
+        $changes = TenantLoginProviderBulkEditChanges::parse([['field' => 'name', 'operation' => 'replace', 'value' => $values->getName()]]);
+
+        // @Act
+        $processed = $this->runTask(TenantLoginProviderTaskBulkEdit::class, ['filter' => new TenantLoginProviderFilter(), 'changes' => $changes]);
+
+        // @Assert
+        $this->assertCount(2, $processed);
+        foreach ([$one, $other] as $item) {
+            $changed = $this->reader->resolve(new TenantLoginProviderRef($item->uid()));
+            $this->assertEquals($values->getName(), $changed->getName());
+        }
+    }
+
+    public function test_bulk_edit_refuses_a_field_that_cannot_be_changed_in_bulk(): void
+    {
+        // @Arrange
+        $raw = [['field' => 'no-such-field', 'operation' => 'replace', 'value' => 'x']];
+
+        // @Act & Assert
+        $this->expectException(ConstraintException::class);
+        TenantLoginProviderBulkEditChanges::parse($raw);
+    }
+
+    public function test_bulk_edit_prefix_is_computed_with_the_value_of_each_entity(): void
+    {
+        // @Arrange
+        $one = $this->writer->create(new TenantLoginProvider(
+            uid: 'one',
+            tenant: new TenantRef('one'),
+            name: 'one',
+            providerType: TenantLoginProviderProviderTypeOptions::GOOGLE,
+            enabled: true,
+            directAccess: true,
+            publicKey: 'one',
+            privateKey: 'sealed:k1:cypher',
+            certificate: 'one',
+            metadata: 'store://bin',
+            oidcScopes: 'one',
+            oidcClaimMapping: 'one',
+            accountLinkPolicy: TenantLoginProviderAccountLinkPolicyOptions::NONE,
+            oidcDiscoveryUrl: 'one',
+            samlIdpMetadataUrl: 'one',
+            samlIdpEntityId: 'one',
+            samlIdpSsoUrl: 'one',
+            samlIdpCert: 'store://bin',
+            usersEnabledByDefault: true,
+            version: 1,
+        ));
+        $changes = TenantLoginProviderBulkEditChanges::parse([['field' => 'name', 'operation' => 'prefix', 'value' => 'P-']]);
+
+        // @Act
+        $this->runTask(TenantLoginProviderTaskBulkEdit::class, ['filter' => new TenantLoginProviderFilter(), 'changes' => $changes]);
+
+        // @Assert
+        $changed = $this->reader->resolve(new TenantLoginProviderRef($one->uid()));
+        $this->assertSame(null === $one->getName() ? null : 'P-' . $one->getName(), $changed->getName());
+    }
+
+    public function test_bulk_edit_clear_empties_an_optional_field(): void
+    {
+        // @Arrange
+        $one = $this->writer->create(new TenantLoginProvider(
+            uid: 'one',
+            tenant: new TenantRef('one'),
+            name: 'one',
+            providerType: TenantLoginProviderProviderTypeOptions::GOOGLE,
+            enabled: true,
+            directAccess: true,
+            publicKey: 'one',
+            privateKey: 'sealed:k1:cypher',
+            certificate: 'one',
+            metadata: 'store://bin',
+            oidcScopes: 'one',
+            oidcClaimMapping: 'one',
+            accountLinkPolicy: TenantLoginProviderAccountLinkPolicyOptions::NONE,
+            oidcDiscoveryUrl: 'one',
+            samlIdpMetadataUrl: 'one',
+            samlIdpEntityId: 'one',
+            samlIdpSsoUrl: 'one',
+            samlIdpCert: 'store://bin',
+            usersEnabledByDefault: true,
+            version: 1,
+        ));
+        $changes = TenantLoginProviderBulkEditChanges::parse([['field' => 'publicKey', 'operation' => 'clear']]);
+
+        // @Act
+        $this->runTask(TenantLoginProviderTaskBulkEdit::class, ['filter' => new TenantLoginProviderFilter(), 'changes' => $changes]);
+
+        // @Assert
+        $this->assertNull($this->reader->resolve(new TenantLoginProviderRef($one->uid()))->getPublicKey());
     }
 }

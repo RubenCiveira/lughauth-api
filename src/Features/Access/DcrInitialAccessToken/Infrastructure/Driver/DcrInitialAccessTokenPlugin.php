@@ -14,6 +14,7 @@ use Civi\Lughauth\Features\Access\DcrInitialAccessToken\Infrastructure\Driver\Re
 use Civi\Lughauth\Features\Access\DcrInitialAccessToken\Infrastructure\Driver\Rest\DcrInitialAccessTokenRetrieveController;
 use Civi\Lughauth\Features\Access\DcrInitialAccessToken\Infrastructure\Driver\Rest\DcrInitialAccessTokenUpdateController;
 use Civi\Lughauth\Features\Access\DcrInitialAccessToken\Infrastructure\Driver\Rest\DcrInitialAccessTokenDeleteController;
+use Civi\Lughauth\Features\Access\DcrInitialAccessToken\Infrastructure\Driver\Rest\DcrInitialAccessTokenBulkEditController;
 use Civi\Lughauth\Shared\Security\Rbac\Handler;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
 use Civi\Lughauth\Shared\Security\SecurityPlugin;
@@ -100,6 +101,8 @@ class DcrInitialAccessTokenPlugin extends MicroPlugin
         $dcrInitialAccessTokenGroup->post('', [DcrInitialAccessTokenCreateController::class, 'create']);
         $dcrInitialAccessTokenGroup->get('/{uid}', [DcrInitialAccessTokenRetrieveController::class, 'retrieve']);
         $dcrInitialAccessTokenGroup->put('/{uid}', [DcrInitialAccessTokenUpdateController::class, 'update']);
+        $dcrInitialAccessTokenGroup->patch('/~/bulk-edit', [DcrInitialAccessTokenBulkEditController::class, 'bulkEditAllForQuery']);
+        $dcrInitialAccessTokenGroup->get('/~/bulk-edit-status/{uid}', [DcrInitialAccessTokenBulkEditController::class, 'checkBulkEditAllForQueryStatus']);
         $dcrInitialAccessTokenGroup->delete('/{uid}', [DcrInitialAccessTokenDeleteController::class, 'delete']);
         $dcrInitialAccessTokenGroup->delete('', [DcrInitialAccessTokenDeleteController::class, 'deleteAllForQuery']);
         $dcrInitialAccessTokenGroup->get('/~/delete-status/{uid}', [DcrInitialAccessTokenDeleteController::class, 'checkDeleteAllForQueryStatus']);

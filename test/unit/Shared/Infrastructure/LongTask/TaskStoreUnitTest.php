@@ -10,6 +10,7 @@ use Civi\Lughauth\Shared\Security\Identity;
 use Civi\Lughauth\Shared\Infrastructure\LongTask\TaskKey;
 use Civi\Lughauth\Shared\Infrastructure\LongTask\TaskStore;
 use Civi\Lughauth\Shared\Infrastructure\LongTask\TaskProgress;
+use Civi\Lughauth\Shared\Infrastructure\LongTask\TaskStepProgress;
 use Civi\Lughauth\Shared\Infrastructure\Sql\SqlParam;
 use Civi\Lughauth\Shared\Infrastructure\Sql\SqlTemplate;
 
@@ -175,20 +176,48 @@ final class TaskStoreUnitTest extends TestCase
         $context = $this->mockContext('user-5');
         $store = new TaskStore($template, $context);
 
-        /* Act: retrieve the progress and capture parsing errors. */
-        set_error_handler(static function (): bool {
-            return true;
-        });
+        /* Act: retrieve a progress stored by a previous version. */
+        $progress = $store->retrieve(new TaskKey('task-5'));
 
-        try {
-            $this->expectException(TypeError::class);
-            $store->retrieve(new TaskKey('task-5'));
-        } finally {
-            restore_error_handler();
-        }
+        /* Assert: the warns and errors keep their items. */
+        $this->assertSame('FAILED', $progress->steps[0]->status);
+        $this->assertSame(['W01' => ['Warning']], $progress->steps[0]->warns);
+        $this->assertSame([['code' => 'error', 'violation' => 'Error', 'wrongValues' => []]], $progress->steps[0]->errors['E01']);
+    }
 
-        /* Assert: verify the parsing branch resulted in a type error. */
-        $this->assertTrue(true);
+    /**
+     * Ensures what the store saves is read back the same: the shape of the api.
+     */
+    public function testRetrieveReadsTheShapeOfTheApi(): void
+    {
+        $step = new TaskStepProgress(
+            status: 'FINISHED',
+            totalItem: 2,
+            processedItems: 0,
+            error: null,
+            startTime: new DateTimeImmutable('2024-01-01T00:00:00+00:00'),
+            endTime: null,
+            oks: [],
+            warns: [],
+            errors: []
+        );
+        $step->addOk('one');
+        $step->addError('two', [['code' => 'fixed-fields', 'violation' => 'fixed-fields', 'wrongValues' => []]]);
+        $payload = json_encode(new TaskProgress(new TaskKey('task-7'), 'FINISHED', null, null, [$step]), JSON_THROW_ON_ERROR);
+
+        $template = $this->createMock(SqlTemplate::class);
+        $template->expects($this->once())->method('execute');
+        $template->expects($this->once())->method('query')->willReturn([['content' => $payload]]);
+        $store = new TaskStore($template, $this->mockContext('user-7'));
+
+        $progress = $store->retrieve(new TaskKey('task-7'));
+
+        $this->assertSame('FINISHED', $progress->status);
+        $this->assertSame(2, $progress->steps[0]->totalItem);
+        $this->assertSame(['one'], $progress->steps[0]->oks);
+        $this->assertSame('fixed-fields', $progress->steps[0]->errors['two'][0]['code']);
+        $this->assertEquals(new DateTimeImmutable('2024-01-01T00:00:00+00:00'), $progress->steps[0]->startTime);
+        $this->assertSame(json_decode($payload, true), json_decode((string) json_encode($progress), true));
     }
 
     /**

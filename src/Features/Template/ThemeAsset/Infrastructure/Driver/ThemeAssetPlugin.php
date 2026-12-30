@@ -17,6 +17,7 @@ use Civi\Lughauth\Features\Template\ThemeAsset\Infrastructure\Driver\Rest\ThemeA
 use Civi\Lughauth\Features\Template\ThemeAsset\Infrastructure\Driver\Rest\ThemeAssetEnableController;
 use Civi\Lughauth\Features\Template\ThemeAsset\Infrastructure\Driver\Rest\ThemeAssetDisableController;
 use Civi\Lughauth\Features\Template\ThemeAsset\Infrastructure\Driver\Rest\ThemeAssetTempContentUploadController;
+use Civi\Lughauth\Features\Template\ThemeAsset\Infrastructure\Driver\Rest\ThemeAssetBulkEditController;
 use Civi\Lughauth\Shared\Security\Rbac\Handler;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
 use Civi\Lughauth\Shared\Security\SecurityPlugin;
@@ -103,6 +104,8 @@ class ThemeAssetPlugin extends MicroPlugin
         $themeAssetGroup->get('/{uid}', [ThemeAssetRetrieveController::class, 'retrieve']);
         $themeAssetGroup->get('/{uid}/content', [ThemeAssetRetrieveController::class, 'retrieveContent']);
         $themeAssetGroup->put('/{uid}', [ThemeAssetUpdateController::class, 'update']);
+        $themeAssetGroup->patch('/~/bulk-edit', [ThemeAssetBulkEditController::class, 'bulkEditAllForQuery']);
+        $themeAssetGroup->get('/~/bulk-edit-status/{uid}', [ThemeAssetBulkEditController::class, 'checkBulkEditAllForQueryStatus']);
         $themeAssetGroup->delete('/{uid}', [ThemeAssetDeleteController::class, 'delete']);
         $themeAssetGroup->delete('', [ThemeAssetDeleteController::class, 'deleteAllForQuery']);
         $themeAssetGroup->get('/~/delete-status/{uid}', [ThemeAssetDeleteController::class, 'checkDeleteAllForQueryStatus']);

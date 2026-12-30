@@ -27,6 +27,10 @@ use Civi\Lughauth\Features\Identity\UserFederatedIdentity\Infrastructure\Driver\
 use Civi\Lughauth\Features\Identity\User\Domain\UserRef;
 use Civi\Lughauth\Features\Identity\TenantLoginProvider\Domain\TenantLoginProviderRef;
 use Civi\Lughauth\Features\Identity\UserFederatedIdentity\Infrastructure\Driver\Batch\UserFederatedIdentityTaskDelete;
+use Civi\Lughauth\Features\Identity\UserFederatedIdentity\Infrastructure\Driver\Batch\UserFederatedIdentityTaskBulkEdit;
+use Civi\Lughauth\Features\Identity\UserFederatedIdentity\Application\Usecase\BulkEdit\UserFederatedIdentityBulkEditChanges;
+use Civi\Lughauth\Features\Identity\UserFederatedIdentity\Domain\UserFederatedIdentityRef;
+use Civi\Lughauth\Shared\Exception\ConstraintException;
 
 #[AllowMockObjectsWithoutExpectations]
 final class UserFederatedIdentityBatchTasksUnitTest extends TestCase
@@ -119,7 +123,8 @@ final class UserFederatedIdentityBatchTasksUnitTest extends TestCase
         $args = [];
         foreach ((new \ReflectionMethod($type, '__construct'))->getParameters() as $param) {
             $dependency = (string) $param->getType();
-            $args[] = str_ends_with($dependency, 'Usecase') ? $this->usecase($dependency) : $this->build($dependency);
+            $args[] = SqlTemplate::class === $dependency ? new SqlTemplate($this->pdo)
+              : (str_ends_with($dependency, 'Usecase') ? $this->usecase($dependency) : $this->build($dependency));
         }
         return new $type(...$args);
     }
@@ -207,5 +212,76 @@ final class UserFederatedIdentityBatchTasksUnitTest extends TestCase
         // @Assert
         $this->assertCount(2, $processed);
         $this->assertSame(0, $this->writer->count());
+    }
+
+    public function test_bulk_edit_task_changes_every_entity_of_the_query(): void
+    {
+        // @Arrange
+        $one = $this->writer->create(new UserFederatedIdentity(
+            uid: 'one',
+            user: new UserRef('one'),
+            loginProvider: new TenantLoginProviderRef('one'),
+            subject: 'one',
+            createdAt: (new \DateTimeImmutable('1980-08-20T14:32:45.123Z')),
+            version: 1,
+        ));
+        $other = $this->writer->create(new UserFederatedIdentity(
+            uid: 'other',
+            user: new UserRef('other'),
+            loginProvider: new TenantLoginProviderRef('other'),
+            subject: 'other',
+            createdAt: (new \DateTimeImmutable('1981-09-06T14:32:45.123Z')),
+            version: 2,
+        ));
+        $values = new UserFederatedIdentity(
+            uid: 'other',
+            user: new UserRef('other'),
+            loginProvider: new TenantLoginProviderRef('other'),
+            subject: 'other',
+            createdAt: (new \DateTimeImmutable('1981-09-06T14:32:45.123Z')),
+            version: 2,
+        );
+        $changes = UserFederatedIdentityBulkEditChanges::parse([['field' => 'subject', 'operation' => 'replace', 'value' => $values->getSubject()]]);
+
+        // @Act
+        $processed = $this->runTask(UserFederatedIdentityTaskBulkEdit::class, ['filter' => new UserFederatedIdentityFilter(), 'changes' => $changes]);
+
+        // @Assert
+        $this->assertCount(2, $processed);
+        foreach ([$one, $other] as $item) {
+            $changed = $this->reader->resolve(new UserFederatedIdentityRef($item->uid()));
+            $this->assertEquals($values->getSubject(), $changed->getSubject());
+        }
+    }
+
+    public function test_bulk_edit_refuses_a_field_that_cannot_be_changed_in_bulk(): void
+    {
+        // @Arrange
+        $raw = [['field' => 'no-such-field', 'operation' => 'replace', 'value' => 'x']];
+
+        // @Act & Assert
+        $this->expectException(ConstraintException::class);
+        UserFederatedIdentityBulkEditChanges::parse($raw);
+    }
+
+    public function test_bulk_edit_prefix_is_computed_with_the_value_of_each_entity(): void
+    {
+        // @Arrange
+        $one = $this->writer->create(new UserFederatedIdentity(
+            uid: 'one',
+            user: new UserRef('one'),
+            loginProvider: new TenantLoginProviderRef('one'),
+            subject: 'one',
+            createdAt: (new \DateTimeImmutable('1980-08-20T14:32:45.123Z')),
+            version: 1,
+        ));
+        $changes = UserFederatedIdentityBulkEditChanges::parse([['field' => 'subject', 'operation' => 'prefix', 'value' => 'P-']]);
+
+        // @Act
+        $this->runTask(UserFederatedIdentityTaskBulkEdit::class, ['filter' => new UserFederatedIdentityFilter(), 'changes' => $changes]);
+
+        // @Assert
+        $changed = $this->reader->resolve(new UserFederatedIdentityRef($one->uid()));
+        $this->assertSame(null === $one->getSubject() ? null : 'P-' . $one->getSubject(), $changed->getSubject());
     }
 }

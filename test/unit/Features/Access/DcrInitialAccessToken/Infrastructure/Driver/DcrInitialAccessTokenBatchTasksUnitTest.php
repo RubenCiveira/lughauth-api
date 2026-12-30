@@ -26,6 +26,10 @@ use Civi\Lughauth\Shared\Infrastructure\LongTask\TaskContext;
 use Civi\Lughauth\Features\Access\DcrInitialAccessToken\Infrastructure\Driver\Batch\DcrInitialAccessTokenTaskReader;
 use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
 use Civi\Lughauth\Features\Access\DcrInitialAccessToken\Infrastructure\Driver\Batch\DcrInitialAccessTokenTaskDelete;
+use Civi\Lughauth\Features\Access\DcrInitialAccessToken\Infrastructure\Driver\Batch\DcrInitialAccessTokenTaskBulkEdit;
+use Civi\Lughauth\Features\Access\DcrInitialAccessToken\Application\Usecase\BulkEdit\DcrInitialAccessTokenBulkEditChanges;
+use Civi\Lughauth\Features\Access\DcrInitialAccessToken\Domain\DcrInitialAccessTokenRef;
+use Civi\Lughauth\Shared\Exception\ConstraintException;
 
 #[AllowMockObjectsWithoutExpectations]
 final class DcrInitialAccessTokenBatchTasksUnitTest extends TestCase
@@ -118,7 +122,8 @@ final class DcrInitialAccessTokenBatchTasksUnitTest extends TestCase
         $args = [];
         foreach ((new \ReflectionMethod($type, '__construct'))->getParameters() as $param) {
             $dependency = (string) $param->getType();
-            $args[] = str_ends_with($dependency, 'Usecase') ? $this->usecase($dependency) : $this->build($dependency);
+            $args[] = SqlTemplate::class === $dependency ? new SqlTemplate($this->pdo)
+              : (str_ends_with($dependency, 'Usecase') ? $this->usecase($dependency) : $this->build($dependency));
         }
         return new $type(...$args);
     }
@@ -222,5 +227,116 @@ final class DcrInitialAccessTokenBatchTasksUnitTest extends TestCase
         // @Assert
         $this->assertCount(2, $processed);
         $this->assertSame(0, $this->writer->count());
+    }
+
+    public function test_bulk_edit_task_changes_every_entity_of_the_query(): void
+    {
+        // @Arrange
+        $one = $this->writer->create(new DcrInitialAccessToken(
+            uid: 'one',
+            tenant: new TenantRef('one'),
+            description: 'one',
+            tokenHash: 'hmac-sha256:p1:cypher',
+            expiresAt: (new \DateTimeImmutable('1980-08-20T14:32:45.123Z')),
+            maxUses: 1,
+            uses: 1,
+            allowedGrantTypes: 'one',
+            revokedAt: (new \DateTimeImmutable('1980-08-20T14:32:45.123Z')),
+            version: 1,
+        ));
+        $other = $this->writer->create(new DcrInitialAccessToken(
+            uid: 'other',
+            tenant: new TenantRef('other'),
+            description: 'other',
+            tokenHash: 'hmac-sha256:p1:ocyphered',
+            expiresAt: (new \DateTimeImmutable('1981-09-06T14:32:45.123Z')),
+            maxUses: 2,
+            uses: 2,
+            allowedGrantTypes: 'other',
+            revokedAt: (new \DateTimeImmutable('1981-09-06T14:32:45.123Z')),
+            version: 2,
+        ));
+        $values = new DcrInitialAccessToken(
+            uid: 'other',
+            tenant: new TenantRef('other'),
+            description: 'other',
+            tokenHash: 'hmac-sha256:p1:ocyphered',
+            expiresAt: (new \DateTimeImmutable('1981-09-06T14:32:45.123Z')),
+            maxUses: 2,
+            uses: 2,
+            allowedGrantTypes: 'other',
+            revokedAt: (new \DateTimeImmutable('1981-09-06T14:32:45.123Z')),
+            version: 2,
+        );
+        $changes = DcrInitialAccessTokenBulkEditChanges::parse([['field' => 'description', 'operation' => 'replace', 'value' => $values->getDescription()]]);
+
+        // @Act
+        $processed = $this->runTask(DcrInitialAccessTokenTaskBulkEdit::class, ['filter' => new DcrInitialAccessTokenFilter(), 'changes' => $changes]);
+
+        // @Assert
+        $this->assertCount(2, $processed);
+        foreach ([$one, $other] as $item) {
+            $changed = $this->reader->resolve(new DcrInitialAccessTokenRef($item->uid()));
+            $this->assertEquals($values->getDescription(), $changed->getDescription());
+        }
+    }
+
+    public function test_bulk_edit_refuses_a_field_that_cannot_be_changed_in_bulk(): void
+    {
+        // @Arrange
+        $raw = [['field' => 'no-such-field', 'operation' => 'replace', 'value' => 'x']];
+
+        // @Act & Assert
+        $this->expectException(ConstraintException::class);
+        DcrInitialAccessTokenBulkEditChanges::parse($raw);
+    }
+
+    public function test_bulk_edit_prefix_is_computed_with_the_value_of_each_entity(): void
+    {
+        // @Arrange
+        $one = $this->writer->create(new DcrInitialAccessToken(
+            uid: 'one',
+            tenant: new TenantRef('one'),
+            description: 'one',
+            tokenHash: 'hmac-sha256:p1:cypher',
+            expiresAt: (new \DateTimeImmutable('1980-08-20T14:32:45.123Z')),
+            maxUses: 1,
+            uses: 1,
+            allowedGrantTypes: 'one',
+            revokedAt: (new \DateTimeImmutable('1980-08-20T14:32:45.123Z')),
+            version: 1,
+        ));
+        $changes = DcrInitialAccessTokenBulkEditChanges::parse([['field' => 'description', 'operation' => 'prefix', 'value' => 'P-']]);
+
+        // @Act
+        $this->runTask(DcrInitialAccessTokenTaskBulkEdit::class, ['filter' => new DcrInitialAccessTokenFilter(), 'changes' => $changes]);
+
+        // @Assert
+        $changed = $this->reader->resolve(new DcrInitialAccessTokenRef($one->uid()));
+        $this->assertSame(null === $one->getDescription() ? null : 'P-' . $one->getDescription(), $changed->getDescription());
+    }
+
+    public function test_bulk_edit_clear_empties_an_optional_field(): void
+    {
+        // @Arrange
+        $one = $this->writer->create(new DcrInitialAccessToken(
+            uid: 'one',
+            tenant: new TenantRef('one'),
+            description: 'one',
+            tokenHash: 'hmac-sha256:p1:cypher',
+            expiresAt: (new \DateTimeImmutable('1980-08-20T14:32:45.123Z')),
+            maxUses: 1,
+            uses: 1,
+            allowedGrantTypes: 'one',
+            revokedAt: (new \DateTimeImmutable('1980-08-20T14:32:45.123Z')),
+            version: 1,
+        ));
+        $changes = DcrInitialAccessTokenBulkEditChanges::parse([['field' => 'description', 'operation' => 'clear']]);
+
+        // @Act
+        $this->runTask(DcrInitialAccessTokenTaskBulkEdit::class, ['filter' => new DcrInitialAccessTokenFilter(), 'changes' => $changes]);
+
+        // @Assert
+        $this->assertNull($this->reader->resolve(new DcrInitialAccessTokenRef($one->uid()))->getDescription());
     }
 }

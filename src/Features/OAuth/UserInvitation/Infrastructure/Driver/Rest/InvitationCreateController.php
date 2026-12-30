@@ -10,6 +10,7 @@ use Psr\Http\Message\ServerRequestInterface;
 use Civi\Lughauth\Shared\Context;
 use Civi\Lughauth\Features\Identity\User\Domain\Gateway\UserQueryRepositoryGateway;
 use Civi\Lughauth\Features\OAuth\UserInvitation\Application\Policy\InvitationAdminPolicy;
+use Civi\Lughauth\Features\OAuth\UserInvitation\Application\Policy\InvitationRoles;
 use Civi\Lughauth\Features\OAuth\UserInvitation\Application\Policy\ManagedTenant;
 use Civi\Lughauth\Features\OAuth\UserInvitation\Application\Usecase\Create\InvitationCreateParams;
 use Civi\Lughauth\Features\OAuth\UserInvitation\Application\Usecase\Create\InvitationCreateUsecase;
@@ -27,6 +28,7 @@ class InvitationCreateController
         private readonly Context $context,
         private readonly ManagedTenant $managed,
         private readonly UserQueryRepositoryGateway $users,
+        private readonly InvitationRoles $roles,
     ) {
     }
 
@@ -57,6 +59,9 @@ class InvitationCreateController
                 'access_denied',
                 'The invitation cannot grant roles the inviter does not have: ' . implode(', ', $beyond)
             );
+        }
+        if ($this->roles->globalUids($roles) === null) {
+            return InvitationJson::error($response, 400, 'invalid_request', 'The invitation names a role that does not exist.');
         }
         try {
             $result = $this->usecase->create(new InvitationCreateParams(

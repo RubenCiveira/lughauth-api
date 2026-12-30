@@ -15,6 +15,8 @@ use Civi\Lughauth\Features\Identity\TenantConfig\Application\Service\Visibility\
 use Civi\Lughauth\Features\Identity\TenantConfig\Domain\Gateway\TenantConfigCommandRepositoryGateway;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
 use Civi\Lughauth\Shared\Observability\TracerAwareTrait;
+use Civi\Lughauth\Features\Identity\TenantConfig\Application\Usecase\BulkEdit\TenantConfigBulkEditChanges;
+use Civi\Lughauth\Shared\Exception\ConstraintException;
 
 class TenantConfigUpdateUsecase
 {
@@ -73,6 +75,44 @@ class TenantConfigUpdateUsecase
             $enriched = $this->dispatcher->dispatch(new TenantConfigUpdateEnrich($params, $original, $attributes));
             $input = $enriched->getEnrichedAttributes();
             $modified = $original->update($input);
+            $result = $this->writer->update($original, $modified);
+            $output = $this->visibility->copyWithHidden($this->visibility->prepareVisibleData($result));
+            return new TenantConfigUpdateResult($output);
+        } catch (Throwable $ex) {
+            $span->recordException($ex);
+            throw $ex;
+        } finally {
+            $span->end();
+        }
+    }
+    /**
+     * Applies the changes of a bulk edit to one item.
+     *
+     * @throws ConstraintException `fixed-fields` when a changed field cannot be edited in the item.
+     */
+    public function bulkUpdate(string $uid, TenantConfigBulkEditChanges $changes): TenantConfigUpdateResult
+    {
+        $this->logDebug("Run bulk update usecase for Tenant config");
+        $span = $this->startSpan("Run bulk update usecase for Tenant config");
+        try {
+            $ref = new TenantConfigRef($uid);
+            $allow = $this->allowUpdate($ref);
+            if (!$allow->allowed) {
+                throw new UnauthorizedException($allow->reason ?? 'Not allowed to update Tenant config');
+            }
+            if (!$original = $this->visibility->retrieveVisibleForUpdate($ref)) {
+                throw new NotFoundException($uid);
+            }
+            $fixed = array_values(array_intersect($changes->fields(), $this->visibility->fieldsToFix($ref)));
+            if ($fixed) {
+                throw ConstraintException::ofError('fixed-fields', $fixed, array_fill(0, count($fixed), ''));
+            }
+            $attributes = $changes->applyTo($original);
+            $params = new TenantConfigUpdateParams($attributes);
+            $this->dispatcher->dispatch(new TenantConfigUpdateCheck($params, $original));
+            $attributes = $this->visibility->copyWithFixed($attributes);
+            $enriched = $this->dispatcher->dispatch(new TenantConfigUpdateEnrich($params, $original, $attributes));
+            $modified = $original->update($enriched->getEnrichedAttributes());
             $result = $this->writer->update($original, $modified);
             $output = $this->visibility->copyWithHidden($this->visibility->prepareVisibleData($result));
             return new TenantConfigUpdateResult($output);

@@ -32,6 +32,10 @@ use Civi\Lughauth\Features\Identity\User\Infrastructure\Driver\Batch\UserTaskEna
 use Civi\Lughauth\Features\Identity\User\Infrastructure\Driver\Batch\UserTaskUnlock;
 use Civi\Lughauth\Features\Identity\User\Infrastructure\Driver\Batch\UserTaskAccept;
 use Civi\Lughauth\Features\Identity\User\Infrastructure\Driver\Batch\UserTaskReject;
+use Civi\Lughauth\Features\Identity\User\Infrastructure\Driver\Batch\UserTaskBulkEdit;
+use Civi\Lughauth\Features\Identity\User\Application\Usecase\BulkEdit\UserBulkEditChanges;
+use Civi\Lughauth\Features\Identity\User\Domain\UserRef;
+use Civi\Lughauth\Shared\Exception\ConstraintException;
 
 #[AllowMockObjectsWithoutExpectations]
 final class UserBatchTasksUnitTest extends TestCase
@@ -124,7 +128,8 @@ final class UserBatchTasksUnitTest extends TestCase
         $args = [];
         foreach ((new \ReflectionMethod($type, '__construct'))->getParameters() as $param) {
             $dependency = (string) $param->getType();
-            $args[] = str_ends_with($dependency, 'Usecase') ? $this->usecase($dependency) : $this->build($dependency);
+            $args[] = SqlTemplate::class === $dependency ? new SqlTemplate($this->pdo)
+              : (str_ends_with($dependency, 'Usecase') ? $this->usecase($dependency) : $this->build($dependency));
         }
         return new $type(...$args);
     }
@@ -442,5 +447,141 @@ final class UserBatchTasksUnitTest extends TestCase
         $expected = [$one->uid()];
         sort($expected);
         $this->assertSame($expected, $uids);
+    }
+
+    public function test_bulk_edit_task_changes_every_entity_of_the_query(): void
+    {
+        // @Arrange
+        $one = $this->writer->create(new User(
+            uid: 'one',
+            tenant: new TenantRef('one'),
+            name: 'one',
+            password: '$argon2id$v=19$m=65536,t=4,p=1$cypher',
+            email: 'one@fakemail.net',
+            welcomeAt: (new \DateTimeImmutable('1980-08-20T14:32:45.123Z')),
+            emailVerified: true,
+            enabled: true,
+            approvalStatus: UserApprovalStatusOptions::UNVERIFIED,
+            temporalPassword: true,
+            useSecondFactors: true,
+            secondFactorSeed: 'sealed:k1:cypher',
+            blockedUntil: (new \DateTimeImmutable('1980-08-20T14:32:45.123Z')),
+            federatedProvider: 'one',
+            version: 1,
+        ));
+        $other = $this->writer->create(new User(
+            uid: 'other',
+            tenant: new TenantRef('other'),
+            name: 'other',
+            password: '$argon2id$v=19$m=65536,t=4,p=1$ocyphered',
+            email: 'other@fakemail.net',
+            welcomeAt: (new \DateTimeImmutable('1981-09-06T14:32:45.123Z')),
+            emailVerified: false,
+            enabled: false,
+            approvalStatus: UserApprovalStatusOptions::PENDING,
+            temporalPassword: false,
+            useSecondFactors: false,
+            secondFactorSeed: 'sealed:k1:ocyphered',
+            blockedUntil: (new \DateTimeImmutable('1981-09-06T14:32:45.123Z')),
+            federatedProvider: 'other',
+            version: 2,
+        ));
+        $values = new User(
+            uid: 'other',
+            tenant: new TenantRef('other'),
+            name: 'other',
+            password: '$argon2id$v=19$m=65536,t=4,p=1$ocyphered',
+            email: 'other@fakemail.net',
+            welcomeAt: (new \DateTimeImmutable('1981-09-06T14:32:45.123Z')),
+            emailVerified: false,
+            enabled: false,
+            approvalStatus: UserApprovalStatusOptions::PENDING,
+            temporalPassword: false,
+            useSecondFactors: false,
+            secondFactorSeed: 'sealed:k1:ocyphered',
+            blockedUntil: (new \DateTimeImmutable('1981-09-06T14:32:45.123Z')),
+            federatedProvider: 'other',
+            version: 2,
+        );
+        $changes = UserBulkEditChanges::parse([['field' => 'name', 'operation' => 'replace', 'value' => $values->getName()]]);
+
+        // @Act
+        $processed = $this->runTask(UserTaskBulkEdit::class, ['filter' => new UserFilter(), 'changes' => $changes]);
+
+        // @Assert
+        $this->assertCount(2, $processed);
+        foreach ([$one, $other] as $item) {
+            $changed = $this->reader->resolve(new UserRef($item->uid()));
+            $this->assertEquals($values->getName(), $changed->getName());
+        }
+    }
+
+    public function test_bulk_edit_refuses_a_field_that_cannot_be_changed_in_bulk(): void
+    {
+        // @Arrange
+        $raw = [['field' => 'no-such-field', 'operation' => 'replace', 'value' => 'x']];
+
+        // @Act & Assert
+        $this->expectException(ConstraintException::class);
+        UserBulkEditChanges::parse($raw);
+    }
+
+    public function test_bulk_edit_prefix_is_computed_with_the_value_of_each_entity(): void
+    {
+        // @Arrange
+        $one = $this->writer->create(new User(
+            uid: 'one',
+            tenant: new TenantRef('one'),
+            name: 'one',
+            password: '$argon2id$v=19$m=65536,t=4,p=1$cypher',
+            email: 'one@fakemail.net',
+            welcomeAt: (new \DateTimeImmutable('1980-08-20T14:32:45.123Z')),
+            emailVerified: true,
+            enabled: true,
+            approvalStatus: UserApprovalStatusOptions::UNVERIFIED,
+            temporalPassword: true,
+            useSecondFactors: true,
+            secondFactorSeed: 'sealed:k1:cypher',
+            blockedUntil: (new \DateTimeImmutable('1980-08-20T14:32:45.123Z')),
+            federatedProvider: 'one',
+            version: 1,
+        ));
+        $changes = UserBulkEditChanges::parse([['field' => 'name', 'operation' => 'prefix', 'value' => 'P-']]);
+
+        // @Act
+        $this->runTask(UserTaskBulkEdit::class, ['filter' => new UserFilter(), 'changes' => $changes]);
+
+        // @Assert
+        $changed = $this->reader->resolve(new UserRef($one->uid()));
+        $this->assertSame(null === $one->getName() ? null : 'P-' . $one->getName(), $changed->getName());
+    }
+
+    public function test_bulk_edit_clear_empties_an_optional_field(): void
+    {
+        // @Arrange
+        $one = $this->writer->create(new User(
+            uid: 'one',
+            tenant: new TenantRef('one'),
+            name: 'one',
+            password: '$argon2id$v=19$m=65536,t=4,p=1$cypher',
+            email: 'one@fakemail.net',
+            welcomeAt: (new \DateTimeImmutable('1980-08-20T14:32:45.123Z')),
+            emailVerified: true,
+            enabled: true,
+            approvalStatus: UserApprovalStatusOptions::UNVERIFIED,
+            temporalPassword: true,
+            useSecondFactors: true,
+            secondFactorSeed: 'sealed:k1:cypher',
+            blockedUntil: (new \DateTimeImmutable('1980-08-20T14:32:45.123Z')),
+            federatedProvider: 'one',
+            version: 1,
+        ));
+        $changes = UserBulkEditChanges::parse([['field' => 'email', 'operation' => 'clear']]);
+
+        // @Act
+        $this->runTask(UserTaskBulkEdit::class, ['filter' => new UserFilter(), 'changes' => $changes]);
+
+        // @Assert
+        $this->assertNull($this->reader->resolve(new UserRef($one->uid()))->getEmail());
     }
 }

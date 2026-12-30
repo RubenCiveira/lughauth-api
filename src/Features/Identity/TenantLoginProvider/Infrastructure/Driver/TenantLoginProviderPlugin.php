@@ -18,6 +18,7 @@ use Civi\Lughauth\Features\Identity\TenantLoginProvider\Infrastructure\Driver\Re
 use Civi\Lughauth\Features\Identity\TenantLoginProvider\Infrastructure\Driver\Rest\TenantLoginProviderDisableController;
 use Civi\Lughauth\Features\Identity\TenantLoginProvider\Infrastructure\Driver\Rest\TenantLoginProviderTempMetadataUploadController;
 use Civi\Lughauth\Features\Identity\TenantLoginProvider\Infrastructure\Driver\Rest\TenantLoginProviderTempSamlIdpCertUploadController;
+use Civi\Lughauth\Features\Identity\TenantLoginProvider\Infrastructure\Driver\Rest\TenantLoginProviderBulkEditController;
 use Civi\Lughauth\Shared\Security\Rbac\Handler;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
 use Civi\Lughauth\Shared\Security\SecurityPlugin;
@@ -126,6 +127,8 @@ class TenantLoginProviderPlugin extends MicroPlugin
         $tenantLoginProviderGroup->get('/{uid}/metadata', [TenantLoginProviderRetrieveController::class, 'retrieveMetadata']);
         $tenantLoginProviderGroup->get('/{uid}/saml-idp-cert', [TenantLoginProviderRetrieveController::class, 'retrieveSamlIdpCert']);
         $tenantLoginProviderGroup->put('/{uid}', [TenantLoginProviderUpdateController::class, 'update']);
+        $tenantLoginProviderGroup->patch('/~/bulk-edit', [TenantLoginProviderBulkEditController::class, 'bulkEditAllForQuery']);
+        $tenantLoginProviderGroup->get('/~/bulk-edit-status/{uid}', [TenantLoginProviderBulkEditController::class, 'checkBulkEditAllForQueryStatus']);
         $tenantLoginProviderGroup->delete('/{uid}', [TenantLoginProviderDeleteController::class, 'delete']);
         $tenantLoginProviderGroup->delete('', [TenantLoginProviderDeleteController::class, 'deleteAllForQuery']);
         $tenantLoginProviderGroup->get('/~/delete-status/{uid}', [TenantLoginProviderDeleteController::class, 'checkDeleteAllForQueryStatus']);

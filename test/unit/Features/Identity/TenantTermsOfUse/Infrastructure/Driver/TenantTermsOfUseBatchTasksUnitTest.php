@@ -30,6 +30,10 @@ use Civi\Lughauth\Features\Access\ResourceServer\Domain\ResourceServerRef;
 use Civi\Lughauth\Features\Identity\TenantTermsOfUse\Infrastructure\Driver\Batch\TenantTermsOfUseTaskDelete;
 use Civi\Lughauth\Features\Identity\TenantTermsOfUse\Infrastructure\Driver\Batch\TenantTermsOfUseTaskEnable;
 use Civi\Lughauth\Features\Identity\TenantTermsOfUse\Infrastructure\Driver\Batch\TenantTermsOfUseTaskDisable;
+use Civi\Lughauth\Features\Identity\TenantTermsOfUse\Infrastructure\Driver\Batch\TenantTermsOfUseTaskBulkEdit;
+use Civi\Lughauth\Features\Identity\TenantTermsOfUse\Application\Usecase\BulkEdit\TenantTermsOfUseBulkEditChanges;
+use Civi\Lughauth\Features\Identity\TenantTermsOfUse\Domain\TenantTermsOfUseRef;
+use Civi\Lughauth\Shared\Exception\ConstraintException;
 
 #[AllowMockObjectsWithoutExpectations]
 final class TenantTermsOfUseBatchTasksUnitTest extends TestCase
@@ -126,7 +130,8 @@ final class TenantTermsOfUseBatchTasksUnitTest extends TestCase
         $args = [];
         foreach ((new \ReflectionMethod($type, '__construct'))->getParameters() as $param) {
             $dependency = (string) $param->getType();
-            $args[] = str_ends_with($dependency, 'Usecase') ? $this->usecase($dependency) : $this->build($dependency);
+            $args[] = SqlTemplate::class === $dependency ? new SqlTemplate($this->pdo)
+              : (str_ends_with($dependency, 'Usecase') ? $this->usecase($dependency) : $this->build($dependency));
         }
         return new $type(...$args);
     }
@@ -292,5 +297,84 @@ final class TenantTermsOfUseBatchTasksUnitTest extends TestCase
         $expected = [$one->uid(), $other->uid()];
         sort($expected);
         $this->assertSame($expected, $uids);
+    }
+
+    public function test_bulk_edit_task_changes_every_entity_of_the_query(): void
+    {
+        // @Arrange
+        $one = $this->writer->create(new TenantTermsOfUse(
+            uid: 'one',
+            tenant: new TenantRef('one'),
+            resourceServer: new ResourceServerRef('one'),
+            text: 'one',
+            enabled: true,
+            document: 'store://bin',
+            activationDate: (new \DateTimeImmutable('1980-08-20T14:32:45.123Z')),
+            version: 1,
+        ));
+        $other = $this->writer->create(new TenantTermsOfUse(
+            uid: 'other',
+            tenant: new TenantRef('other'),
+            resourceServer: new ResourceServerRef('other'),
+            text: 'other',
+            enabled: false,
+            document: 'store://obin',
+            activationDate: (new \DateTimeImmutable('1981-09-06T14:32:45.123Z')),
+            version: 2,
+        ));
+        $values = new TenantTermsOfUse(
+            uid: 'other',
+            tenant: new TenantRef('other'),
+            resourceServer: new ResourceServerRef('other'),
+            text: 'other',
+            enabled: false,
+            document: 'store://obin',
+            activationDate: (new \DateTimeImmutable('1981-09-06T14:32:45.123Z')),
+            version: 2,
+        );
+        $changes = TenantTermsOfUseBulkEditChanges::parse([['field' => 'resourceServer', 'operation' => 'setNull']]);
+
+        // @Act
+        $processed = $this->runTask(TenantTermsOfUseTaskBulkEdit::class, ['filter' => new TenantTermsOfUseFilter(), 'changes' => $changes]);
+
+        // @Assert
+        $this->assertCount(2, $processed);
+        foreach ([$one, $other] as $item) {
+            $changed = $this->reader->resolve(new TenantTermsOfUseRef($item->uid()));
+            $this->assertEquals(null, $changed->getResourceServer());
+        }
+    }
+
+    public function test_bulk_edit_refuses_a_field_that_cannot_be_changed_in_bulk(): void
+    {
+        // @Arrange
+        $raw = [['field' => 'no-such-field', 'operation' => 'replace', 'value' => 'x']];
+
+        // @Act & Assert
+        $this->expectException(ConstraintException::class);
+        TenantTermsOfUseBulkEditChanges::parse($raw);
+    }
+
+    public function test_bulk_edit_prefix_is_computed_with_the_value_of_each_entity(): void
+    {
+        // @Arrange
+        $one = $this->writer->create(new TenantTermsOfUse(
+            uid: 'one',
+            tenant: new TenantRef('one'),
+            resourceServer: new ResourceServerRef('one'),
+            text: 'one',
+            enabled: true,
+            document: 'store://bin',
+            activationDate: (new \DateTimeImmutable('1980-08-20T14:32:45.123Z')),
+            version: 1,
+        ));
+        $changes = TenantTermsOfUseBulkEditChanges::parse([['field' => 'text', 'operation' => 'prefix', 'value' => 'P-']]);
+
+        // @Act
+        $this->runTask(TenantTermsOfUseTaskBulkEdit::class, ['filter' => new TenantTermsOfUseFilter(), 'changes' => $changes]);
+
+        // @Assert
+        $changed = $this->reader->resolve(new TenantTermsOfUseRef($one->uid()));
+        $this->assertSame(null === $one->getText() ? null : 'P-' . $one->getText(), $changed->getText());
     }
 }

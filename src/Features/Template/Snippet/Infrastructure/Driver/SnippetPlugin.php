@@ -16,6 +16,7 @@ use Civi\Lughauth\Features\Template\Snippet\Infrastructure\Driver\Rest\SnippetUp
 use Civi\Lughauth\Features\Template\Snippet\Infrastructure\Driver\Rest\SnippetDeleteController;
 use Civi\Lughauth\Features\Template\Snippet\Infrastructure\Driver\Rest\SnippetEnableController;
 use Civi\Lughauth\Features\Template\Snippet\Infrastructure\Driver\Rest\SnippetDisableController;
+use Civi\Lughauth\Features\Template\Snippet\Infrastructure\Driver\Rest\SnippetBulkEditController;
 use Civi\Lughauth\Shared\Security\Rbac\Handler;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
 use Civi\Lughauth\Shared\Security\SecurityPlugin;
@@ -103,6 +104,8 @@ class SnippetPlugin extends MicroPlugin
         $snippetGroup->post('', [SnippetCreateController::class, 'create']);
         $snippetGroup->get('/{uid}', [SnippetRetrieveController::class, 'retrieve']);
         $snippetGroup->put('/{uid}', [SnippetUpdateController::class, 'update']);
+        $snippetGroup->patch('/~/bulk-edit', [SnippetBulkEditController::class, 'bulkEditAllForQuery']);
+        $snippetGroup->get('/~/bulk-edit-status/{uid}', [SnippetBulkEditController::class, 'checkBulkEditAllForQueryStatus']);
         $snippetGroup->delete('/{uid}', [SnippetDeleteController::class, 'delete']);
         $snippetGroup->delete('', [SnippetDeleteController::class, 'deleteAllForQuery']);
         $snippetGroup->get('/~/delete-status/{uid}', [SnippetDeleteController::class, 'checkDeleteAllForQueryStatus']);

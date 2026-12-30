@@ -15,6 +15,7 @@ use Civi\Lughauth\Features\Access\UserPersonalApiKey\Infrastructure\Driver\Rest\
 use Civi\Lughauth\Features\Access\UserPersonalApiKey\Infrastructure\Driver\Rest\UserPersonalApiKeyUpdateController;
 use Civi\Lughauth\Features\Access\UserPersonalApiKey\Infrastructure\Driver\Rest\UserPersonalApiKeyDeleteController;
 use Civi\Lughauth\Features\Access\UserPersonalApiKey\Infrastructure\Driver\Rest\UserPersonalApiKeyRevokeController;
+use Civi\Lughauth\Features\Access\UserPersonalApiKey\Infrastructure\Driver\Rest\UserPersonalApiKeyBulkEditController;
 use Civi\Lughauth\Shared\Security\Rbac\Handler;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
 use Civi\Lughauth\Shared\Security\SecurityPlugin;
@@ -101,6 +102,8 @@ class UserPersonalApiKeyPlugin extends MicroPlugin
         $userPersonalApiKeyGroup->post('', [UserPersonalApiKeyCreateController::class, 'create']);
         $userPersonalApiKeyGroup->get('/{uid}', [UserPersonalApiKeyRetrieveController::class, 'retrieve']);
         $userPersonalApiKeyGroup->put('/{uid}', [UserPersonalApiKeyUpdateController::class, 'update']);
+        $userPersonalApiKeyGroup->patch('/~/bulk-edit', [UserPersonalApiKeyBulkEditController::class, 'bulkEditAllForQuery']);
+        $userPersonalApiKeyGroup->get('/~/bulk-edit-status/{uid}', [UserPersonalApiKeyBulkEditController::class, 'checkBulkEditAllForQueryStatus']);
         $userPersonalApiKeyGroup->delete('/{uid}', [UserPersonalApiKeyDeleteController::class, 'delete']);
         $userPersonalApiKeyGroup->delete('', [UserPersonalApiKeyDeleteController::class, 'deleteAllForQuery']);
         $userPersonalApiKeyGroup->get('/~/delete-status/{uid}', [UserPersonalApiKeyDeleteController::class, 'checkDeleteAllForQueryStatus']);

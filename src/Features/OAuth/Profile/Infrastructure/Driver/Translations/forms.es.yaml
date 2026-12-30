@@ -154,6 +154,7 @@ profile:
     submit: Enviar invitacion
     cancel: Cancelar
     success: Invitacion enviada correctamente.
+    tooMany: Has enviado demasiadas invitaciones; vuelve a intentarlo mas tarde.
     backToProfile: Volver al perfil
 error:
   wrong_old_pass: La contrasena actual es incorrecta.

@@ -10,6 +10,8 @@ use Civi\Lughauth\Shared\Security\SecretDigester;
 use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
 use Civi\Lughauth\Features\Identity\User\Domain\Gateway\UserQueryRepositoryGateway;
 use Civi\Lughauth\Features\Access\UserInvitation\Domain\UserInvitationStatusOptions;
+use Civi\Lughauth\Features\OAuth\Common\Application\MailsPerAccount;
+use Civi\Lughauth\Features\OAuth\UserInvitation\Application\InvitationMailLimitException;
 use Civi\Lughauth\Features\OAuth\UserInvitation\Application\InvitationNotFoundException;
 use Civi\Lughauth\Features\Access\UserInvitation\Domain\ValueObject\UserInvitationTokenHashVO;
 use Civi\Lughauth\Features\Access\UserInvitation\Domain\Gateway\UserInvitationCommandRepositoryGateway;
@@ -17,12 +19,15 @@ use Civi\Lughauth\Features\OAuth\UserInvitation\Domain\Gateway\UserInvitationMai
 
 class InvitationResendUsecase
 {
+    public const string MAIL_KIND = 'invitation';
+
     public function __construct(
         private readonly UserInvitationCommandRepositoryGateway $writeGateway,
         private readonly UserInvitationMailGateway $mailer,
         private readonly UserQueryRepositoryGateway $users,
         private readonly SecretDigester $digester,
         private readonly string $baseUrl,
+        private readonly MailsPerAccount $mails,
     ) {
     }
 
@@ -35,6 +40,11 @@ class InvitationResendUsecase
         }
         if ($invitation->getStatus() !== UserInvitationStatusOptions::PENDING) {
             throw new \DomainException('Only pending invitations can be resent.');
+        }
+
+        // OIDC-23: one email a minute and ten a day per invitation; past it the pending link stays valid.
+        if (!$this->mails->allow($invitation->uid(), self::MAIL_KIND)) {
+            throw new InvitationMailLimitException();
         }
 
         $tenantRef    = $invitation->getTenant();

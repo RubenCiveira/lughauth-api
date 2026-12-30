@@ -17,6 +17,7 @@ use Civi\Lughauth\Features\Template\SnippetAsset\Infrastructure\Driver\Rest\Snip
 use Civi\Lughauth\Features\Template\SnippetAsset\Infrastructure\Driver\Rest\SnippetAssetEnableController;
 use Civi\Lughauth\Features\Template\SnippetAsset\Infrastructure\Driver\Rest\SnippetAssetDisableController;
 use Civi\Lughauth\Features\Template\SnippetAsset\Infrastructure\Driver\Rest\SnippetAssetTempContentUploadController;
+use Civi\Lughauth\Features\Template\SnippetAsset\Infrastructure\Driver\Rest\SnippetAssetBulkEditController;
 use Civi\Lughauth\Shared\Security\Rbac\Handler;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
 use Civi\Lughauth\Shared\Security\SecurityPlugin;
@@ -103,6 +104,8 @@ class SnippetAssetPlugin extends MicroPlugin
         $snippetAssetGroup->get('/{uid}', [SnippetAssetRetrieveController::class, 'retrieve']);
         $snippetAssetGroup->get('/{uid}/content', [SnippetAssetRetrieveController::class, 'retrieveContent']);
         $snippetAssetGroup->put('/{uid}', [SnippetAssetUpdateController::class, 'update']);
+        $snippetAssetGroup->patch('/~/bulk-edit', [SnippetAssetBulkEditController::class, 'bulkEditAllForQuery']);
+        $snippetAssetGroup->get('/~/bulk-edit-status/{uid}', [SnippetAssetBulkEditController::class, 'checkBulkEditAllForQueryStatus']);
         $snippetAssetGroup->delete('/{uid}', [SnippetAssetDeleteController::class, 'delete']);
         $snippetAssetGroup->delete('', [SnippetAssetDeleteController::class, 'deleteAllForQuery']);
         $snippetAssetGroup->get('/~/delete-status/{uid}', [SnippetAssetDeleteController::class, 'checkDeleteAllForQueryStatus']);

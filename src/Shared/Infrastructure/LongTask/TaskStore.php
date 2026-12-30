@@ -78,58 +78,96 @@ class TaskStore
         ]);
         if (count($row) > 0) {
             $json = json_decode($row[0]['content'], true);
-            $steps = [];
-            if (isset($json['steps'])) {
-                foreach ($json['steps'] as $jsonStep) {
-                    $step = new TaskStepProgress(
-                        status: $jsonStep['status'],
-                        processedItems: $jsonStep['processedItems'] ?? null,
-                        totalItem: $jsonStep['totalItem'] ?? null,
-                        error: $jsonStep['error'] ?? null,
-                        startTime: $this->date(isset($jsonStep['startTime']) ?: null),
-                        endTime: $this->date(isset($jsonStep['endTime']) ?: null),
-                        oks: [],
-                        errors: [],
-                        warns: []
-                    );
-                    if (isset($jsonStep['oks']) && is_array($jsonStep['oks'])) {
-                        foreach ($jsonStep['oks'] as $ok) {
-                            $step->addOk($ok);
-                        }
-                    }
-                    if (isset($jsonStep['warns']) && is_array($jsonStep['warns'])) {
-                        foreach ($jsonStep['warns'] as $code => $messages) {
-                            foreach ($messages as $message) {
-                                $step->addWarn($code, $message);
-                            }
-                        }
-                    }
-                    if (isset($jsonStep['errors']) && is_array($jsonStep['errors'])) {
-                        foreach ($jsonStep['errors'] as $code => $messages) {
-                            foreach ($messages as $message) {
-                                $step->addError($code, $message);
-                            }
-                        }
-                    }
-                    $steps[] = $step;
-                }
-            }
-            return new TaskProgress(
-                key: $key,
-                status: $json['status'],
-                startTime: $this->date(isset($json['startTime']) ?: null),
-                endTime: $this->date(isset($json['endTime']) ?: null),
-                steps: $steps
-            );
+            return is_array($json) ? $this->progressOf($key, $json) : null;
         } else {
             return null;
         }
     }
 
+    /**
+     * The progress from its json: the shape of the api (`detailStatus`, `stepStatus`, `totalItems`,
+     * `errors` as a list of items with their fails) or the one stored by previous versions.
+     */
+    private function progressOf(TaskKey $key, array $json): TaskProgress
+    {
+        $steps = [];
+        foreach ($json['steps'] ?? [] as $jsonStep) {
+            $step = new TaskStepProgress(
+                status: $jsonStep['stepStatus'] ?? $jsonStep['status'] ?? 'PENDING',
+                processedItems: $jsonStep['processedItems'] ?? null,
+                totalItem: $jsonStep['totalItems'] ?? $jsonStep['totalItem'] ?? null,
+                error: $jsonStep['error'] ?? null,
+                startTime: $this->date($jsonStep['startTime'] ?? null),
+                endTime: $this->date($jsonStep['endTime'] ?? null),
+                oks: [],
+                errors: [],
+                warns: [],
+                name: $jsonStep['name'] ?? 'process'
+            );
+            foreach ($jsonStep['oks'] ?? [] as $ok) {
+                $step->addOk((string) $ok);
+            }
+            foreach ($this->entries($jsonStep['warns'] ?? []) as [$item, $fails]) {
+                foreach ($fails as $fail) {
+                    $step->addWarn($item, (string) ($fail['violation'] ?? ''));
+                }
+            }
+            foreach ($this->entries($jsonStep['errors'] ?? []) as [$item, $fails]) {
+                $step->addError($item, $fails);
+            }
+            $steps[] = $step;
+        }
+        return new TaskProgress(
+            key: $key,
+            status: $json['detailStatus'] ?? $json['status'] ?? 'PENDING',
+            startTime: $this->date($json['startTime'] ?? null),
+            endTime: $this->date($json['endTime'] ?? null),
+            steps: $steps
+        );
+    }
+
+    /**
+     * The items of a list of warns or errors with their fails: `[{item, fails}]` as the api gives it,
+     * or `{item: [message]}` as previous versions stored it.
+     *
+     * @return array<int, array{0: string, 1: array}>
+     */
+    private function entries(mixed $list): array
+    {
+        $entries = [];
+        if (!is_array($list)) {
+            return $entries;
+        }
+        foreach ($list as $key => $value) {
+            if (is_array($value) && isset($value['item'])) {
+                $fails = [];
+                foreach ((array) ($value['fails'] ?? []) as $fail) {
+                    if (is_array($fail)) {
+                        $fails[] = $fail;
+                    }
+                }
+                $entries[] = [(string) $value['item'], $fails];
+            } else {
+                $messages = is_array($value) ? $value : [$value];
+                $entries[] = [(string) $key, array_map(
+                    static fn ($message) => [
+                        'code' => 'error',
+                        'violation' => is_scalar($message) ? (string) $message : '',
+                        'wrongValues' => [],
+                    ],
+                    array_values($messages)
+                )];
+            }
+        }
+        return $entries;
+    }
+
     private function date(mixed $data): ?DateTimeImmutable
     {
-        if (is_array($data)) {
-            return new DateTimeImmutable($data['date'], new DateTimeZone($data['timezone']));
+        if (is_array($data) && isset($data['date'])) {
+            return new DateTimeImmutable($data['date'], new DateTimeZone($data['timezone'] ?? 'UTC'));
+        } elseif (is_string($data) && $data !== '') {
+            return new DateTimeImmutable($data);
         } else {
             return null;
         }

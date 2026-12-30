@@ -16,6 +16,7 @@ use Civi\Lughauth\Features\Access\OauthClient\Infrastructure\Driver\Rest\OauthCl
 use Civi\Lughauth\Features\Access\OauthClient\Infrastructure\Driver\Rest\OauthClientDeleteController;
 use Civi\Lughauth\Features\Access\OauthClient\Infrastructure\Driver\Rest\OauthClientEnableController;
 use Civi\Lughauth\Features\Access\OauthClient\Infrastructure\Driver\Rest\OauthClientDisableController;
+use Civi\Lughauth\Features\Access\OauthClient\Infrastructure\Driver\Rest\OauthClientBulkEditController;
 use Civi\Lughauth\Shared\Security\Rbac\Handler;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
 use Civi\Lughauth\Shared\Security\SecurityPlugin;
@@ -149,6 +150,8 @@ class OauthClientPlugin extends MicroPlugin
         $oauthClientGroup->post('', [OauthClientCreateController::class, 'create']);
         $oauthClientGroup->get('/{uid}', [OauthClientRetrieveController::class, 'retrieve']);
         $oauthClientGroup->put('/{uid}', [OauthClientUpdateController::class, 'update']);
+        $oauthClientGroup->patch('/~/bulk-edit', [OauthClientBulkEditController::class, 'bulkEditAllForQuery']);
+        $oauthClientGroup->get('/~/bulk-edit-status/{uid}', [OauthClientBulkEditController::class, 'checkBulkEditAllForQueryStatus']);
         $oauthClientGroup->delete('/{uid}', [OauthClientDeleteController::class, 'delete']);
         $oauthClientGroup->delete('', [OauthClientDeleteController::class, 'deleteAllForQuery']);
         $oauthClientGroup->get('/~/delete-status/{uid}', [OauthClientDeleteController::class, 'checkDeleteAllForQueryStatus']);

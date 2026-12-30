@@ -27,6 +27,10 @@ use Civi\Lughauth\Features\Identity\Tenant\Infrastructure\Driver\Batch\TenantTas
 use Civi\Lughauth\Features\Identity\Tenant\Infrastructure\Driver\Batch\TenantTaskDelete;
 use Civi\Lughauth\Features\Identity\Tenant\Infrastructure\Driver\Batch\TenantTaskEnable;
 use Civi\Lughauth\Features\Identity\Tenant\Infrastructure\Driver\Batch\TenantTaskDisable;
+use Civi\Lughauth\Features\Identity\Tenant\Infrastructure\Driver\Batch\TenantTaskBulkEdit;
+use Civi\Lughauth\Features\Identity\Tenant\Application\Usecase\BulkEdit\TenantBulkEditChanges;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
+use Civi\Lughauth\Shared\Exception\ConstraintException;
 
 #[AllowMockObjectsWithoutExpectations]
 final class TenantBatchTasksUnitTest extends TestCase
@@ -119,7 +123,8 @@ final class TenantBatchTasksUnitTest extends TestCase
         $args = [];
         foreach ((new \ReflectionMethod($type, '__construct'))->getParameters() as $param) {
             $dependency = (string) $param->getType();
-            $args[] = str_ends_with($dependency, 'Usecase') ? $this->usecase($dependency) : $this->build($dependency);
+            $args[] = SqlTemplate::class === $dependency ? new SqlTemplate($this->pdo)
+              : (str_ends_with($dependency, 'Usecase') ? $this->usecase($dependency) : $this->build($dependency));
         }
         return new $type(...$args);
     }
@@ -285,5 +290,61 @@ final class TenantBatchTasksUnitTest extends TestCase
         $expected = [$one->uid(), $other->uid()];
         sort($expected);
         $this->assertSame($expected, $uids);
+    }
+
+    public function test_bulk_edit_task_changes_every_entity_of_the_query(): void
+    {
+        // @Arrange
+        $one = $this->writer->create(new Tenant(
+            uid: 'one',
+            name: 'one',
+            root: true,
+            domain: 'one',
+            enabled: true,
+            markForDelete: true,
+            markForDeleteTime: (new \DateTimeImmutable('1980-08-20T14:32:45.123Z')),
+            version: 1,
+        ));
+        $other = $this->writer->create(new Tenant(
+            uid: 'other',
+            name: 'other',
+            root: false,
+            domain: 'other',
+            enabled: false,
+            markForDelete: false,
+            markForDeleteTime: (new \DateTimeImmutable('1981-09-06T14:32:45.123Z')),
+            version: 2,
+        ));
+        $values = new Tenant(
+            uid: 'other',
+            name: 'other',
+            root: false,
+            domain: 'other',
+            enabled: false,
+            markForDelete: false,
+            markForDeleteTime: (new \DateTimeImmutable('1981-09-06T14:32:45.123Z')),
+            version: 2,
+        );
+        $changes = TenantBulkEditChanges::parse([['field' => 'root', 'operation' => 'setTrue']]);
+
+        // @Act
+        $processed = $this->runTask(TenantTaskBulkEdit::class, ['filter' => new TenantFilter(), 'changes' => $changes]);
+
+        // @Assert
+        $this->assertCount(2, $processed);
+        foreach ([$one, $other] as $item) {
+            $changed = $this->reader->resolve(new TenantRef($item->uid()));
+            $this->assertEquals(true, $changed->isRoot());
+        }
+    }
+
+    public function test_bulk_edit_refuses_a_field_that_cannot_be_changed_in_bulk(): void
+    {
+        // @Arrange
+        $raw = [['field' => 'no-such-field', 'operation' => 'replace', 'value' => 'x']];
+
+        // @Act & Assert
+        $this->expectException(ConstraintException::class);
+        TenantBulkEditChanges::parse($raw);
     }
 }

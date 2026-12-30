@@ -19,6 +19,7 @@ use Civi\Lughauth\Features\Identity\User\Infrastructure\Driver\Rest\UserEnableCo
 use Civi\Lughauth\Features\Identity\User\Infrastructure\Driver\Rest\UserUnlockController;
 use Civi\Lughauth\Features\Identity\User\Infrastructure\Driver\Rest\UserAcceptController;
 use Civi\Lughauth\Features\Identity\User\Infrastructure\Driver\Rest\UserRejectController;
+use Civi\Lughauth\Features\Identity\User\Infrastructure\Driver\Rest\UserBulkEditController;
 use Civi\Lughauth\Shared\Security\Rbac\Handler;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
 use Civi\Lughauth\Shared\Security\SecurityPlugin;
@@ -125,6 +126,8 @@ class UserPlugin extends MicroPlugin
         $userGroup->post('', [UserCreateController::class, 'create']);
         $userGroup->get('/{uid}', [UserRetrieveController::class, 'retrieve']);
         $userGroup->put('/{uid}', [UserUpdateController::class, 'update']);
+        $userGroup->patch('/~/bulk-edit', [UserBulkEditController::class, 'bulkEditAllForQuery']);
+        $userGroup->get('/~/bulk-edit-status/{uid}', [UserBulkEditController::class, 'checkBulkEditAllForQueryStatus']);
         $userGroup->delete('/{uid}', [UserDeleteController::class, 'delete']);
         $userGroup->delete('', [UserDeleteController::class, 'deleteAllForQuery']);
         $userGroup->get('/~/delete-status/{uid}', [UserDeleteController::class, 'checkDeleteAllForQueryStatus']);

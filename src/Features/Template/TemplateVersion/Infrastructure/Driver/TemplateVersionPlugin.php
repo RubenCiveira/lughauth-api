@@ -14,6 +14,7 @@ use Civi\Lughauth\Features\Template\TemplateVersion\Infrastructure\Driver\Rest\T
 use Civi\Lughauth\Features\Template\TemplateVersion\Infrastructure\Driver\Rest\TemplateVersionRetrieveController;
 use Civi\Lughauth\Features\Template\TemplateVersion\Infrastructure\Driver\Rest\TemplateVersionUpdateController;
 use Civi\Lughauth\Features\Template\TemplateVersion\Infrastructure\Driver\Rest\TemplateVersionDeleteController;
+use Civi\Lughauth\Features\Template\TemplateVersion\Infrastructure\Driver\Rest\TemplateVersionBulkEditController;
 use Civi\Lughauth\Shared\Security\Rbac\Handler;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
 use Civi\Lughauth\Shared\Security\SecurityPlugin;
@@ -91,6 +92,8 @@ class TemplateVersionPlugin extends MicroPlugin
         $templateVersionGroup->post('', [TemplateVersionCreateController::class, 'create']);
         $templateVersionGroup->get('/{uid}', [TemplateVersionRetrieveController::class, 'retrieve']);
         $templateVersionGroup->put('/{uid}', [TemplateVersionUpdateController::class, 'update']);
+        $templateVersionGroup->patch('/~/bulk-edit', [TemplateVersionBulkEditController::class, 'bulkEditAllForQuery']);
+        $templateVersionGroup->get('/~/bulk-edit-status/{uid}', [TemplateVersionBulkEditController::class, 'checkBulkEditAllForQueryStatus']);
         $templateVersionGroup->delete('/{uid}', [TemplateVersionDeleteController::class, 'delete']);
         $templateVersionGroup->delete('', [TemplateVersionDeleteController::class, 'deleteAllForQuery']);
         $templateVersionGroup->get('/~/delete-status/{uid}', [TemplateVersionDeleteController::class, 'checkDeleteAllForQueryStatus']);

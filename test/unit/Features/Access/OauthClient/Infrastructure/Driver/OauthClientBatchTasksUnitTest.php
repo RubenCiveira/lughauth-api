@@ -47,6 +47,10 @@ use Civi\Lughauth\Features\Access\OauthClient\Domain\ValueObject\OauthClientAllo
 use Civi\Lughauth\Features\Access\OauthClient\Infrastructure\Driver\Batch\OauthClientTaskDelete;
 use Civi\Lughauth\Features\Access\OauthClient\Infrastructure\Driver\Batch\OauthClientTaskEnable;
 use Civi\Lughauth\Features\Access\OauthClient\Infrastructure\Driver\Batch\OauthClientTaskDisable;
+use Civi\Lughauth\Features\Access\OauthClient\Infrastructure\Driver\Batch\OauthClientTaskBulkEdit;
+use Civi\Lughauth\Features\Access\OauthClient\Application\Usecase\BulkEdit\OauthClientBulkEditChanges;
+use Civi\Lughauth\Features\Access\OauthClient\Domain\OauthClientRef;
+use Civi\Lughauth\Shared\Exception\ConstraintException;
 
 #[AllowMockObjectsWithoutExpectations]
 final class OauthClientBatchTasksUnitTest extends TestCase
@@ -139,7 +143,8 @@ final class OauthClientBatchTasksUnitTest extends TestCase
         $args = [];
         foreach ((new \ReflectionMethod($type, '__construct'))->getParameters() as $param) {
             $dependency = (string) $param->getType();
-            $args[] = str_ends_with($dependency, 'Usecase') ? $this->usecase($dependency) : $this->build($dependency);
+            $args[] = SqlTemplate::class === $dependency ? new SqlTemplate($this->pdo)
+              : (str_ends_with($dependency, 'Usecase') ? $this->usecase($dependency) : $this->build($dependency));
         }
         return new $type(...$args);
     }
@@ -745,5 +750,381 @@ final class OauthClientBatchTasksUnitTest extends TestCase
         $expected = [$one->uid(), $other->uid()];
         sort($expected);
         $this->assertSame($expected, $uids);
+    }
+
+    public function test_bulk_edit_task_changes_every_entity_of_the_query(): void
+    {
+        // @Arrange
+        $one = $this->writer->create(new OauthClient(
+            uid: 'one',
+            code: 'one',
+            tenant: new TenantRef('one'),
+            allowAllScopes: true,
+            tokenEndpointAuthMethod: OauthClientTokenEndpointAuthMethodOptions::CLIENT_SECRET_BASIC,
+            tokenEndpointAuthSigningAlg: 'one',
+            dpopBoundAccessTokens: true,
+            idTokenSignedResponseAlg: OauthClientIdTokenSignedResponseAlgOptions::RS256,
+            tlsClientAuthSubjectDn: 'one',
+            tlsClientCertificateBoundAccessTokens: true,
+            authorizationSignedResponseAlg: 'one',
+            backchannelTokenDeliveryMode: OauthClientBackchannelTokenDeliveryModeOptions::POLL,
+            backchannelClientNotificationEndpoint: 'one',
+            subjectType: OauthClientSubjectTypeOptions::PUBLIC,
+            idTokenEncryptedResponseAlg: 'one',
+            idTokenEncryptedResponseEnc: 'one',
+            userinfoEncryptedResponseAlg: 'one',
+            userinfoEncryptedResponseEnc: 'one',
+            authorizationDetailsTypes: 'one',
+            userinfoSignedResponseAlg: 'one',
+            secretOauth: 'hmac-sha256:p1:cypher',
+            registrationAccessToken: 'hmac-sha256:p1:cypher',
+            defaultAcrValues: 'one',
+            defaultMaxAge: 1,
+            sectorIdentifierUri: 'one',
+            allowedLoginRedirects: new OauthClientAllowedLoginRedirectsListRef(new OauthClientAllowedLoginRedirectsItem(
+                OauthClientAllowedLoginRedirectsUidVO::from('one'),
+                OauthClientAllowedLoginRedirectsUrlVO::from('one'),
+                OauthClientAllowedLoginRedirectsVersionVO::from(1)
+            )),
+            allowedLogoutRedirects: new OauthClientAllowedLogoutRedirectsListRef(new OauthClientAllowedLogoutRedirectsItem(
+                OauthClientAllowedLogoutRedirectsUidVO::from('one'),
+                OauthClientAllowedLogoutRedirectsUrlVO::from('one'),
+                OauthClientAllowedLogoutRedirectsVersionVO::from(1)
+            )),
+            allowedAudiences: new OauthClientAllowedAudiencesListRef(new OauthClientAllowedAudiencesItem(
+                OauthClientAllowedAudiencesUidVO::from('one'),
+                OauthClientAllowedAudiencesAudienceVO::from('one'),
+                OauthClientAllowedAudiencesVersionVO::from(1)
+            )),
+            grantTypesJson: 'one',
+            introspectionAllowed: true,
+            requirePushedAuthorizationRequests: true,
+            requirePkce: true,
+            backchannelLogoutUri: 'one',
+            backchannelLogoutSessionRequired: true,
+            frontchannelLogoutUri: 'one',
+            frontchannelLogoutSessionRequired: true,
+            enabled: true,
+            clientName: 'one',
+            logoUri: 'one',
+            clientUri: 'one',
+            policyUri: 'one',
+            tosUri: 'one',
+            responseTypesJson: 'one',
+            dynamicallyRegistered: true,
+            registeredAt: (new \DateTimeImmutable('1980-08-20T14:32:45.123Z')),
+            clientCredentialsScopes: 'one',
+            clientCredentialsTokenTtlSeconds: 1,
+            requestObjectSigningAlg: 'one',
+            jwksUri: 'one',
+            jwksJson: 'one',
+            version: 1,
+        ));
+        $other = $this->writer->create(new OauthClient(
+            uid: 'other',
+            code: 'other',
+            tenant: new TenantRef('other'),
+            allowAllScopes: false,
+            tokenEndpointAuthMethod: OauthClientTokenEndpointAuthMethodOptions::CLIENT_SECRET_POST,
+            tokenEndpointAuthSigningAlg: 'other',
+            dpopBoundAccessTokens: false,
+            idTokenSignedResponseAlg: OauthClientIdTokenSignedResponseAlgOptions::ES256,
+            tlsClientAuthSubjectDn: 'other',
+            tlsClientCertificateBoundAccessTokens: false,
+            authorizationSignedResponseAlg: 'other',
+            backchannelTokenDeliveryMode: OauthClientBackchannelTokenDeliveryModeOptions::PING,
+            backchannelClientNotificationEndpoint: 'other',
+            subjectType: OauthClientSubjectTypeOptions::PAIRWISE,
+            idTokenEncryptedResponseAlg: 'other',
+            idTokenEncryptedResponseEnc: 'other',
+            userinfoEncryptedResponseAlg: 'other',
+            userinfoEncryptedResponseEnc: 'other',
+            authorizationDetailsTypes: 'other',
+            userinfoSignedResponseAlg: 'other',
+            secretOauth: 'hmac-sha256:p1:ocyphered',
+            registrationAccessToken: 'hmac-sha256:p1:ocyphered',
+            defaultAcrValues: 'other',
+            defaultMaxAge: 2,
+            sectorIdentifierUri: 'other',
+            allowedLoginRedirects: new OauthClientAllowedLoginRedirectsListRef(new OauthClientAllowedLoginRedirectsItem(
+                OauthClientAllowedLoginRedirectsUidVO::from('other'),
+                OauthClientAllowedLoginRedirectsUrlVO::from('other'),
+                OauthClientAllowedLoginRedirectsVersionVO::from(2)
+            )),
+            allowedLogoutRedirects: new OauthClientAllowedLogoutRedirectsListRef(new OauthClientAllowedLogoutRedirectsItem(
+                OauthClientAllowedLogoutRedirectsUidVO::from('other'),
+                OauthClientAllowedLogoutRedirectsUrlVO::from('other'),
+                OauthClientAllowedLogoutRedirectsVersionVO::from(2)
+            )),
+            allowedAudiences: new OauthClientAllowedAudiencesListRef(new OauthClientAllowedAudiencesItem(
+                OauthClientAllowedAudiencesUidVO::from('other'),
+                OauthClientAllowedAudiencesAudienceVO::from('other'),
+                OauthClientAllowedAudiencesVersionVO::from(2)
+            )),
+            grantTypesJson: 'other',
+            introspectionAllowed: false,
+            requirePushedAuthorizationRequests: false,
+            requirePkce: false,
+            backchannelLogoutUri: 'other',
+            backchannelLogoutSessionRequired: false,
+            frontchannelLogoutUri: 'other',
+            frontchannelLogoutSessionRequired: false,
+            enabled: false,
+            clientName: 'other',
+            logoUri: 'other',
+            clientUri: 'other',
+            policyUri: 'other',
+            tosUri: 'other',
+            responseTypesJson: 'other',
+            dynamicallyRegistered: false,
+            registeredAt: (new \DateTimeImmutable('1981-09-06T14:32:45.123Z')),
+            clientCredentialsScopes: 'other',
+            clientCredentialsTokenTtlSeconds: 2,
+            requestObjectSigningAlg: 'other',
+            jwksUri: 'other',
+            jwksJson: 'other',
+            version: 2,
+        ));
+        $values = new OauthClient(
+            uid: 'other',
+            code: 'other',
+            tenant: new TenantRef('other'),
+            allowAllScopes: false,
+            tokenEndpointAuthMethod: OauthClientTokenEndpointAuthMethodOptions::CLIENT_SECRET_POST,
+            tokenEndpointAuthSigningAlg: 'other',
+            dpopBoundAccessTokens: false,
+            idTokenSignedResponseAlg: OauthClientIdTokenSignedResponseAlgOptions::ES256,
+            tlsClientAuthSubjectDn: 'other',
+            tlsClientCertificateBoundAccessTokens: false,
+            authorizationSignedResponseAlg: 'other',
+            backchannelTokenDeliveryMode: OauthClientBackchannelTokenDeliveryModeOptions::PING,
+            backchannelClientNotificationEndpoint: 'other',
+            subjectType: OauthClientSubjectTypeOptions::PAIRWISE,
+            idTokenEncryptedResponseAlg: 'other',
+            idTokenEncryptedResponseEnc: 'other',
+            userinfoEncryptedResponseAlg: 'other',
+            userinfoEncryptedResponseEnc: 'other',
+            authorizationDetailsTypes: 'other',
+            userinfoSignedResponseAlg: 'other',
+            secretOauth: 'hmac-sha256:p1:ocyphered',
+            registrationAccessToken: 'hmac-sha256:p1:ocyphered',
+            defaultAcrValues: 'other',
+            defaultMaxAge: 2,
+            sectorIdentifierUri: 'other',
+            allowedLoginRedirects: new OauthClientAllowedLoginRedirectsListRef(new OauthClientAllowedLoginRedirectsItem(
+                OauthClientAllowedLoginRedirectsUidVO::from('other'),
+                OauthClientAllowedLoginRedirectsUrlVO::from('other'),
+                OauthClientAllowedLoginRedirectsVersionVO::from(2)
+            )),
+            allowedLogoutRedirects: new OauthClientAllowedLogoutRedirectsListRef(new OauthClientAllowedLogoutRedirectsItem(
+                OauthClientAllowedLogoutRedirectsUidVO::from('other'),
+                OauthClientAllowedLogoutRedirectsUrlVO::from('other'),
+                OauthClientAllowedLogoutRedirectsVersionVO::from(2)
+            )),
+            allowedAudiences: new OauthClientAllowedAudiencesListRef(new OauthClientAllowedAudiencesItem(
+                OauthClientAllowedAudiencesUidVO::from('other'),
+                OauthClientAllowedAudiencesAudienceVO::from('other'),
+                OauthClientAllowedAudiencesVersionVO::from(2)
+            )),
+            grantTypesJson: 'other',
+            introspectionAllowed: false,
+            requirePushedAuthorizationRequests: false,
+            requirePkce: false,
+            backchannelLogoutUri: 'other',
+            backchannelLogoutSessionRequired: false,
+            frontchannelLogoutUri: 'other',
+            frontchannelLogoutSessionRequired: false,
+            enabled: false,
+            clientName: 'other',
+            logoUri: 'other',
+            clientUri: 'other',
+            policyUri: 'other',
+            tosUri: 'other',
+            responseTypesJson: 'other',
+            dynamicallyRegistered: false,
+            registeredAt: (new \DateTimeImmutable('1981-09-06T14:32:45.123Z')),
+            clientCredentialsScopes: 'other',
+            clientCredentialsTokenTtlSeconds: 2,
+            requestObjectSigningAlg: 'other',
+            jwksUri: 'other',
+            jwksJson: 'other',
+            version: 2,
+        );
+        $changes = OauthClientBulkEditChanges::parse([['field' => 'code', 'operation' => 'replace', 'value' => $values->getCode()]]);
+
+        // @Act
+        $processed = $this->runTask(OauthClientTaskBulkEdit::class, ['filter' => new OauthClientFilter(), 'changes' => $changes]);
+
+        // @Assert
+        $this->assertCount(2, $processed);
+        foreach ([$one, $other] as $item) {
+            $changed = $this->reader->resolve(new OauthClientRef($item->uid()));
+            $this->assertEquals($values->getCode(), $changed->getCode());
+        }
+    }
+
+    public function test_bulk_edit_refuses_a_field_that_cannot_be_changed_in_bulk(): void
+    {
+        // @Arrange
+        $raw = [['field' => 'no-such-field', 'operation' => 'replace', 'value' => 'x']];
+
+        // @Act & Assert
+        $this->expectException(ConstraintException::class);
+        OauthClientBulkEditChanges::parse($raw);
+    }
+
+    public function test_bulk_edit_prefix_is_computed_with_the_value_of_each_entity(): void
+    {
+        // @Arrange
+        $one = $this->writer->create(new OauthClient(
+            uid: 'one',
+            code: 'one',
+            tenant: new TenantRef('one'),
+            allowAllScopes: true,
+            tokenEndpointAuthMethod: OauthClientTokenEndpointAuthMethodOptions::CLIENT_SECRET_BASIC,
+            tokenEndpointAuthSigningAlg: 'one',
+            dpopBoundAccessTokens: true,
+            idTokenSignedResponseAlg: OauthClientIdTokenSignedResponseAlgOptions::RS256,
+            tlsClientAuthSubjectDn: 'one',
+            tlsClientCertificateBoundAccessTokens: true,
+            authorizationSignedResponseAlg: 'one',
+            backchannelTokenDeliveryMode: OauthClientBackchannelTokenDeliveryModeOptions::POLL,
+            backchannelClientNotificationEndpoint: 'one',
+            subjectType: OauthClientSubjectTypeOptions::PUBLIC,
+            idTokenEncryptedResponseAlg: 'one',
+            idTokenEncryptedResponseEnc: 'one',
+            userinfoEncryptedResponseAlg: 'one',
+            userinfoEncryptedResponseEnc: 'one',
+            authorizationDetailsTypes: 'one',
+            userinfoSignedResponseAlg: 'one',
+            secretOauth: 'hmac-sha256:p1:cypher',
+            registrationAccessToken: 'hmac-sha256:p1:cypher',
+            defaultAcrValues: 'one',
+            defaultMaxAge: 1,
+            sectorIdentifierUri: 'one',
+            allowedLoginRedirects: new OauthClientAllowedLoginRedirectsListRef(new OauthClientAllowedLoginRedirectsItem(
+                OauthClientAllowedLoginRedirectsUidVO::from('one'),
+                OauthClientAllowedLoginRedirectsUrlVO::from('one'),
+                OauthClientAllowedLoginRedirectsVersionVO::from(1)
+            )),
+            allowedLogoutRedirects: new OauthClientAllowedLogoutRedirectsListRef(new OauthClientAllowedLogoutRedirectsItem(
+                OauthClientAllowedLogoutRedirectsUidVO::from('one'),
+                OauthClientAllowedLogoutRedirectsUrlVO::from('one'),
+                OauthClientAllowedLogoutRedirectsVersionVO::from(1)
+            )),
+            allowedAudiences: new OauthClientAllowedAudiencesListRef(new OauthClientAllowedAudiencesItem(
+                OauthClientAllowedAudiencesUidVO::from('one'),
+                OauthClientAllowedAudiencesAudienceVO::from('one'),
+                OauthClientAllowedAudiencesVersionVO::from(1)
+            )),
+            grantTypesJson: 'one',
+            introspectionAllowed: true,
+            requirePushedAuthorizationRequests: true,
+            requirePkce: true,
+            backchannelLogoutUri: 'one',
+            backchannelLogoutSessionRequired: true,
+            frontchannelLogoutUri: 'one',
+            frontchannelLogoutSessionRequired: true,
+            enabled: true,
+            clientName: 'one',
+            logoUri: 'one',
+            clientUri: 'one',
+            policyUri: 'one',
+            tosUri: 'one',
+            responseTypesJson: 'one',
+            dynamicallyRegistered: true,
+            registeredAt: (new \DateTimeImmutable('1980-08-20T14:32:45.123Z')),
+            clientCredentialsScopes: 'one',
+            clientCredentialsTokenTtlSeconds: 1,
+            requestObjectSigningAlg: 'one',
+            jwksUri: 'one',
+            jwksJson: 'one',
+            version: 1,
+        ));
+        $changes = OauthClientBulkEditChanges::parse([['field' => 'code', 'operation' => 'prefix', 'value' => 'P-']]);
+
+        // @Act
+        $this->runTask(OauthClientTaskBulkEdit::class, ['filter' => new OauthClientFilter(), 'changes' => $changes]);
+
+        // @Assert
+        $changed = $this->reader->resolve(new OauthClientRef($one->uid()));
+        $this->assertSame(null === $one->getCode() ? null : 'P-' . $one->getCode(), $changed->getCode());
+    }
+
+    public function test_bulk_edit_clear_empties_an_optional_field(): void
+    {
+        // @Arrange
+        $one = $this->writer->create(new OauthClient(
+            uid: 'one',
+            code: 'one',
+            tenant: new TenantRef('one'),
+            allowAllScopes: true,
+            tokenEndpointAuthMethod: OauthClientTokenEndpointAuthMethodOptions::CLIENT_SECRET_BASIC,
+            tokenEndpointAuthSigningAlg: 'one',
+            dpopBoundAccessTokens: true,
+            idTokenSignedResponseAlg: OauthClientIdTokenSignedResponseAlgOptions::RS256,
+            tlsClientAuthSubjectDn: 'one',
+            tlsClientCertificateBoundAccessTokens: true,
+            authorizationSignedResponseAlg: 'one',
+            backchannelTokenDeliveryMode: OauthClientBackchannelTokenDeliveryModeOptions::POLL,
+            backchannelClientNotificationEndpoint: 'one',
+            subjectType: OauthClientSubjectTypeOptions::PUBLIC,
+            idTokenEncryptedResponseAlg: 'one',
+            idTokenEncryptedResponseEnc: 'one',
+            userinfoEncryptedResponseAlg: 'one',
+            userinfoEncryptedResponseEnc: 'one',
+            authorizationDetailsTypes: 'one',
+            userinfoSignedResponseAlg: 'one',
+            secretOauth: 'hmac-sha256:p1:cypher',
+            registrationAccessToken: 'hmac-sha256:p1:cypher',
+            defaultAcrValues: 'one',
+            defaultMaxAge: 1,
+            sectorIdentifierUri: 'one',
+            allowedLoginRedirects: new OauthClientAllowedLoginRedirectsListRef(new OauthClientAllowedLoginRedirectsItem(
+                OauthClientAllowedLoginRedirectsUidVO::from('one'),
+                OauthClientAllowedLoginRedirectsUrlVO::from('one'),
+                OauthClientAllowedLoginRedirectsVersionVO::from(1)
+            )),
+            allowedLogoutRedirects: new OauthClientAllowedLogoutRedirectsListRef(new OauthClientAllowedLogoutRedirectsItem(
+                OauthClientAllowedLogoutRedirectsUidVO::from('one'),
+                OauthClientAllowedLogoutRedirectsUrlVO::from('one'),
+                OauthClientAllowedLogoutRedirectsVersionVO::from(1)
+            )),
+            allowedAudiences: new OauthClientAllowedAudiencesListRef(new OauthClientAllowedAudiencesItem(
+                OauthClientAllowedAudiencesUidVO::from('one'),
+                OauthClientAllowedAudiencesAudienceVO::from('one'),
+                OauthClientAllowedAudiencesVersionVO::from(1)
+            )),
+            grantTypesJson: 'one',
+            introspectionAllowed: true,
+            requirePushedAuthorizationRequests: true,
+            requirePkce: true,
+            backchannelLogoutUri: 'one',
+            backchannelLogoutSessionRequired: true,
+            frontchannelLogoutUri: 'one',
+            frontchannelLogoutSessionRequired: true,
+            enabled: true,
+            clientName: 'one',
+            logoUri: 'one',
+            clientUri: 'one',
+            policyUri: 'one',
+            tosUri: 'one',
+            responseTypesJson: 'one',
+            dynamicallyRegistered: true,
+            registeredAt: (new \DateTimeImmutable('1980-08-20T14:32:45.123Z')),
+            clientCredentialsScopes: 'one',
+            clientCredentialsTokenTtlSeconds: 1,
+            requestObjectSigningAlg: 'one',
+            jwksUri: 'one',
+            jwksJson: 'one',
+            version: 1,
+        ));
+        $changes = OauthClientBulkEditChanges::parse([['field' => 'tokenEndpointAuthSigningAlg', 'operation' => 'clear']]);
+
+        // @Act
+        $this->runTask(OauthClientTaskBulkEdit::class, ['filter' => new OauthClientFilter(), 'changes' => $changes]);
+
+        // @Assert
+        $this->assertNull($this->reader->resolve(new OauthClientRef($one->uid()))->getTokenEndpointAuthSigningAlg());
     }
 }

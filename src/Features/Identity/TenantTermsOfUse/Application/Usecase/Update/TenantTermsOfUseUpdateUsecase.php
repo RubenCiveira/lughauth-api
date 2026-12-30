@@ -15,6 +15,8 @@ use Civi\Lughauth\Features\Identity\TenantTermsOfUse\Application\Service\Visibil
 use Civi\Lughauth\Features\Identity\TenantTermsOfUse\Domain\Gateway\TenantTermsOfUseCommandRepositoryGateway;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
 use Civi\Lughauth\Shared\Observability\TracerAwareTrait;
+use Civi\Lughauth\Features\Identity\TenantTermsOfUse\Application\Usecase\BulkEdit\TenantTermsOfUseBulkEditChanges;
+use Civi\Lughauth\Shared\Exception\ConstraintException;
 
 class TenantTermsOfUseUpdateUsecase
 {
@@ -73,6 +75,44 @@ class TenantTermsOfUseUpdateUsecase
             $enriched = $this->dispatcher->dispatch(new TenantTermsOfUseUpdateEnrich($params, $original, $attributes));
             $input = $enriched->getEnrichedAttributes();
             $modified = $original->update($input);
+            $result = $this->writer->update($original, $modified);
+            $output = $this->visibility->copyWithHidden($this->visibility->prepareVisibleData($result));
+            return new TenantTermsOfUseUpdateResult($output);
+        } catch (Throwable $ex) {
+            $span->recordException($ex);
+            throw $ex;
+        } finally {
+            $span->end();
+        }
+    }
+    /**
+     * Applies the changes of a bulk edit to one item.
+     *
+     * @throws ConstraintException `fixed-fields` when a changed field cannot be edited in the item.
+     */
+    public function bulkUpdate(string $uid, TenantTermsOfUseBulkEditChanges $changes): TenantTermsOfUseUpdateResult
+    {
+        $this->logDebug("Run bulk update usecase for Tenant terms of use");
+        $span = $this->startSpan("Run bulk update usecase for Tenant terms of use");
+        try {
+            $ref = new TenantTermsOfUseRef($uid);
+            $allow = $this->allowUpdate($ref);
+            if (!$allow->allowed) {
+                throw new UnauthorizedException($allow->reason ?? 'Not allowed to update Tenant terms of use');
+            }
+            if (!$original = $this->visibility->retrieveVisibleForUpdate($ref)) {
+                throw new NotFoundException($uid);
+            }
+            $fixed = array_values(array_intersect($changes->fields(), $this->visibility->fieldsToFix($ref)));
+            if ($fixed) {
+                throw ConstraintException::ofError('fixed-fields', $fixed, array_fill(0, count($fixed), ''));
+            }
+            $attributes = $changes->applyTo($original);
+            $params = new TenantTermsOfUseUpdateParams($attributes);
+            $this->dispatcher->dispatch(new TenantTermsOfUseUpdateCheck($params, $original));
+            $attributes = $this->visibility->copyWithFixed($attributes);
+            $enriched = $this->dispatcher->dispatch(new TenantTermsOfUseUpdateEnrich($params, $original, $attributes));
+            $modified = $original->update($enriched->getEnrichedAttributes());
             $result = $this->writer->update($original, $modified);
             $output = $this->visibility->copyWithHidden($this->visibility->prepareVisibleData($result));
             return new TenantTermsOfUseUpdateResult($output);

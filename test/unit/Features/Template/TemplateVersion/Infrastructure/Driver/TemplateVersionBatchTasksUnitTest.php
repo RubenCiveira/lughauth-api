@@ -26,6 +26,10 @@ use Civi\Lughauth\Shared\Infrastructure\LongTask\TaskContext;
 use Civi\Lughauth\Features\Template\TemplateVersion\Infrastructure\Driver\Batch\TemplateVersionTaskReader;
 use Civi\Lughauth\Features\Template\Template\Domain\TemplateRef;
 use Civi\Lughauth\Features\Template\TemplateVersion\Infrastructure\Driver\Batch\TemplateVersionTaskDelete;
+use Civi\Lughauth\Features\Template\TemplateVersion\Infrastructure\Driver\Batch\TemplateVersionTaskBulkEdit;
+use Civi\Lughauth\Features\Template\TemplateVersion\Application\Usecase\BulkEdit\TemplateVersionBulkEditChanges;
+use Civi\Lughauth\Features\Template\TemplateVersion\Domain\TemplateVersionRef;
+use Civi\Lughauth\Shared\Exception\ConstraintException;
 
 #[AllowMockObjectsWithoutExpectations]
 final class TemplateVersionBatchTasksUnitTest extends TestCase
@@ -118,7 +122,8 @@ final class TemplateVersionBatchTasksUnitTest extends TestCase
         $args = [];
         foreach ((new \ReflectionMethod($type, '__construct'))->getParameters() as $param) {
             $dependency = (string) $param->getType();
-            $args[] = str_ends_with($dependency, 'Usecase') ? $this->usecase($dependency) : $this->build($dependency);
+            $args[] = SqlTemplate::class === $dependency ? new SqlTemplate($this->pdo)
+              : (str_ends_with($dependency, 'Usecase') ? $this->usecase($dependency) : $this->build($dependency));
         }
         return new $type(...$args);
     }
@@ -210,5 +215,101 @@ final class TemplateVersionBatchTasksUnitTest extends TestCase
         // @Assert
         $this->assertCount(2, $processed);
         $this->assertSame(0, $this->writer->count());
+    }
+
+    public function test_bulk_edit_task_changes_every_entity_of_the_query(): void
+    {
+        // @Arrange
+        $one = $this->writer->create(new TemplateVersion(
+            uid: 'one',
+            template: new TemplateRef('one'),
+            locale: 'one',
+            subject: 'one',
+            contentHtml: 'one',
+            contentText: 'one',
+            version: 1,
+        ));
+        $other = $this->writer->create(new TemplateVersion(
+            uid: 'other',
+            template: new TemplateRef('other'),
+            locale: 'other',
+            subject: 'other',
+            contentHtml: 'other',
+            contentText: 'other',
+            version: 2,
+        ));
+        $values = new TemplateVersion(
+            uid: 'other',
+            template: new TemplateRef('other'),
+            locale: 'other',
+            subject: 'other',
+            contentHtml: 'other',
+            contentText: 'other',
+            version: 2,
+        );
+        $changes = TemplateVersionBulkEditChanges::parse([['field' => 'locale', 'operation' => 'replace', 'value' => $values->getLocale()]]);
+
+        // @Act
+        $processed = $this->runTask(TemplateVersionTaskBulkEdit::class, ['filter' => new TemplateVersionFilter(), 'changes' => $changes]);
+
+        // @Assert
+        $this->assertCount(2, $processed);
+        foreach ([$one, $other] as $item) {
+            $changed = $this->reader->resolve(new TemplateVersionRef($item->uid()));
+            $this->assertEquals($values->getLocale(), $changed->getLocale());
+        }
+    }
+
+    public function test_bulk_edit_refuses_a_field_that_cannot_be_changed_in_bulk(): void
+    {
+        // @Arrange
+        $raw = [['field' => 'no-such-field', 'operation' => 'replace', 'value' => 'x']];
+
+        // @Act & Assert
+        $this->expectException(ConstraintException::class);
+        TemplateVersionBulkEditChanges::parse($raw);
+    }
+
+    public function test_bulk_edit_prefix_is_computed_with_the_value_of_each_entity(): void
+    {
+        // @Arrange
+        $one = $this->writer->create(new TemplateVersion(
+            uid: 'one',
+            template: new TemplateRef('one'),
+            locale: 'one',
+            subject: 'one',
+            contentHtml: 'one',
+            contentText: 'one',
+            version: 1,
+        ));
+        $changes = TemplateVersionBulkEditChanges::parse([['field' => 'locale', 'operation' => 'prefix', 'value' => 'P-']]);
+
+        // @Act
+        $this->runTask(TemplateVersionTaskBulkEdit::class, ['filter' => new TemplateVersionFilter(), 'changes' => $changes]);
+
+        // @Assert
+        $changed = $this->reader->resolve(new TemplateVersionRef($one->uid()));
+        $this->assertSame(null === $one->getLocale() ? null : 'P-' . $one->getLocale(), $changed->getLocale());
+    }
+
+    public function test_bulk_edit_clear_empties_an_optional_field(): void
+    {
+        // @Arrange
+        $one = $this->writer->create(new TemplateVersion(
+            uid: 'one',
+            template: new TemplateRef('one'),
+            locale: 'one',
+            subject: 'one',
+            contentHtml: 'one',
+            contentText: 'one',
+            version: 1,
+        ));
+        $changes = TemplateVersionBulkEditChanges::parse([['field' => 'locale', 'operation' => 'clear']]);
+
+        // @Act
+        $this->runTask(TemplateVersionTaskBulkEdit::class, ['filter' => new TemplateVersionFilter(), 'changes' => $changes]);
+
+        // @Assert
+        $this->assertNull($this->reader->resolve(new TemplateVersionRef($one->uid()))->getLocale());
     }
 }

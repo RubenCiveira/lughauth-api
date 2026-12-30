@@ -14,6 +14,7 @@ use Civi\Lughauth\Features\Identity\UserFederatedIdentity\Infrastructure\Driver\
 use Civi\Lughauth\Features\Identity\UserFederatedIdentity\Infrastructure\Driver\Rest\UserFederatedIdentityRetrieveController;
 use Civi\Lughauth\Features\Identity\UserFederatedIdentity\Infrastructure\Driver\Rest\UserFederatedIdentityUpdateController;
 use Civi\Lughauth\Features\Identity\UserFederatedIdentity\Infrastructure\Driver\Rest\UserFederatedIdentityDeleteController;
+use Civi\Lughauth\Features\Identity\UserFederatedIdentity\Infrastructure\Driver\Rest\UserFederatedIdentityBulkEditController;
 use Civi\Lughauth\Shared\Security\Rbac\Handler;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
 use Civi\Lughauth\Shared\Security\SecurityPlugin;
@@ -90,6 +91,8 @@ class UserFederatedIdentityPlugin extends MicroPlugin
         $userFederatedIdentityGroup->post('', [UserFederatedIdentityCreateController::class, 'create']);
         $userFederatedIdentityGroup->get('/{uid}', [UserFederatedIdentityRetrieveController::class, 'retrieve']);
         $userFederatedIdentityGroup->put('/{uid}', [UserFederatedIdentityUpdateController::class, 'update']);
+        $userFederatedIdentityGroup->patch('/~/bulk-edit', [UserFederatedIdentityBulkEditController::class, 'bulkEditAllForQuery']);
+        $userFederatedIdentityGroup->get('/~/bulk-edit-status/{uid}', [UserFederatedIdentityBulkEditController::class, 'checkBulkEditAllForQueryStatus']);
         $userFederatedIdentityGroup->delete('/{uid}', [UserFederatedIdentityDeleteController::class, 'delete']);
         $userFederatedIdentityGroup->delete('', [UserFederatedIdentityDeleteController::class, 'deleteAllForQuery']);
         $userFederatedIdentityGroup->get('/~/delete-status/{uid}', [UserFederatedIdentityDeleteController::class, 'checkDeleteAllForQueryStatus']);

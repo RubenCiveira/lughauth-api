@@ -27,6 +27,10 @@ use Civi\Lughauth\Features\Identity\ConsentPurpose\Infrastructure\Driver\Batch\C
 use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
 use Civi\Lughauth\Features\Identity\ConsentPurpose\Domain\ConsentPurposeKeyOptions;
 use Civi\Lughauth\Features\Identity\ConsentPurpose\Infrastructure\Driver\Batch\ConsentPurposeTaskDelete;
+use Civi\Lughauth\Features\Identity\ConsentPurpose\Infrastructure\Driver\Batch\ConsentPurposeTaskBulkEdit;
+use Civi\Lughauth\Features\Identity\ConsentPurpose\Application\Usecase\BulkEdit\ConsentPurposeBulkEditChanges;
+use Civi\Lughauth\Features\Identity\ConsentPurpose\Domain\ConsentPurposeRef;
+use Civi\Lughauth\Shared\Exception\ConstraintException;
 
 #[AllowMockObjectsWithoutExpectations]
 final class ConsentPurposeBatchTasksUnitTest extends TestCase
@@ -119,7 +123,8 @@ final class ConsentPurposeBatchTasksUnitTest extends TestCase
         $args = [];
         foreach ((new \ReflectionMethod($type, '__construct'))->getParameters() as $param) {
             $dependency = (string) $param->getType();
-            $args[] = str_ends_with($dependency, 'Usecase') ? $this->usecase($dependency) : $this->build($dependency);
+            $args[] = SqlTemplate::class === $dependency ? new SqlTemplate($this->pdo)
+              : (str_ends_with($dependency, 'Usecase') ? $this->usecase($dependency) : $this->build($dependency));
         }
         return new $type(...$args);
     }
@@ -215,5 +220,84 @@ final class ConsentPurposeBatchTasksUnitTest extends TestCase
         // @Assert
         $this->assertCount(2, $processed);
         $this->assertSame(0, $this->writer->count());
+    }
+
+    public function test_bulk_edit_task_changes_every_entity_of_the_query(): void
+    {
+        // @Arrange
+        $one = $this->writer->create(new ConsentPurpose(
+            uid: 'one',
+            tenant: new TenantRef('one'),
+            key: ConsentPurposeKeyOptions::MARKETING,
+            title: 'one',
+            description: 'one',
+            required: true,
+            activationDate: (new \DateTimeImmutable('1980-08-20T14:32:45.123Z')),
+            version: 1,
+        ));
+        $other = $this->writer->create(new ConsentPurpose(
+            uid: 'other',
+            tenant: new TenantRef('other'),
+            key: ConsentPurposeKeyOptions::ANALYTICS,
+            title: 'other',
+            description: 'other',
+            required: false,
+            activationDate: (new \DateTimeImmutable('1981-09-06T14:32:45.123Z')),
+            version: 2,
+        ));
+        $values = new ConsentPurpose(
+            uid: 'other',
+            tenant: new TenantRef('other'),
+            key: ConsentPurposeKeyOptions::ANALYTICS,
+            title: 'other',
+            description: 'other',
+            required: false,
+            activationDate: (new \DateTimeImmutable('1981-09-06T14:32:45.123Z')),
+            version: 2,
+        );
+        $changes = ConsentPurposeBulkEditChanges::parse([['field' => 'key', 'operation' => 'replace', 'value' => $values->getKey()]]);
+
+        // @Act
+        $processed = $this->runTask(ConsentPurposeTaskBulkEdit::class, ['filter' => new ConsentPurposeFilter(), 'changes' => $changes]);
+
+        // @Assert
+        $this->assertCount(2, $processed);
+        foreach ([$one, $other] as $item) {
+            $changed = $this->reader->resolve(new ConsentPurposeRef($item->uid()));
+            $this->assertEquals($values->getKey(), $changed->getKey());
+        }
+    }
+
+    public function test_bulk_edit_refuses_a_field_that_cannot_be_changed_in_bulk(): void
+    {
+        // @Arrange
+        $raw = [['field' => 'no-such-field', 'operation' => 'replace', 'value' => 'x']];
+
+        // @Act & Assert
+        $this->expectException(ConstraintException::class);
+        ConsentPurposeBulkEditChanges::parse($raw);
+    }
+
+    public function test_bulk_edit_prefix_is_computed_with_the_value_of_each_entity(): void
+    {
+        // @Arrange
+        $one = $this->writer->create(new ConsentPurpose(
+            uid: 'one',
+            tenant: new TenantRef('one'),
+            key: ConsentPurposeKeyOptions::MARKETING,
+            title: 'one',
+            description: 'one',
+            required: true,
+            activationDate: (new \DateTimeImmutable('1980-08-20T14:32:45.123Z')),
+            version: 1,
+        ));
+        $changes = ConsentPurposeBulkEditChanges::parse([['field' => 'title', 'operation' => 'prefix', 'value' => 'P-']]);
+
+        // @Act
+        $this->runTask(ConsentPurposeTaskBulkEdit::class, ['filter' => new ConsentPurposeFilter(), 'changes' => $changes]);
+
+        // @Assert
+        $changed = $this->reader->resolve(new ConsentPurposeRef($one->uid()));
+        $this->assertSame(null === $one->getTitle() ? null : 'P-' . $one->getTitle(), $changed->getTitle());
     }
 }

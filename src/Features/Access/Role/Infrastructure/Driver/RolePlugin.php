@@ -14,6 +14,7 @@ use Civi\Lughauth\Features\Access\Role\Infrastructure\Driver\Rest\RoleCreateCont
 use Civi\Lughauth\Features\Access\Role\Infrastructure\Driver\Rest\RoleRetrieveController;
 use Civi\Lughauth\Features\Access\Role\Infrastructure\Driver\Rest\RoleUpdateController;
 use Civi\Lughauth\Features\Access\Role\Infrastructure\Driver\Rest\RoleDeleteController;
+use Civi\Lughauth\Features\Access\Role\Infrastructure\Driver\Rest\RoleBulkEditController;
 use Civi\Lughauth\Shared\Security\Rbac\Handler;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
 use Civi\Lughauth\Shared\Security\SecurityPlugin;
@@ -86,6 +87,8 @@ class RolePlugin extends MicroPlugin
         $roleGroup->post('', [RoleCreateController::class, 'create']);
         $roleGroup->get('/{uid}', [RoleRetrieveController::class, 'retrieve']);
         $roleGroup->put('/{uid}', [RoleUpdateController::class, 'update']);
+        $roleGroup->patch('/~/bulk-edit', [RoleBulkEditController::class, 'bulkEditAllForQuery']);
+        $roleGroup->get('/~/bulk-edit-status/{uid}', [RoleBulkEditController::class, 'checkBulkEditAllForQueryStatus']);
         $roleGroup->delete('/{uid}', [RoleDeleteController::class, 'delete']);
         $roleGroup->delete('', [RoleDeleteController::class, 'deleteAllForQuery']);
         $roleGroup->get('/~/delete-status/{uid}', [RoleDeleteController::class, 'checkDeleteAllForQueryStatus']);

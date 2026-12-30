@@ -15,6 +15,8 @@ use Civi\Lughauth\Features\Template\TemplateVersion\Application\Service\Visibili
 use Civi\Lughauth\Features\Template\TemplateVersion\Domain\Gateway\TemplateVersionCommandRepositoryGateway;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
 use Civi\Lughauth\Shared\Observability\TracerAwareTrait;
+use Civi\Lughauth\Features\Template\TemplateVersion\Application\Usecase\BulkEdit\TemplateVersionBulkEditChanges;
+use Civi\Lughauth\Shared\Exception\ConstraintException;
 
 class TemplateVersionUpdateUsecase
 {
@@ -73,6 +75,44 @@ class TemplateVersionUpdateUsecase
             $enriched = $this->dispatcher->dispatch(new TemplateVersionUpdateEnrich($params, $original, $attributes));
             $input = $enriched->getEnrichedAttributes();
             $modified = $original->update($input);
+            $result = $this->writer->update($original, $modified);
+            $output = $this->visibility->copyWithHidden($this->visibility->prepareVisibleData($result));
+            return new TemplateVersionUpdateResult($output);
+        } catch (Throwable $ex) {
+            $span->recordException($ex);
+            throw $ex;
+        } finally {
+            $span->end();
+        }
+    }
+    /**
+     * Applies the changes of a bulk edit to one item.
+     *
+     * @throws ConstraintException `fixed-fields` when a changed field cannot be edited in the item.
+     */
+    public function bulkUpdate(string $uid, TemplateVersionBulkEditChanges $changes): TemplateVersionUpdateResult
+    {
+        $this->logDebug("Run bulk update usecase for Template version");
+        $span = $this->startSpan("Run bulk update usecase for Template version");
+        try {
+            $ref = new TemplateVersionRef($uid);
+            $allow = $this->allowUpdate($ref);
+            if (!$allow->allowed) {
+                throw new UnauthorizedException($allow->reason ?? 'Not allowed to update Template version');
+            }
+            if (!$original = $this->visibility->retrieveVisibleForUpdate($ref)) {
+                throw new NotFoundException($uid);
+            }
+            $fixed = array_values(array_intersect($changes->fields(), $this->visibility->fieldsToFix($ref)));
+            if ($fixed) {
+                throw ConstraintException::ofError('fixed-fields', $fixed, array_fill(0, count($fixed), ''));
+            }
+            $attributes = $changes->applyTo($original);
+            $params = new TemplateVersionUpdateParams($attributes);
+            $this->dispatcher->dispatch(new TemplateVersionUpdateCheck($params, $original));
+            $attributes = $this->visibility->copyWithFixed($attributes);
+            $enriched = $this->dispatcher->dispatch(new TemplateVersionUpdateEnrich($params, $original, $attributes));
+            $modified = $original->update($enriched->getEnrichedAttributes());
             $result = $this->writer->update($original, $modified);
             $output = $this->visibility->copyWithHidden($this->visibility->prepareVisibleData($result));
             return new TemplateVersionUpdateResult($output);

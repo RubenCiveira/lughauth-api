@@ -16,6 +16,7 @@ use Civi\Lughauth\Features\Access\ApiKeyClient\Infrastructure\Driver\Rest\ApiKey
 use Civi\Lughauth\Features\Access\ApiKeyClient\Infrastructure\Driver\Rest\ApiKeyClientDeleteController;
 use Civi\Lughauth\Features\Access\ApiKeyClient\Infrastructure\Driver\Rest\ApiKeyClientEnableController;
 use Civi\Lughauth\Features\Access\ApiKeyClient\Infrastructure\Driver\Rest\ApiKeyClientDisableController;
+use Civi\Lughauth\Features\Access\ApiKeyClient\Infrastructure\Driver\Rest\ApiKeyClientBulkEditController;
 use Civi\Lughauth\Shared\Security\Rbac\Handler;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
 use Civi\Lughauth\Shared\Security\SecurityPlugin;
@@ -95,6 +96,8 @@ class ApiKeyClientPlugin extends MicroPlugin
         $apiKeyClientGroup->post('', [ApiKeyClientCreateController::class, 'create']);
         $apiKeyClientGroup->get('/{uid}', [ApiKeyClientRetrieveController::class, 'retrieve']);
         $apiKeyClientGroup->put('/{uid}', [ApiKeyClientUpdateController::class, 'update']);
+        $apiKeyClientGroup->patch('/~/bulk-edit', [ApiKeyClientBulkEditController::class, 'bulkEditAllForQuery']);
+        $apiKeyClientGroup->get('/~/bulk-edit-status/{uid}', [ApiKeyClientBulkEditController::class, 'checkBulkEditAllForQueryStatus']);
         $apiKeyClientGroup->delete('/{uid}', [ApiKeyClientDeleteController::class, 'delete']);
         $apiKeyClientGroup->delete('', [ApiKeyClientDeleteController::class, 'deleteAllForQuery']);
         $apiKeyClientGroup->get('/~/delete-status/{uid}', [ApiKeyClientDeleteController::class, 'checkDeleteAllForQueryStatus']);

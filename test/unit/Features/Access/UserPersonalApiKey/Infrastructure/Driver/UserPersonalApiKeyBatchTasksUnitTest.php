@@ -27,6 +27,10 @@ use Civi\Lughauth\Features\Access\UserPersonalApiKey\Infrastructure\Driver\Batch
 use Civi\Lughauth\Features\Identity\User\Domain\UserRef;
 use Civi\Lughauth\Features\Access\UserPersonalApiKey\Infrastructure\Driver\Batch\UserPersonalApiKeyTaskDelete;
 use Civi\Lughauth\Features\Access\UserPersonalApiKey\Infrastructure\Driver\Batch\UserPersonalApiKeyTaskRevoke;
+use Civi\Lughauth\Features\Access\UserPersonalApiKey\Infrastructure\Driver\Batch\UserPersonalApiKeyTaskBulkEdit;
+use Civi\Lughauth\Features\Access\UserPersonalApiKey\Application\Usecase\BulkEdit\UserPersonalApiKeyBulkEditChanges;
+use Civi\Lughauth\Features\Access\UserPersonalApiKey\Domain\UserPersonalApiKeyRef;
+use Civi\Lughauth\Shared\Exception\ConstraintException;
 
 #[AllowMockObjectsWithoutExpectations]
 final class UserPersonalApiKeyBatchTasksUnitTest extends TestCase
@@ -119,7 +123,8 @@ final class UserPersonalApiKeyBatchTasksUnitTest extends TestCase
         $args = [];
         foreach ((new \ReflectionMethod($type, '__construct'))->getParameters() as $param) {
             $dependency = (string) $param->getType();
-            $args[] = str_ends_with($dependency, 'Usecase') ? $this->usecase($dependency) : $this->build($dependency);
+            $args[] = SqlTemplate::class === $dependency ? new SqlTemplate($this->pdo)
+              : (str_ends_with($dependency, 'Usecase') ? $this->usecase($dependency) : $this->build($dependency));
         }
         return new $type(...$args);
     }
@@ -250,5 +255,92 @@ final class UserPersonalApiKeyBatchTasksUnitTest extends TestCase
         $expected = [$one->uid()];
         sort($expected);
         $this->assertSame($expected, $uids);
+    }
+
+    public function test_bulk_edit_task_changes_every_entity_of_the_query(): void
+    {
+        // @Arrange
+        $one = $this->writer->create(new UserPersonalApiKey(
+            uid: 'one',
+            user: new UserRef('one'),
+            name: 'one',
+            keyHash: 'hmac-sha256:p1:cypher',
+            scopes: 'one',
+            lastUsedAt: (new \DateTimeImmutable('1980-08-20T14:32:45.123Z')),
+            expiresAt: (new \DateTimeImmutable('1980-08-20T14:32:45.123Z')),
+            createdAt: (new \DateTimeImmutable('1980-08-20T14:32:45.123Z')),
+            enabled: true,
+            version: 1,
+        ));
+        $other = $this->writer->create(new UserPersonalApiKey(
+            uid: 'other',
+            user: new UserRef('other'),
+            name: 'other',
+            keyHash: 'hmac-sha256:p1:ocyphered',
+            scopes: 'other',
+            lastUsedAt: (new \DateTimeImmutable('1981-09-06T14:32:45.123Z')),
+            expiresAt: (new \DateTimeImmutable('1981-09-06T14:32:45.123Z')),
+            createdAt: (new \DateTimeImmutable('1981-09-06T14:32:45.123Z')),
+            enabled: false,
+            version: 2,
+        ));
+        $values = new UserPersonalApiKey(
+            uid: 'other',
+            user: new UserRef('other'),
+            name: 'other',
+            keyHash: 'hmac-sha256:p1:ocyphered',
+            scopes: 'other',
+            lastUsedAt: (new \DateTimeImmutable('1981-09-06T14:32:45.123Z')),
+            expiresAt: (new \DateTimeImmutable('1981-09-06T14:32:45.123Z')),
+            createdAt: (new \DateTimeImmutable('1981-09-06T14:32:45.123Z')),
+            enabled: false,
+            version: 2,
+        );
+        $changes = UserPersonalApiKeyBulkEditChanges::parse([['field' => 'name', 'operation' => 'replace', 'value' => $values->getName()]]);
+
+        // @Act
+        $processed = $this->runTask(UserPersonalApiKeyTaskBulkEdit::class, ['filter' => new UserPersonalApiKeyFilter(), 'changes' => $changes]);
+
+        // @Assert
+        $this->assertCount(2, $processed);
+        foreach ([$one, $other] as $item) {
+            $changed = $this->reader->resolve(new UserPersonalApiKeyRef($item->uid()));
+            $this->assertEquals($values->getName(), $changed->getName());
+        }
+    }
+
+    public function test_bulk_edit_refuses_a_field_that_cannot_be_changed_in_bulk(): void
+    {
+        // @Arrange
+        $raw = [['field' => 'no-such-field', 'operation' => 'replace', 'value' => 'x']];
+
+        // @Act & Assert
+        $this->expectException(ConstraintException::class);
+        UserPersonalApiKeyBulkEditChanges::parse($raw);
+    }
+
+    public function test_bulk_edit_prefix_is_computed_with_the_value_of_each_entity(): void
+    {
+        // @Arrange
+        $one = $this->writer->create(new UserPersonalApiKey(
+            uid: 'one',
+            user: new UserRef('one'),
+            name: 'one',
+            keyHash: 'hmac-sha256:p1:cypher',
+            scopes: 'one',
+            lastUsedAt: (new \DateTimeImmutable('1980-08-20T14:32:45.123Z')),
+            expiresAt: (new \DateTimeImmutable('1980-08-20T14:32:45.123Z')),
+            createdAt: (new \DateTimeImmutable('1980-08-20T14:32:45.123Z')),
+            enabled: true,
+            version: 1,
+        ));
+        $changes = UserPersonalApiKeyBulkEditChanges::parse([['field' => 'name', 'operation' => 'prefix', 'value' => 'P-']]);
+
+        // @Act
+        $this->runTask(UserPersonalApiKeyTaskBulkEdit::class, ['filter' => new UserPersonalApiKeyFilter(), 'changes' => $changes]);
+
+        // @Assert
+        $changed = $this->reader->resolve(new UserPersonalApiKeyRef($one->uid()));
+        $this->assertSame(null === $one->getName() ? null : 'P-' . $one->getName(), $changed->getName());
     }
 }
