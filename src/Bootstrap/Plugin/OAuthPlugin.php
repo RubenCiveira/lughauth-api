@@ -190,6 +190,9 @@ class OAuthPlugin extends MicroPlugin
         // in the downloaded JWKS yet: a key that has just rotated in signs without a minute's wait.
         $def[LocalSigningKeys::class] = \DI\autowire(OwnIssuerSigningKeys::class);
         $def[JwtVerifierMiddleware::class] = \DI\autowire()
+            // Explicit, not the default NullLogger: the compiled container (app.container.compiled)
+            // cannot hold an object as a default value.
+            ->constructorParameter('logger', \DI\get(\Psr\Log\LoggerInterface::class))
             ->constructorParameter('localKeys', \DI\get(LocalSigningKeys::class));
         $def[UserMfaGateway::class] = \DI\autowire(UserMfaAdapter::class);
         $def[DelegateLoginGateway::class] = \DI\autowire(DelegateLoginAdapter::class);
