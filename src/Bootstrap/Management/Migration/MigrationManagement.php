@@ -19,7 +19,9 @@ use Civi\Lughauth\Shared\Infrastructure\Migration\MigrationInterface;
 class MigrationManagement implements ManagementInterface
 {
     /**
-     * @var MigrationInterface[] Registered migration providers.
+     * @var array<MigrationInterface|Closure(): MigrationInterface> Registered migration providers, or
+     *      the factories that build them: a provider (and all it depends on) is built only when the
+     *      migration endpoint runs, not on every request that builds the application.
      */
     private array $providers;
 
@@ -31,15 +33,25 @@ class MigrationManagement implements ManagementInterface
         /** @var LoggerInterface Logger for migration failures. */
         private readonly LoggerInterface $logger
     ) {
-        $this->providers = [ $container->get(Phix::class) ];
+        $this->providers = [ fn (): MigrationInterface => $container->get(Phix::class) ];
     }
 
     /**
-     * Adds a migration provider.
+     * Adds a migration provider, or a factory of it (preferred: it is built only when used).
+     *
+     * @param MigrationInterface|Closure(): MigrationInterface $provider
      */
-    public function addProvider(MigrationInterface $provider): void
+    public function addProvider(MigrationInterface|Closure $provider): void
     {
         $this->providers[] = $provider;
+    }
+
+    /**
+     * @return MigrationInterface[]
+     */
+    private function providers(): array
+    {
+        return array_map(fn (MigrationInterface|Closure $provider): MigrationInterface => $provider instanceof Closure ? $provider() : $provider, $this->providers);
     }
 
     /**
@@ -56,10 +68,9 @@ class MigrationManagement implements ManagementInterface
     #[Override]
     public function get(): ?Closure
     {
-        $providers = $this->providers;
-        return function () use ($providers): array {
+        return function (): array {
             $data = [];
-            foreach ($providers as $provider) {
+            foreach ($this->providers() as $provider) {
                 $data[ $provider->name() ] = $provider->status();
             }
             return $data;
@@ -72,10 +83,9 @@ class MigrationManagement implements ManagementInterface
     #[Override]
     public function set(): ?Closure
     {
-        $providers = $this->providers;
-        return function () use ($providers): array {
+        return function (): array {
             $data = [];
-            foreach ($providers as $provider) {
+            foreach ($this->providers() as $provider) {
                 try {
                     $data[ $provider->name() ] = $provider->migrate();
                 } catch (Throwable $th) {

@@ -53,6 +53,9 @@ class Install
             $phinx->migrate();
         } catch (Throwable $fail) {
             echo "- Error migrating bbdd ". $fail->getMessage() . "\n";
+            // The install fails with it (composer exits with an error), so a deployment that runs
+            // the scripts stops instead of serving code over a schema it does not match.
+            throw new \RuntimeException('Database migration failed: ' . $fail->getMessage(), 0, $fail);
         }
         echo "==== Borrar cache\n";
         $cacheDir = realpath(__DIR__ . '/../../var/cache/');

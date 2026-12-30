@@ -41,6 +41,10 @@ use OpenTelemetry\SDK\Trace\SpanExporterInterface;
 use OpenTelemetry\SDK\Common\Attribute\Attributes;
 use OpenTelemetry\SDK\Resource\ResourceInfo;
 use OpenTelemetry\SDK\Trace\TracerProviderBuilder;
+use OpenTelemetry\SDK\Trace\Sampler\AlwaysOnSampler;
+use OpenTelemetry\SDK\Trace\Sampler\ParentBased;
+use OpenTelemetry\SDK\Trace\Sampler\TraceIdRatioBasedSampler;
+use OpenTelemetry\SDK\Trace\SamplerInterface;
 use Symfony\Component\Cache\Adapter\FilesystemAdapter;
 use Symfony\Component\Cache\Adapter\RedisAdapter;
 use Symfony\Component\Cache\Psr16Cache;
@@ -134,8 +138,11 @@ class Micro
     /** @var ErrorMiddleware|null The Slim error handling middleware. */
     public ?ErrorMiddleware $errorHandler = null;
 
-    /** @var array<mixed> Registered management interface definitions. */
-    private array $interfaces = [];
+    /**
+     * @var array<mixed>|null Registered management interface definitions; null until a request to
+     *      the management endpoint asks for them (building them costs on every other request).
+     */
+    private ?array $interfaces = null;
 
     /** @var MicroPlugin[] Registered plugins awaiting initialization. */
     private array $plugins = [];
@@ -258,15 +265,46 @@ class Micro
         // browser hides the real error from the SPA behind a CORS failure.
         CorsMiddleware::register($this->app);
         $container->set(ErrorMiddleware::class, $this->errorHandler);
-        $this->interfaces = [];
+        $this->interfaces = null;
 
         foreach ($this->plugins as $base) {
             $base->bindServices($container);
-            $managers = $base->getManagementsInterfaces($this->container);
-            foreach ($managers as $manager) {
-                $this->interfaces[] = $manager;
+        }
+    }
+
+    /**
+     * The management interfaces of every plugin, collected on first use.
+     *
+     * @return array<mixed>
+     */
+    private function managementInterfaces(): array
+    {
+        if ($this->interfaces === null) {
+            $this->interfaces = [];
+            if ($this->container !== null) {
+                foreach ($this->plugins as $base) {
+                    foreach ($base->getManagementsInterfaces($this->container) as $manager) {
+                        $this->interfaces[] = $manager;
+                    }
+                }
             }
         }
+        return $this->interfaces;
+    }
+
+    /**
+     * Whether this request may go to the management endpoint: only then are its routes (and the
+     * interfaces behind them) registered. Without a request uri (CLI) they always are.
+     */
+    private function targetsManagement(): bool
+    {
+        $uri = $_SERVER['REQUEST_URI'] ?? null;
+        if (!is_string($uri) || $this->config === null) {
+            return true;
+        }
+        $path = parse_url($uri, PHP_URL_PATH);
+        $base = rtrim((string) $this->config->managementEndpoint, '/');
+        return !is_string($path) || $base === '' || str_contains($path, $base);
     }
 
     /**
@@ -299,7 +337,7 @@ class Micro
         if ($this->app === null || $this->container === null) {
             throw new \RuntimeException('Micro application not built');
         }
-        if ($this->definition === null || $this->definition->withManagement) {
+        if (($this->definition === null || $this->definition->withManagement) && $this->targetsManagement()) {
             $this->registerManagers($this->app, $this->container);
         }
         $startUpFile = $vardir.'startup.flag';
@@ -454,10 +492,29 @@ class Micro
             $processor = new InjectResourceAttrsProcessor($exporter, $context);
             $provider = (new TracerProviderBuilder())
                 ->setResource($resource)
+                ->setSampler(self::traceSampler($config))
                 ->addSpanProcessor($processor)
                 ->build();
             return $provider->getTracer($config->get('app.name', 'php-service') . '_' . $config->get('app.version', '1'));
         };
+    }
+
+    /**
+     * Which traces are recorded: app.telemetry.sample-ratio (APP_TELEMETRY_SAMPLE_RATIO) of them,
+     * 1 (every one) when unset. A trace left out costs almost nothing: its spans are not recorded
+     * nor exported. A parent that comes as not sampled (traceparent flags 00) is not recorded; one
+     * that comes as sampled (the front sends it on every request) goes through the same ratio, so
+     * the cost of the server stays the one configured here: the ratio decides by the trace id, and
+     * a front with the same ratio keeps most of both halves of its traces.
+     */
+    private static function traceSampler(AppConfig $config): SamplerInterface
+    {
+        $ratio = (float) $config->get('app.telemetry.sample-ratio', 1);
+        if ($ratio >= 1) {
+            return new ParentBased(new AlwaysOnSampler());
+        }
+        $sampler = new TraceIdRatioBasedSampler(max(0.0, $ratio));
+        return new ParentBased($sampler, $sampler);
     }
 
     private function withRate(array &$def): void
@@ -536,13 +593,11 @@ class Micro
         $definition = $this->definition ?? new MicroConfig();
         if ($definition->withAudit) {
             $def['DIRECT_PDO'] = function (AppConfig $config): PDO {
-                return new PDO($config->get('database.url'), $config->get('database.username'), $config->get('database.password'), self::pdoOptions($config));
+                return new PDO($config->get('database.url'), $config->get('database.username'), $config->get('database.password'), self::pdoOptions($config, 'direct'));
             };
             $def[PDO::class] = function (Container $container, AppConfig $config): PDO {
                 $context = $container->get(AuditContext::class);
-                return new AuditablePdoWrapper($context, $config->get('database.url'), $config->get('database.username'), $config->get('database.password'), [
-                    PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION
-                ]);
+                return new AuditablePdoWrapper($context, $config->get('database.url'), $config->get('database.username'), $config->get('database.password'), self::pdoOptions($config));
             };
         } else {
             $def[PDO::class] = function (AppConfig $config): PDO {
@@ -554,18 +609,20 @@ class Micro
     /**
      * Options of the plain connections. With database.persistent each FPM worker keeps its connection
      * between requests instead of opening one per request (as a pool would): fewer handshakes and no
-     * sockets in TIME_WAIT under load. The audited connection cannot be persistent, because PHP refuses
-     * a statement class on a persistent PDO, so it only applies when the audit is off and to DIRECT_PDO.
+     * sockets in TIME_WAIT under load. It applies to the audited connection too (its statement class goes
+     * with each prepare). PHP shares a persistent connection among the PDOs of the same dsn, user and
+     * password, so DIRECT_PDO, which writes the audit apart from the work of the request, names its own
+     * pool: with the audit on, a worker may keep two connections (count them in max_connections).
      * A persistent connection keeps its session state: whatever a request leaves open (a transaction, a
      * session variable) reaches the next one of that worker.
      *
      * @return array<int, mixed>
      */
-    private static function pdoOptions(AppConfig $config): array
+    private static function pdoOptions(AppConfig $config, ?string $pool = null): array
     {
         $options = [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION];
         if ($config->is('database.persistent', false)) {
-            $options[PDO::ATTR_PERSISTENT] = true;
+            $options[PDO::ATTR_PERSISTENT] = $pool ?? true;
         }
         return $options;
     }
@@ -704,7 +761,7 @@ class Micro
     {
         $appConfig = $container->get(AppConfig::class);
         $base = $appConfig->managementEndpoint;
-        $interfaces = $this->interfaces;
+        $interfaces = $this->managementInterfaces();
         $app->get("{$base}", function (ServerRequestInterface $request, ResponseInterface $response) use ($interfaces): ResponseInterface {
             $value = [];
             foreach ($interfaces as $interface) {
@@ -728,7 +785,7 @@ class Micro
             $response->getBody()->write($payload);
             return $response->withHeader('Content-Type', 'application/json');
         });
-        foreach ($this->interfaces as $interface) {
+        foreach ($interfaces as $interface) {
             $name = $interface->name();
             $get = $interface->get();
             if ($get !== null) {

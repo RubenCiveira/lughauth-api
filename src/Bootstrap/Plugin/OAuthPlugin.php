@@ -291,7 +291,8 @@ class OAuthPlugin extends MicroPlugin
     #[Override]
     public function getManagementsInterfaces(ContainerInterface $container): array
     {
-        $container->get(MigrationManagement::class)->addProvider($container->get(OAuthMigrationProvider::class));
+        // A factory: building the provider (and its repositories) on every request cost ~30 ms
+        $container->get(MigrationManagement::class)->addProvider(fn () => $container->get(OAuthMigrationProvider::class));
         return [];
     }
 

@@ -39,6 +39,34 @@ final class AuditablePdoStatementUnitTest extends TestCase
         $this->assertSame('1', $changes[0]->targetId);
     }
 
+    public function testAPersistentConnectionStillAudits(): void
+    {
+        // PHP refuses a statement class in the options of a persistent connection: the wrapper
+        // gives it to each prepare instead, so DATABASE_PERSISTENT works with the audit on.
+        $file = tempnam(sys_get_temp_dir(), 'audit-persistent');
+        try {
+            $context = new AuditContext();
+            $pdo = new AuditablePdoWrapper($context, 'sqlite:' . $file, '', '', [
+                PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+                PDO::ATTR_PERSISTENT => 'audit-test',
+            ]);
+            $this->assertTrue((bool) $pdo->getAttribute(PDO::ATTR_PERSISTENT));
+            $pdo->exec('CREATE TABLE items (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT)');
+
+            $context->setActionId('action-persistent');
+            $stmt = $pdo->prepare('INSERT INTO items (name) VALUES (:name)');
+            $this->assertInstanceOf(AuditablePdoStatement::class, $stmt);
+            $stmt->execute(['name' => 'kept']);
+
+            $changes = $context->consumeChanges();
+            $this->assertCount(1, $changes);
+            $this->assertSame('insert', $changes[0]->changeType);
+        } finally {
+            unset($pdo, $stmt);
+            @unlink($file);
+        }
+    }
+
     public function testExecuteSkipsWhenNoActionOrNonWrite(): void
     {
         $context = new AuditContext();

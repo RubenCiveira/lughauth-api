@@ -60,8 +60,10 @@ class TelemetrySpanMiddleware
             if (count($traceparent)) {
                 $parts = explode('-', $traceparent[0]);
                 if (count($parts) === 4) {
-                    [$_version, $traceId, $spanId, $_flags] = $parts;
-                    $spanContext = SpanContext::createFromRemoteParent($traceId, $spanId, TraceFlags::SAMPLED);
+                    [$_version, $traceId, $spanId, $flags] = $parts;
+                    // The sampled bit of the caller (W3C trace-flags) reaches the sampler of the tracer
+                    $sampled = ctype_xdigit($flags) && (hexdec($flags) & 1) === 1;
+                    $spanContext = SpanContext::createFromRemoteParent($traceId, $spanId, $sampled ? TraceFlags::SAMPLED : TraceFlags::DEFAULT);
                     $remoteSpan = Span::wrap($spanContext);
                     $context = $remoteSpan->storeInContext($context);
                 }

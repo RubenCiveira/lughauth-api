@@ -273,7 +273,9 @@ namespace {
             $this->assertTrue($plugin->bindCalled);
             $this->assertSame('probe', $micro->container->get('probe.service'));
 
-            $interfaces = $this->getPrivateProperty($micro, 'interfaces');
+            // The management interfaces are collected on first use, not by every build
+            $this->assertNull($this->getPrivateProperty($micro, 'interfaces'));
+            $interfaces = $this->invokePrivate($micro, 'managementInterfaces');
             $this->assertContains($management, $interfaces);
         }
 

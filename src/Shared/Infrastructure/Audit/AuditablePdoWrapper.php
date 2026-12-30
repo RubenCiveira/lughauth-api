@@ -5,14 +5,20 @@ declare(strict_types=1);
 
 namespace Civi\Lughauth\Shared\Infrastructure\Audit;
 
+use Override;
 use PDO;
+use PDOStatement;
 
 /**
  * PDO wrapper that enables automatic audit trail capture for database modifications.
  *
- * This class extends PDO to configure it with AuditablePdoStatement as the
- * statement class, enabling automatic capture of INSERT, UPDATE, and DELETE
+ * This class extends PDO so that every statement it prepares is an
+ * AuditablePdoStatement, enabling automatic capture of INSERT, UPDATE, and DELETE
  * operations into the audit context.
+ *
+ * The statement class goes with each prepare() and not in the options of the
+ * connection: PHP refuses PDO::ATTR_STATEMENT_CLASS on a persistent connection,
+ * but not on a statement, so the audited connection may be persistent too.
  *
  * Use this class instead of PDO when you need database operations to be
  * automatically recorded in the audit trail.
@@ -39,8 +45,19 @@ class AuditablePdoWrapper extends PDO
         string $password,
         array $options = [],
     ) {
-        parent::__construct($dsn, $username, $password, [...$options,  PDO::ATTR_STATEMENT_CLASS => [
-            AuditablePdoStatement::class, [$context, $this]],
+        parent::__construct($dsn, $username, $password, $options);
+    }
+
+    /**
+     * Prepares the statement as an AuditablePdoStatement, unless the caller asks for another class.
+     *
+     * @param array<int, mixed> $options
+     */
+    #[Override]
+    public function prepare(string $query, array $options = []): PDOStatement|false
+    {
+        return parent::prepare($query, $options + [
+            PDO::ATTR_STATEMENT_CLASS => [AuditablePdoStatement::class, [$this->context, $this]],
         ]);
     }
 }

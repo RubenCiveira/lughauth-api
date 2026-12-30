@@ -33,6 +33,9 @@ app:
     #   timeout: 2          # seconds; the export holds the FPM worker after the response
     #   max-retries: 1
     # service-namespace: backoffice
+    # Share of the traces recorded (APP_TELEMETRY_SAMPLE_RATIO), 1 = every one. Lower it where the
+    # spans cost too much under load (0.1 keeps one in ten); APP_FEATURES_TELEMETRY=false: none.
+    # sample-ratio: 1
     exporter:
       # Spans are written once per request to var/trace when there is no collector url.
       segment-mb: 16
