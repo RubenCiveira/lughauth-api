@@ -6,6 +6,7 @@ declare(strict_types=1);
 namespace Civi\Lughauth\Features\OAuth\UserInvitation\Application\Usecase\Cancel;
 
 use Civi\Lughauth\Features\Access\UserInvitation\Domain\UserInvitationStatusOptions;
+use Civi\Lughauth\Features\OAuth\UserInvitation\Application\InvitationNotFoundException;
 use Civi\Lughauth\Features\Access\UserInvitation\Domain\Gateway\UserInvitationCommandRepositoryGateway;
 
 class InvitationCancelUsecase
@@ -15,11 +16,12 @@ class InvitationCancelUsecase
     ) {
     }
 
-    public function cancel(string $uid): void
+    public function cancel(string $uid, string $tenantUid): void
     {
         $invitation = $this->writeGateway->findOneForUpdateByUid($uid);
-        if ($invitation === null) {
-            throw new \DomainException('Invitation not found.');
+        // An invitation of another tenant is not found for the caller (OIDC-34)
+        if ($invitation === null || ($invitation->getTenant()->uid() ?? '') !== $tenantUid) {
+            throw new InvitationNotFoundException();
         }
         if ($invitation->getStatus() !== UserInvitationStatusOptions::PENDING) {
             throw new \DomainException('Only pending invitations can be cancelled.');

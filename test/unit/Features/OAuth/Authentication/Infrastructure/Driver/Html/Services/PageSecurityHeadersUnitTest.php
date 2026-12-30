@@ -37,6 +37,28 @@ final class PageSecurityHeadersUnitTest extends TestCase
         $this->assertSame('nosniff', $response->getHeaderLine('X-Content-Type-Options'));
     }
 
+    public function testAPageWrittenWithoutContentTypeIsProtectedAsHtml(): void
+    {
+        // As the pages do: they write the body and PHP adds the type when it sends (OIDC-33)
+        $page = (new ResponseFactory())->createResponse();
+        $page->getBody()->write('<form method="post"></form>');
+
+        $response = $this->through($page);
+
+        $this->assertSame('text/html; charset=utf-8', $response->getHeaderLine('Content-Type'));
+        $this->assertStringContainsString("frame-ancestors 'none'", $response->getHeaderLine('Content-Security-Policy'));
+        $this->assertSame('DENY', $response->getHeaderLine('X-Frame-Options'));
+        $this->assertSame('no-store', $response->getHeaderLine('Cache-Control'));
+    }
+
+    public function testARedirectWithoutBodyIsNotTouched(): void
+    {
+        $response = $this->through((new ResponseFactory())->createResponse(302)->withHeader('Location', '/next'));
+
+        $this->assertFalse($response->hasHeader('Content-Type'));
+        $this->assertFalse($response->hasHeader('Content-Security-Policy'));
+    }
+
     public function testOnlyTheScriptsWithTheNonceOfTheRequestRun(): void
     {
         $response = $this->through((new ResponseFactory())->createResponse()->withHeader('Content-Type', 'text/html'));

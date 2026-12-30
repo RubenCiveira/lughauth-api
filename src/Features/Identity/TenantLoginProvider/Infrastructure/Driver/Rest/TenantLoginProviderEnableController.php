@@ -137,7 +137,7 @@ class TenantLoginProviderEnableController
             $dto->enabled = $value->isEnabled();
             $dto->directAccess = $value->isDirectAccess();
             $dto->publicKey = $value->getPublicKey();
-            $dto->privateKey = $value->getPrivateKey();
+            $dto->privateKey = '******';
             $dto->certificate = $value->getCertificate();
             if (null !== $value->getMetadata()) {
                 $url = $this->context->getBaseUrl() . '/api/identity/login-providers/' . ($value->getUid() ?? '-'). '/metadata';

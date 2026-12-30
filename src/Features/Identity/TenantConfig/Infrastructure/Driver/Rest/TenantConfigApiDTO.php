@@ -65,6 +65,13 @@ class TenantConfigApiDTO
     )]
     public ?bool $autoApproveRegisteredUsers = null;
     #[OA\Property(
+        property: "userInvitationsEnabled",
+        title: "user invitations enabled",
+        description: 'Lets any user of the tenant invite others from their profile (administrators always can). Their invited accounts are approved like a self-registration (auto-approve-registered-users).',
+        type: "string"
+    )]
+    public ?bool $userInvitationsEnabled = null;
+    #[OA\Property(
         property: "magicLinkEnabled",
         title: "magic link enabled",
         description: 'Lets users sign in with a link sent by email, without password.',

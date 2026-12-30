@@ -12,6 +12,7 @@ use Civi\Lughauth\Features\Identity\TenantConfig\Domain\ValueObject\Holder\Tenan
 use Civi\Lughauth\Features\Identity\TenantConfig\Domain\ValueObject\Holder\TenantConfigDynamicRegistrationPolicyAttributeHolder;
 use Civi\Lughauth\Features\Identity\TenantConfig\Domain\ValueObject\Holder\TenantConfigSelfRegistrationEnabledAttributeHolder;
 use Civi\Lughauth\Features\Identity\TenantConfig\Domain\ValueObject\Holder\TenantConfigAutoApproveRegisteredUsersAttributeHolder;
+use Civi\Lughauth\Features\Identity\TenantConfig\Domain\ValueObject\Holder\TenantConfigUserInvitationsEnabledAttributeHolder;
 use Civi\Lughauth\Features\Identity\TenantConfig\Domain\ValueObject\Holder\TenantConfigMagicLinkEnabledAttributeHolder;
 use Civi\Lughauth\Features\Identity\TenantConfig\Domain\ValueObject\Holder\TenantConfigRequireEmailVerificationAttributeHolder;
 use Civi\Lughauth\Features\Identity\TenantConfig\Domain\ValueObject\Holder\TenantConfigInvitationExpiryDaysAttributeHolder;
@@ -45,6 +46,7 @@ class TenantConfigCreateResult
     use TenantConfigDynamicRegistrationPolicyAttributeHolder;
     use TenantConfigSelfRegistrationEnabledAttributeHolder;
     use TenantConfigAutoApproveRegisteredUsersAttributeHolder;
+    use TenantConfigUserInvitationsEnabledAttributeHolder;
     use TenantConfigMagicLinkEnabledAttributeHolder;
     use TenantConfigRequireEmailVerificationAttributeHolder;
     use TenantConfigInvitationExpiryDaysAttributeHolder;
@@ -76,6 +78,7 @@ class TenantConfigCreateResult
       'dynamicRegistrationPolicy' => 'unsetDynamicRegistrationPolicy',
       'selfRegistrationEnabled' => 'unsetSelfRegistrationEnabled',
       'autoApproveRegisteredUsers' => 'unsetAutoApproveRegisteredUsers',
+      'userInvitationsEnabled' => 'unsetUserInvitationsEnabled',
       'magicLinkEnabled' => 'unsetMagicLinkEnabled',
       'requireEmailVerification' => 'unsetRequireEmailVerification',
       'invitationExpiryDays' => 'unsetInvitationExpiryDays',
@@ -110,6 +113,7 @@ class TenantConfigCreateResult
             $this->readDynamicRegistrationPolicyFrom($att);
             $this->readSelfRegistrationEnabledFrom($att);
             $this->readAutoApproveRegisteredUsersFrom($att);
+            $this->readUserInvitationsEnabledFrom($att);
             $this->readMagicLinkEnabledFrom($att);
             $this->readRequireEmailVerificationFrom($att);
             $this->readInvitationExpiryDaysFrom($att);
@@ -144,6 +148,7 @@ class TenantConfigCreateResult
         $this->writeDynamicRegistrationPolicyTo($att);
         $this->writeSelfRegistrationEnabledTo($att);
         $this->writeAutoApproveRegisteredUsersTo($att);
+        $this->writeUserInvitationsEnabledTo($att);
         $this->writeMagicLinkEnabledTo($att);
         $this->writeRequireEmailVerificationTo($att);
         $this->writeInvitationExpiryDaysTo($att);
@@ -183,6 +188,7 @@ class TenantConfigCreateResult
         $this->withDefaultDynamicRegistrationPolicy();
         $this->withDefaultSelfRegistrationEnabled();
         $this->withDefaultAutoApproveRegisteredUsers();
+        $this->withDefaultUserInvitationsEnabled();
         $this->withDefaultMagicLinkEnabled();
         $this->withDefaultRequireEmailVerification();
         $this->withDefaultInvitationExpiryDays();

@@ -6,6 +6,7 @@ declare(strict_types=1);
 use PHPUnit\Framework\TestCase;
 use Civi\Lughauth\Shared\AppConfig;
 use Civi\Lughauth\Shared\Security\Identity;
+use Civi\Lughauth\Shared\Security\InsecureConfigurationException;
 use Civi\Lughauth\Shared\Security\Rbac\Handler;
 use Civi\Lughauth\Shared\Security\Rbac\LughMapper;
 
@@ -15,18 +16,14 @@ use Civi\Lughauth\Shared\Security\Rbac\LughMapper;
 final class HandlerUnitTest extends TestCase
 {
     /**
-     * Ensures the handler is disabled when no RBAC URL is configured.
+     * Ensures that, without RBAC URL, only the rules of the model grant (deny by default, MAE-01).
      */
-    public function testModeDisabledByDefault(): void
+    public function testModelModeByDefault(): void
     {
         /*
          * Arrange: configure RBAC to be disabled and create a handler.
          */
-        $config = $this->createMock(AppConfig::class);
-        $config->expects($this->once())
-            ->method('get')
-            ->with('security.rbac.lugh.location', '-')
-            ->willReturn('-');
+        $config = $this->config(['security.rbac.lugh.location' => '-']);
 
         $mapper = $this->createMock(LughMapper::class);
         $mapper->expects($this->never())->method('flush');
@@ -48,14 +45,17 @@ final class HandlerUnitTest extends TestCase
 
         $hidden = $handler->hiddenFields($identity, 'users');
         $uneditable = $handler->uneditableFields($identity, 'users');
-        $allowed = $handler->allow($identity, 'users', 'read');
+        $uncovered = $handler->allow($identity, 'users', 'read');
+        $covered = $handler->allow($identity, 'users', 'read', true);
 
         /*
-         * Assert: verify defaults are returned when disabled.
+         * Assert: verify defaults are returned and only the covered action is allowed.
          */
+        $this->assertSame(Handler::MODEL, $handler->mode());
         $this->assertSame([], $hidden);
         $this->assertSame([], $uneditable);
-        $this->assertTrue($allowed);
+        $this->assertFalse($uncovered);
+        $this->assertTrue($covered);
     }
 
     /**
@@ -66,11 +66,7 @@ final class HandlerUnitTest extends TestCase
         /*
          * Arrange: configure RBAC to be enabled and mock mapper behavior.
          */
-        $config = $this->createMock(AppConfig::class);
-        $config->expects($this->once())
-            ->method('get')
-            ->with('security.rbac.lugh.location', '-')
-            ->willReturn('http://lugh');
+        $config = $this->config(['security.rbac.lugh.location' => 'http://lugh']);
 
         $mapper = $this->createMock(LughMapper::class);
         $mapper->expects($this->once())
@@ -102,13 +98,54 @@ final class HandlerUnitTest extends TestCase
 
         $hidden = $handler->hiddenFields($identity, 'users');
         $uneditable = $handler->uneditableFields($identity, 'users');
-        $allowed = $handler->allow($identity, 'users', 'read');
+        $allowed = $handler->allow($identity, 'users', 'read', true);
 
         /*
-         * Assert: verify results come from the mapper.
+         * Assert: verify results come from the mapper, even for an action the model covers.
          */
         $this->assertSame(['secret'], $hidden);
         $this->assertSame(['createdAt'], $uneditable);
         $this->assertFalse($allowed);
+    }
+
+    /**
+     * Ensures the permissive mode allows everything in the dev profile.
+     */
+    public function testPermissiveModeOnDev(): void
+    {
+        $handler = new Handler(
+            $this->config(['security.rbac.mode' => 'permissive', 'app.profile' => 'dev']),
+            $this->createStub(LughMapper::class)
+        );
+
+        $this->assertSame(Handler::PERMISSIVE, $handler->mode());
+        $this->assertTrue($handler->allow(Identity::from(true), 'users', 'delete'));
+    }
+
+    /**
+     * Ensures the permissive mode does not start outside the dev profile.
+     */
+    public function testPermissiveModeIsRefusedOutsideDev(): void
+    {
+        $this->expectException(InsecureConfigurationException::class);
+
+        new Handler(
+            $this->config(['security.rbac.mode' => 'permissive', 'app.profile' => 'prod']),
+            $this->createStub(LughMapper::class)
+        );
+    }
+
+    /**
+     * A configuration that answers the given keys, and the default for the rest.
+     *
+     * @param array<string, string> $values
+     */
+    private function config(array $values): AppConfig
+    {
+        $config = $this->createStub(AppConfig::class);
+        $config->method('get')->willReturnCallback(
+            fn (string $key, mixed $default = null) => $values[$key] ?? $default
+        );
+        return $config;
     }
 }

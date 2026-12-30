@@ -30,6 +30,12 @@ use Civi\Lughauth\Features\Identity\TenantConfig\Infrastructure\Driven\TenantCon
 use Civi\Lughauth\Features\Identity\TenantConfig\Infrastructure\Driven\TenantConfigCommandRepositoryAdapter;
 use Civi\Lughauth\Features\Identity\TenantConfig\Domain\Gateway\TenantConfigQueryRepositoryGateway;
 use Civi\Lughauth\Features\Identity\TenantConfig\Domain\Gateway\TenantConfigCommandRepositoryGateway;
+use Civi\Lughauth\Features\Identity\TenantConfig\Application\Policy\Allow\TenantAdminAllow;
+use Civi\Lughauth\Features\Identity\TenantConfig\Application\Usecase\Create\TenantConfigCreateAllowDecision;
+use Civi\Lughauth\Features\Identity\TenantConfig\Application\Usecase\Update\TenantConfigUpdateAllowDecision;
+use Civi\Lughauth\Features\Identity\TenantConfig\Application\Usecase\List\TenantConfigListAllowDecision;
+use Civi\Lughauth\Features\Identity\TenantConfig\Application\Usecase\Retrieve\TenantConfigRetrieveAllowDecision;
+use Civi\Lughauth\Features\Identity\TenantConfig\Application\Usecase\Delete\TenantConfigDeleteAllowDecision;
 
 class TenantConfigPlugin extends MicroPlugin
 {
@@ -53,6 +59,11 @@ class TenantConfigPlugin extends MicroPlugin
     {
         $listener->registerListener(TenantConfigRestrictFilterToVisibility::class, TenantAccessible::class);
         $listener->registerListener(TenantConfigCollectNonEditableFields::class, FixTenantExcludingRoot::class);
+        $listener->registerListener(TenantConfigCreateAllowDecision::class, TenantAdminAllow::class, 'checkCreate');
+        $listener->registerListener(TenantConfigUpdateAllowDecision::class, TenantAdminAllow::class, 'checkUpdate');
+        $listener->registerListener(TenantConfigListAllowDecision::class, TenantAdminAllow::class, 'checkList');
+        $listener->registerListener(TenantConfigRetrieveAllowDecision::class, TenantAdminAllow::class, 'checkRetrieve');
+        $listener->registerListener(TenantConfigDeleteAllowDecision::class, TenantAdminAllow::class, 'checkDelete');
         $listener->registerListener(TenantConfigEnrichForUpdate::class, TenantFormula::class);
     }
     #[Override]
@@ -73,6 +84,7 @@ class TenantConfigPlugin extends MicroPlugin
             $handler->registerResourceAttribute("tenant-config", "dynamicRegistrationPolicy", "MANAGE");
             $handler->registerResourceAttribute("tenant-config", "selfRegistrationEnabled", "MANAGE");
             $handler->registerResourceAttribute("tenant-config", "autoApproveRegisteredUsers", "MANAGE");
+            $handler->registerResourceAttribute("tenant-config", "userInvitationsEnabled", "MANAGE");
             $handler->registerResourceAttribute("tenant-config", "magicLinkEnabled", "MANAGE");
             $handler->registerResourceAttribute("tenant-config", "requireEmailVerification", "MANAGE");
             $handler->registerResourceAttribute("tenant-config", "invitationExpiryDays", "MANAGE");

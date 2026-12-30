@@ -45,7 +45,16 @@ final class PageSecurityHeaders implements MiddlewareInterface
     public function process(ServerRequestInterface $request, RequestHandlerInterface $handler): ResponseInterface
     {
         $response = $handler->handle($request);
-        if (!str_starts_with(strtolower($response->getHeaderLine('Content-Type')), 'text/html')) {
+        $type = strtolower($response->getHeaderLine('Content-Type'));
+        if ($type === '') {
+            // The pages write their body without a Content-Type: PHP adds text/html only when it sends the
+            // response, after this middleware (OIDC-33). A body without type here is a page; an empty one
+            // (a redirect) needs no headers.
+            if ($response->getBody()->getSize() === 0) {
+                return $response;
+            }
+            $response = $response->withHeader('Content-Type', 'text/html; charset=utf-8');
+        } elseif (!str_starts_with($type, 'text/html')) {
             return $response;
         }
         if (!$response->hasHeader(self::CSP)) {

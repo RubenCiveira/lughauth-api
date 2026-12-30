@@ -56,7 +56,7 @@ class TaskStore
 
         $id = $progress->key->uid;
         $txt = json_encode($progress);
-        $this->template->execute("update _long_tasks set content=:content where id=:id and user=:user or user='-'", [
+        $this->template->execute("update _long_tasks set content=:content where id=:id and (user=:user or user='-')", [
             new SqlParam('id', $id, SqlParam::TEXT),
             new SqlParam('user', $user, SqlParam::TEXT),
             new SqlParam('content', $txt, SqlParam::TEXT)
@@ -72,7 +72,7 @@ class TaskStore
         $identity = $this->context->getIdentity();
         $user = $identity->getId() ?? '-';
 
-        $row = $this->template->query("select content from _long_tasks where id=:id and user=:user or user='-'", [
+        $row = $this->template->query("select content from _long_tasks where id=:id and (user=:user or user='-')", [
             new SqlParam('id', $key->uid, SqlParam::TEXT),
             new SqlParam('user', $user, SqlParam::TEXT),
         ]);

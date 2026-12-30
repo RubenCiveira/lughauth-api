@@ -12,6 +12,7 @@ use Civi\Lughauth\Features\Identity\TenantConfig\Domain\ValueObject\Holder\Tenan
 use Civi\Lughauth\Features\Identity\TenantConfig\Domain\ValueObject\Holder\TenantConfigDynamicRegistrationPolicyAttributeHolder;
 use Civi\Lughauth\Features\Identity\TenantConfig\Domain\ValueObject\Holder\TenantConfigSelfRegistrationEnabledAttributeHolder;
 use Civi\Lughauth\Features\Identity\TenantConfig\Domain\ValueObject\Holder\TenantConfigAutoApproveRegisteredUsersAttributeHolder;
+use Civi\Lughauth\Features\Identity\TenantConfig\Domain\ValueObject\Holder\TenantConfigUserInvitationsEnabledAttributeHolder;
 use Civi\Lughauth\Features\Identity\TenantConfig\Domain\ValueObject\Holder\TenantConfigMagicLinkEnabledAttributeHolder;
 use Civi\Lughauth\Features\Identity\TenantConfig\Domain\ValueObject\Holder\TenantConfigRequireEmailVerificationAttributeHolder;
 use Civi\Lughauth\Features\Identity\TenantConfig\Domain\ValueObject\Holder\TenantConfigInvitationExpiryDaysAttributeHolder;
@@ -45,6 +46,7 @@ class TenantConfigAttributes
     use TenantConfigDynamicRegistrationPolicyAttributeHolder;
     use TenantConfigSelfRegistrationEnabledAttributeHolder;
     use TenantConfigAutoApproveRegisteredUsersAttributeHolder;
+    use TenantConfigUserInvitationsEnabledAttributeHolder;
     use TenantConfigMagicLinkEnabledAttributeHolder;
     use TenantConfigRequireEmailVerificationAttributeHolder;
     use TenantConfigInvitationExpiryDaysAttributeHolder;
@@ -76,6 +78,7 @@ class TenantConfigAttributes
       'dynamicRegistrationPolicy' => 'unsetDynamicRegistrationPolicy',
       'selfRegistrationEnabled' => 'unsetSelfRegistrationEnabled',
       'autoApproveRegisteredUsers' => 'unsetAutoApproveRegisteredUsers',
+      'userInvitationsEnabled' => 'unsetUserInvitationsEnabled',
       'magicLinkEnabled' => 'unsetMagicLinkEnabled',
       'requireEmailVerification' => 'unsetRequireEmailVerification',
       'invitationExpiryDays' => 'unsetInvitationExpiryDays',
@@ -110,6 +113,7 @@ class TenantConfigAttributes
         $dynamicRegistrationPolicy = $this->dynamicRegistrationPolicyTryBuildInitial($errors);
         $selfRegistrationEnabled = $this->selfRegistrationEnabledTryBuildInitial($errors);
         $autoApproveRegisteredUsers = $this->autoApproveRegisteredUsersTryBuildInitial($errors);
+        $userInvitationsEnabled = $this->userInvitationsEnabledTryBuildInitial($errors);
         $magicLinkEnabled = $this->magicLinkEnabledTryBuildInitial($errors);
         $requireEmailVerification = $this->requireEmailVerificationTryBuildInitial($errors);
         $invitationExpiryDays = $this->invitationExpiryDaysTryBuildInitial($errors);
@@ -154,6 +158,7 @@ class TenantConfigAttributes
             dynamicRegistrationPolicy: $dynamicRegistrationPolicy,
             selfRegistrationEnabled: $selfRegistrationEnabled,
             autoApproveRegisteredUsers: $autoApproveRegisteredUsers,
+            userInvitationsEnabled: $userInvitationsEnabled,
             magicLinkEnabled: $magicLinkEnabled,
             requireEmailVerification: $requireEmailVerification,
             invitationExpiryDays: $invitationExpiryDays,
@@ -189,6 +194,7 @@ class TenantConfigAttributes
         $this->withAssertedDynamicRegistrationPolicyRules($value, $errorsList);
         $this->withAssertedSelfRegistrationEnabledRules($value, $errorsList);
         $this->withAssertedAutoApproveRegisteredUsersRules($value, $errorsList);
+        $this->withAssertedUserInvitationsEnabledRules($value, $errorsList);
         $this->withAssertedMagicLinkEnabledRules($value, $errorsList);
         $this->withAssertedRequireEmailVerificationRules($value, $errorsList);
         $this->withAssertedInvitationExpiryDaysRules($value, $errorsList);
@@ -231,6 +237,7 @@ class TenantConfigAttributes
         $this->withDefaultDynamicRegistrationPolicy();
         $this->withDefaultSelfRegistrationEnabled();
         $this->withDefaultAutoApproveRegisteredUsers();
+        $this->withDefaultUserInvitationsEnabled();
         $this->withDefaultMagicLinkEnabled();
         $this->withDefaultRequireEmailVerification();
         $this->withDefaultInvitationExpiryDays();

@@ -68,7 +68,7 @@ class TenantLoginProviderApiDTO
     #[OA\Property(
         property: "privateKey",
         title: "private key",
-        description: 'Secret registered with the identity provider (the OIDC client_secret), used to exchange the codes it returns.',
+        description: 'Secret registered with the identity provider (the OIDC client_secret), used to exchange the codes it returns; stored encrypted and masked in the API (MAE-02).',
         type: "string"
     )]
     public ?string $privateKey = null;

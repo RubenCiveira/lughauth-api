@@ -6,22 +6,35 @@ declare(strict_types=1);
 namespace Civi\Lughauth\Shared\Security\Rbac;
 
 use Civi\Lughauth\Shared\AppConfig;
+use Civi\Lughauth\Shared\RuntimeProfile;
 use Civi\Lughauth\Shared\Security\Identity;
+use Civi\Lughauth\Shared\Security\InsecureConfigurationException;
 
 /**
  * Coordinates RBAC lookups and optional registration to Lugh.
+ *
+ * Modes (MAE-01, deny by default, like the Rust backend):
+ * - model (default): only the <allow> rules of the model grant. A decision that no rule covers
+ *   (AllowDecision::coveredByModel() false) is denied.
+ * - lugh: with security.rbac.lugh.location, the remote service decides (the rules of the model can still deny).
+ * - permissive: security.rbac.mode=permissive allows everything; only accepted in the dev profile.
  */
 class Handler
 {
+    public const int MODEL = 0;
+    public const int LUGH = 1;
+    public const int PERMISSIVE = 2;
+
     /**
-     * @var int Indicates whether RBAC integration is enabled.
+     * @var int One of MODEL, LUGH or PERMISSIVE.
      */
-    private int $mode = 0;
+    private int $mode = self::MODEL;
 
     /**
      * Creates a new RBAC handler.
      *
      * @param AppConfig $config Application configuration used to enable RBAC.
+     * @throws InsecureConfigurationException when the permissive mode is asked outside the dev profile.
      */
     public function __construct(
         AppConfig $config,
@@ -29,8 +42,23 @@ class Handler
         private readonly LughMapper $mapper
     ) {
         if ('-' != $config->get('security.rbac.lugh.location', '-')) {
-            $this->mode = 1;
+            $this->mode = self::LUGH;
+        } elseif ('permissive' === $config->get('security.rbac.mode', 'model')) {
+            if (RuntimeProfile::DEV !== RuntimeProfile::of($config)) {
+                throw new InsecureConfigurationException('security.rbac.mode=permissive (SECURITY_RBAC_MODE)'
+                    . ' allows everything and is only accepted in the dev profile, not in '
+                    . RuntimeProfile::of($config));
+            }
+            $this->mode = self::PERMISSIVE;
         }
+    }
+
+    /**
+     * The mode: MODEL, LUGH or PERMISSIVE.
+     */
+    public function mode(): int
+    {
+        return $this->mode;
     }
 
     /**
@@ -38,7 +66,7 @@ class Handler
      */
     public function flush(): void
     {
-        if ($this->mode == 1) {
+        if ($this->mode == self::LUGH) {
             $this->mapper->flush();
         }
     }
@@ -52,7 +80,7 @@ class Handler
      */
     public function registerResourceAction(string $resource, string $action, string $kind): void
     {
-        if ($this->mode == 1) {
+        if ($this->mode == self::LUGH) {
             $this->mapper->registerResourceAction($resource, $action, $kind);
         }
     }
@@ -66,7 +94,7 @@ class Handler
      */
     public function registerResourceAttribute(string $resource, string $attribute, string $kind): void
     {
-        if ($this->mode == 1) {
+        if ($this->mode == self::LUGH) {
             $this->mapper->registerResourceAttribute($resource, $attribute, $kind);
         }
     }
@@ -80,7 +108,7 @@ class Handler
      */
     public function hiddenFields(Identity $user, string $resource): array
     {
-        if ($this->mode == 1) {
+        if ($this->mode == self::LUGH) {
             return $this->mapper->hiddenFields($user, $resource);
         }
 
@@ -96,7 +124,7 @@ class Handler
      */
     public function uneditableFields(Identity $user, string $resource): array
     {
-        if ($this->mode == 1) {
+        if ($this->mode == self::LUGH) {
             return $this->mapper->uneditableFields($user, $resource);
         }
 
@@ -109,14 +137,16 @@ class Handler
      * @param Identity $user Current identity.
      * @param string $resource Resource name.
      * @param string $action Action name.
+     * @param bool $coveredByModel Whether some <allow> rule of the model covers the action: without remote RBAC,
+     *        the only thing that grants.
      * @return bool True when the action is allowed.
      */
-    public function allow(Identity $user, string $resource, string $action): bool
+    public function allow(Identity $user, string $resource, string $action, bool $coveredByModel = false): bool
     {
-        if ($this->mode == 1) {
-            return $this->mapper->allow($user, $resource, $action);
-        }
-
-        return true;
+        return match ($this->mode) {
+            self::LUGH => $this->mapper->allow($user, $resource, $action),
+            self::PERMISSIVE => true,
+            default => $coveredByModel,
+        };
     }
 }

@@ -32,6 +32,14 @@ use Civi\Lughauth\Features\Template\Theme\Infrastructure\Driven\ThemeQueryReposi
 use Civi\Lughauth\Features\Template\Theme\Infrastructure\Driven\ThemeCommandRepositoryAdapter;
 use Civi\Lughauth\Features\Template\Theme\Domain\Gateway\ThemeQueryRepositoryGateway;
 use Civi\Lughauth\Features\Template\Theme\Domain\Gateway\ThemeCommandRepositoryGateway;
+use Civi\Lughauth\Features\Template\Theme\Application\Policy\Allow\TenantAdminAllow;
+use Civi\Lughauth\Features\Template\Theme\Application\Usecase\Create\ThemeCreateAllowDecision;
+use Civi\Lughauth\Features\Template\Theme\Application\Usecase\Update\ThemeUpdateAllowDecision;
+use Civi\Lughauth\Features\Template\Theme\Application\Usecase\List\ThemeListAllowDecision;
+use Civi\Lughauth\Features\Template\Theme\Application\Usecase\Retrieve\ThemeRetrieveAllowDecision;
+use Civi\Lughauth\Features\Template\Theme\Application\Usecase\Delete\ThemeDeleteAllowDecision;
+use Civi\Lughauth\Features\Template\Theme\Application\Usecase\Enable\ThemeEnableAllowDecision;
+use Civi\Lughauth\Features\Template\Theme\Application\Usecase\Disable\ThemeDisableAllowDecision;
 
 class ThemePlugin extends MicroPlugin
 {
@@ -55,6 +63,13 @@ class ThemePlugin extends MicroPlugin
     {
         $listener->registerListener(ThemeRestrictFilterToVisibility::class, TenantAccessible::class);
         $listener->registerListener(ThemeCollectNonEditableFields::class, FixTenantExcludingRoot::class);
+        $listener->registerListener(ThemeCreateAllowDecision::class, TenantAdminAllow::class, 'checkCreate');
+        $listener->registerListener(ThemeUpdateAllowDecision::class, TenantAdminAllow::class, 'checkUpdate');
+        $listener->registerListener(ThemeListAllowDecision::class, TenantAdminAllow::class, 'checkList');
+        $listener->registerListener(ThemeRetrieveAllowDecision::class, TenantAdminAllow::class, 'checkRetrieve');
+        $listener->registerListener(ThemeDeleteAllowDecision::class, TenantAdminAllow::class, 'checkDelete');
+        $listener->registerListener(ThemeEnableAllowDecision::class, TenantAdminAllow::class, 'checkEnable');
+        $listener->registerListener(ThemeDisableAllowDecision::class, TenantAdminAllow::class, 'checkDisable');
         $listener->registerListener(ThemeEnrichForUpdate::class, TenantFormula::class);
     }
     #[Override]

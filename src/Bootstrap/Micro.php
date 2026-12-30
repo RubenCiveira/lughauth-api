@@ -237,7 +237,6 @@ class Micro
             $logger = $this->container->get(LoggerInterface::class);
         }
         $this->app->addRoutingMiddleware();
-        CorsMiddleware::register($this->app);
         $this->errorHandler = $this->app->addErrorMiddleware($this->config->develop, null !== $logger, $this->config->develop, $logger);
         $develop = $this->config->develop;
         $this->errorHandler->setErrorHandler(Exception::class, function (ServerRequestInterface $request, Exception $exception) use ($logger, $develop): ResponseInterface {
@@ -254,6 +253,10 @@ class Micro
             $response->getBody()->write((string) json_encode($body, JSON_UNESCAPED_SLASHES));
             return $response->withHeader('Content-Type', 'application/json');
         });
+        // Slim runs the last middleware added first: CORS goes after the error middleware so that it
+        // wraps it and the error responses (4xx/5xx) carry the CORS headers too. Otherwise the
+        // browser hides the real error from the SPA behind a CORS failure.
+        CorsMiddleware::register($this->app);
         $container->set(ErrorMiddleware::class, $this->errorHandler);
         $this->interfaces = [];
 

@@ -6,6 +6,11 @@ declare(strict_types=1);
 use PHPUnit\Framework\TestCase;
 use Slim\Psr7\Factory\ServerRequestFactory;
 use Slim\Psr7\Response;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\Tenant;
+use Civi\Lughauth\Features\Identity\User\Domain\Gateway\UserQueryRepositoryGateway;
+use Civi\Lughauth\Features\Identity\User\Domain\User;
+use Civi\Lughauth\Features\OAuth\UserInvitation\Application\InvitationNotFoundException;
+use Civi\Lughauth\Features\OAuth\UserInvitation\Application\Policy\ManagedTenant;
 use Civi\Lughauth\Features\OAuth\UserInvitation\Application\Usecase\Cancel\InvitationCancelUsecase;
 use Civi\Lughauth\Features\OAuth\UserInvitation\Application\Usecase\Create\InvitationCreateParams;
 use Civi\Lughauth\Features\OAuth\UserInvitation\Application\Usecase\Create\InvitationCreateResult;
@@ -15,14 +20,15 @@ use Civi\Lughauth\Features\OAuth\UserInvitation\Infrastructure\Driver\Rest\Invit
 use Civi\Lughauth\Features\OAuth\UserInvitation\Infrastructure\Driver\Rest\InvitationCreateController;
 use Civi\Lughauth\Features\OAuth\UserInvitation\Infrastructure\Driver\Rest\InvitationResendController;
 use Civi\Lughauth\Shared\Context;
+use Civi\Lughauth\Shared\Security\Identity;
 
 /**
- * The invitation endpoints translate the request into their usecase and the usecase's domain
- * errors into 422.
+ * The invitation endpoints (OIDC-34): only an administrator of the tenant of the route manages its invitations;
+ * the tenant comes from the route and the inviter from the token, never from the body.
  */
 final class InvitationControllersUnitTest extends TestCase
 {
-    public function testCreatingAnInvitationUsesTheInviterOfTheRequestAndAnswersItsExpiry(): void
+    public function testAnAdministratorInvitesWithTheTenantOfTheRouteAndItsOwnAccount(): void
     {
         $usecase = $this->createMock(InvitationCreateUsecase::class);
         $usecase->expects($this->once())->method('create')
@@ -37,40 +43,74 @@ final class InvitationControllersUnitTest extends TestCase
                 && $params->clientId === 'app'
                 && $params->redirectUri === 'https://app.example/cb'))
             ->willReturn(new InvitationCreateResult('inv-1', new DateTimeImmutable('2026-12-23T10:00:00+00:00')));
-        $inviter = new class () {
-            public function uid(): string
-            {
-                return 'user-1';
-            }
-            public function getEmail(): string
-            {
-                return 'ana@example.com';
-            }
-            public function getTenantId(): string
-            {
-                return 'tenant-uid';
-            }
-        };
-        $request = (new ServerRequestFactory())->createServerRequest('POST', '/api/access/invitations')
-            ->withAttribute('auth_user', $inviter)
+        $request = (new ServerRequestFactory())->createServerRequest('POST', '/api/acme/invitations')
             ->withParsedBody(['email' => 'bob@example.com', 'roles' => 'editor', 'metadata' => ['team' => 'blue'],
                 'client_id' => 'app', 'redirect_uri' => 'https://app.example/cb', 'tenant_id' => 'ignored']);
 
-        $response = (new InvitationCreateController($usecase, $this->context()))->create($request, new Response(), ['tenant' => 'acme']);
+        $response = $this->create($usecase, $this->admin(['admin', 'editor']))->create($request, new Response(), ['tenant' => 'acme']);
 
         $this->assertSame(201, $response->getStatusCode());
         $this->assertSame('application/json', $response->getHeaderLine('Content-Type'));
         $this->assertSame(['uid' => 'inv-1', 'expires_at' => '2026-12-23T10:00:00+00:00'], json_decode((string) $response->getBody(), true));
     }
 
-    public function testCancellingAnInvitationAnswersNoContent(): void
+    public function testWhoDoesNotManageTheTenantCannotInvite(): void
+    {
+        $usecase = $this->createMock(InvitationCreateUsecase::class);
+        $usecase->expects($this->never())->method('create');
+        $request = (new ServerRequestFactory())->createServerRequest('POST', '/api/acme/invitations')
+            ->withParsedBody(['email' => 'bob@example.com']);
+
+        $response = $this->create($usecase, Identity::anonymous(), managed: false)->create($request, new Response(), ['tenant' => 'acme']);
+
+        $this->assertSame(403, $response->getStatusCode());
+    }
+
+    public function testAnInvitationCannotGrantRolesTheInviterDoesNotHave(): void
+    {
+        $usecase = $this->createMock(InvitationCreateUsecase::class);
+        $usecase->expects($this->never())->method('create');
+        $request = (new ServerRequestFactory())->createServerRequest('POST', '/api/acme/invitations')
+            ->withParsedBody(['email' => 'bob@example.com', 'roles' => 'editor, root']);
+
+        $response = $this->create($usecase, $this->admin(['admin', 'editor']))->create($request, new Response(), ['tenant' => 'acme']);
+
+        $this->assertSame(403, $response->getStatusCode());
+        $this->assertStringContainsString('root', (string) $response->getBody());
+    }
+
+    public function testAnInvitationNeedsAValidEmail(): void
+    {
+        $usecase = $this->createMock(InvitationCreateUsecase::class);
+        $usecase->expects($this->never())->method('create');
+        $request = (new ServerRequestFactory())->createServerRequest('POST', '/api/acme/invitations')
+            ->withParsedBody(['email' => 'not-an-email']);
+
+        $response = $this->create($usecase, $this->admin(['admin']))->create($request, new Response(), ['tenant' => 'acme']);
+
+        $this->assertSame(400, $response->getStatusCode());
+    }
+
+    public function testCancellingAnInvitationPassesTheTenantOfTheRoute(): void
     {
         $usecase = $this->createMock(InvitationCancelUsecase::class);
-        $usecase->expects($this->once())->method('cancel')->with('inv-1');
+        $usecase->expects($this->once())->method('cancel')->with('inv-1', 'tenant-uid');
 
-        $response = (new InvitationCancelController($usecase))->cancel($this->request('DELETE'), new Response(), ['uid' => 'inv-1']);
+        $response = (new InvitationCancelController($usecase, $this->managed(true)))
+            ->cancel($this->request('DELETE'), new Response(), ['tenant' => 'acme', 'uid' => 'inv-1']);
 
         $this->assertSame(204, $response->getStatusCode());
+    }
+
+    public function testCancellingNeedsAnAdministratorOfTheTenant(): void
+    {
+        $usecase = $this->createMock(InvitationCancelUsecase::class);
+        $usecase->expects($this->never())->method('cancel');
+
+        $response = (new InvitationCancelController($usecase, $this->managed(false)))
+            ->cancel($this->request('DELETE'), new Response(), ['tenant' => 'acme', 'uid' => 'inv-1']);
+
+        $this->assertSame(403, $response->getStatusCode());
     }
 
     public function testAnInvitationThatCannotBeCancelledIsUnprocessable(): void
@@ -78,7 +118,8 @@ final class InvitationControllersUnitTest extends TestCase
         $usecase = $this->createStub(InvitationCancelUsecase::class);
         $usecase->method('cancel')->willThrowException(new DomainException('Only pending invitations can be cancelled.'));
 
-        $response = (new InvitationCancelController($usecase))->cancel($this->request('DELETE'), new Response(), ['uid' => 'inv-1']);
+        $response = (new InvitationCancelController($usecase, $this->managed(true)))
+            ->cancel($this->request('DELETE'), new Response(), ['tenant' => 'acme', 'uid' => 'inv-1']);
 
         $this->assertSame(422, $response->getStatusCode());
         $this->assertSame(['error' => 'Only pending invitations can be cancelled.'], json_decode((string) $response->getBody(), true));
@@ -87,34 +128,56 @@ final class InvitationControllersUnitTest extends TestCase
     public function testResendingAnInvitationPassesItsTenant(): void
     {
         $usecase = $this->createMock(InvitationResendUsecase::class);
-        $usecase->expects($this->once())->method('resend')->with('inv-1', 'acme');
+        $usecase->expects($this->once())->method('resend')->with('inv-1', 'acme', 'tenant-uid');
 
-        $response = (new InvitationResendController($usecase))->resend($this->request('POST'), new Response(), ['uid' => 'inv-1', 'tenant' => 'acme']);
+        $response = (new InvitationResendController($usecase, $this->managed(true)))
+            ->resend($this->request('POST'), new Response(), ['uid' => 'inv-1', 'tenant' => 'acme']);
 
         $this->assertSame(204, $response->getStatusCode());
     }
 
-    public function testAnInvitationThatCannotBeResentIsUnprocessable(): void
+    public function testAnInvitationOfAnotherTenantIsNotFound(): void
     {
         $usecase = $this->createStub(InvitationResendUsecase::class);
-        $usecase->method('resend')->willThrowException(new DomainException('Invitation not found.'));
+        $usecase->method('resend')->willThrowException(new InvitationNotFoundException());
 
-        $response = (new InvitationResendController($usecase))->resend($this->request('POST'), new Response(), ['uid' => 'inv-9', 'tenant' => 'acme']);
+        $response = (new InvitationResendController($usecase, $this->managed(true)))
+            ->resend($this->request('POST'), new Response(), ['uid' => 'inv-9', 'tenant' => 'acme']);
 
-        $this->assertSame(422, $response->getStatusCode());
+        $this->assertSame(404, $response->getStatusCode());
         $this->assertSame('application/json', $response->getHeaderLine('Content-Type'));
-        $this->assertSame(['error' => 'Invitation not found.'], json_decode((string) $response->getBody(), true));
     }
 
-    private function context(): Context
+    private function create(InvitationCreateUsecase $usecase, Identity $identity, bool $managed = true): InvitationCreateController
     {
         $context = $this->createStub(Context::class);
         $context->method('getBaseUrl')->willReturn('https://id.example');
-        return $context;
+        $context->method('getIdentity')->willReturn($identity);
+        $inviter = $this->createStub(User::class);
+        $inviter->method('uid')->willReturn('user-1');
+        $inviter->method('getEmail')->willReturn('ana@example.com');
+        $users = $this->createStub(UserQueryRepositoryGateway::class);
+        $users->method('findOneByUid')->willReturn($identity->isAnonymous() ? null : $inviter);
+        return new InvitationCreateController($usecase, $context, $this->managed($managed), $users);
+    }
+
+    private function managed(bool $allowed): ManagedTenant
+    {
+        $tenant = $this->createStub(Tenant::class);
+        $tenant->method('uid')->willReturn('tenant-uid');
+        $managed = $this->createStub(ManagedTenant::class);
+        $managed->method('find')->willReturn($allowed ? $tenant : null);
+        return $managed;
+    }
+
+    /** @param list<string> $roles */
+    private function admin(array $roles): Identity
+    {
+        return Identity::from(false, id: 'user-1', name: 'ana', tenant: 'tenant-uid', roles: $roles, email: 'ana@example.com');
     }
 
     private function request(string $method): \Psr\Http\Message\ServerRequestInterface
     {
-        return (new ServerRequestFactory())->createServerRequest($method, '/api/access/invitations/inv-1');
+        return (new ServerRequestFactory())->createServerRequest($method, '/api/acme/invitations/inv-1');
     }
 }

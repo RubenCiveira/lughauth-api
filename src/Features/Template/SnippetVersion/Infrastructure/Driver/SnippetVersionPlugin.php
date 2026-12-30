@@ -26,6 +26,12 @@ use Civi\Lughauth\Features\Template\SnippetVersion\Infrastructure\Driven\Snippet
 use Civi\Lughauth\Features\Template\SnippetVersion\Infrastructure\Driven\SnippetVersionCommandRepositoryAdapter;
 use Civi\Lughauth\Features\Template\SnippetVersion\Domain\Gateway\SnippetVersionQueryRepositoryGateway;
 use Civi\Lughauth\Features\Template\SnippetVersion\Domain\Gateway\SnippetVersionCommandRepositoryGateway;
+use Civi\Lughauth\Features\Template\SnippetVersion\Application\Policy\Allow\TenantAdminAllow;
+use Civi\Lughauth\Features\Template\SnippetVersion\Application\Usecase\Create\SnippetVersionCreateAllowDecision;
+use Civi\Lughauth\Features\Template\SnippetVersion\Application\Usecase\Update\SnippetVersionUpdateAllowDecision;
+use Civi\Lughauth\Features\Template\SnippetVersion\Application\Usecase\List\SnippetVersionListAllowDecision;
+use Civi\Lughauth\Features\Template\SnippetVersion\Application\Usecase\Retrieve\SnippetVersionRetrieveAllowDecision;
+use Civi\Lughauth\Features\Template\SnippetVersion\Application\Usecase\Delete\SnippetVersionDeleteAllowDecision;
 
 class SnippetVersionPlugin extends MicroPlugin
 {
@@ -48,6 +54,11 @@ class SnippetVersionPlugin extends MicroPlugin
     public function registerEvents(EventListenersRegistrarInterface $listener): void
     {
         $listener->registerListener(SnippetVersionRestrictFilterToVisibility::class, TenantAccessible::class);
+        $listener->registerListener(SnippetVersionCreateAllowDecision::class, TenantAdminAllow::class, 'checkCreate');
+        $listener->registerListener(SnippetVersionUpdateAllowDecision::class, TenantAdminAllow::class, 'checkUpdate');
+        $listener->registerListener(SnippetVersionListAllowDecision::class, TenantAdminAllow::class, 'checkList');
+        $listener->registerListener(SnippetVersionRetrieveAllowDecision::class, TenantAdminAllow::class, 'checkRetrieve');
+        $listener->registerListener(SnippetVersionDeleteAllowDecision::class, TenantAdminAllow::class, 'checkDelete');
     }
     #[Override]
     public function registerStartup(StartupProcessor $processor): void

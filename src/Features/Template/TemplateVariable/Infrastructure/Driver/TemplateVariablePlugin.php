@@ -32,6 +32,14 @@ use Civi\Lughauth\Features\Template\TemplateVariable\Infrastructure\Driven\Templ
 use Civi\Lughauth\Features\Template\TemplateVariable\Infrastructure\Driven\TemplateVariableCommandRepositoryAdapter;
 use Civi\Lughauth\Features\Template\TemplateVariable\Domain\Gateway\TemplateVariableQueryRepositoryGateway;
 use Civi\Lughauth\Features\Template\TemplateVariable\Domain\Gateway\TemplateVariableCommandRepositoryGateway;
+use Civi\Lughauth\Features\Template\TemplateVariable\Application\Policy\Allow\TenantAdminAllow;
+use Civi\Lughauth\Features\Template\TemplateVariable\Application\Usecase\Create\TemplateVariableCreateAllowDecision;
+use Civi\Lughauth\Features\Template\TemplateVariable\Application\Usecase\Update\TemplateVariableUpdateAllowDecision;
+use Civi\Lughauth\Features\Template\TemplateVariable\Application\Usecase\List\TemplateVariableListAllowDecision;
+use Civi\Lughauth\Features\Template\TemplateVariable\Application\Usecase\Retrieve\TemplateVariableRetrieveAllowDecision;
+use Civi\Lughauth\Features\Template\TemplateVariable\Application\Usecase\Delete\TemplateVariableDeleteAllowDecision;
+use Civi\Lughauth\Features\Template\TemplateVariable\Application\Usecase\Enable\TemplateVariableEnableAllowDecision;
+use Civi\Lughauth\Features\Template\TemplateVariable\Application\Usecase\Disable\TemplateVariableDisableAllowDecision;
 
 class TemplateVariablePlugin extends MicroPlugin
 {
@@ -55,6 +63,13 @@ class TemplateVariablePlugin extends MicroPlugin
     {
         $listener->registerListener(TemplateVariableRestrictFilterToVisibility::class, TenantAccessible::class);
         $listener->registerListener(TemplateVariableCollectNonEditableFields::class, FixTenantExcludingRoot::class);
+        $listener->registerListener(TemplateVariableCreateAllowDecision::class, TenantAdminAllow::class, 'checkCreate');
+        $listener->registerListener(TemplateVariableUpdateAllowDecision::class, TenantAdminAllow::class, 'checkUpdate');
+        $listener->registerListener(TemplateVariableListAllowDecision::class, TenantAdminAllow::class, 'checkList');
+        $listener->registerListener(TemplateVariableRetrieveAllowDecision::class, TenantAdminAllow::class, 'checkRetrieve');
+        $listener->registerListener(TemplateVariableDeleteAllowDecision::class, TenantAdminAllow::class, 'checkDelete');
+        $listener->registerListener(TemplateVariableEnableAllowDecision::class, TenantAdminAllow::class, 'checkEnable');
+        $listener->registerListener(TemplateVariableDisableAllowDecision::class, TenantAdminAllow::class, 'checkDisable');
         $listener->registerListener(TemplateVariableEnrichForUpdate::class, TenantFormula::class);
     }
     #[Override]

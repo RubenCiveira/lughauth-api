@@ -16,6 +16,7 @@ use Civi\Lughauth\Features\Notification\Message\Domain\MessageAttributes;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
 use Civi\Lughauth\Shared\Observability\TracerAwareTrait;
 use Civi\Lughauth\Features\Notification\Message\Application\Usecase\List\MessageListUsecase;
+use Civi\Lughauth\Shared\Value\PageLimit;
 use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
 
 class MessageListController
@@ -25,6 +26,7 @@ class MessageListController
 
     public function __construct(
         private readonly MessageListUsecase $listUsecase,
+        private readonly PageLimit $pageLimit,
     ) {
     }
     #[OA\Get(
@@ -43,13 +45,18 @@ class MessageListController
         $span = $this->startSpan("List Message");
         try {
             $params = $request->getQueryParams();
-            $limit = filter_var($params['limit'] ?? 100, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+            $limit = $this->pageLimit->limit($params['limit'] ?? null);
             if ($limit === false) {
                 $response->getBody()->write('{"error":"invalid_limit"}');
                 return $response->withStatus(400)->withHeader('Content-Type', 'application/json');
             }
+            $uids = $this->pageLimit->uids(isset($params['uids']) ? (string) $params['uids'] : null);
+            if ($uids === false) {
+                $response->getBody()->write('{"error":"too_many_uids"}');
+                return $response->withStatus(400)->withHeader('Content-Type', 'application/json');
+            }
             $filter = new MessageFilter(
-                uids: isset($params['uid']) ? [$params['uid']] : (isset($params['uids']) ? explode(',', $params['uids']) : null),
+                uids: isset($params['uid']) ? [$params['uid']] : $uids,
                 search: $params['search'] ?? null,
                 tenant: isset($params['tenant']) ? new TenantRef($params['tenant']) : null,
                 tenants: isset($params['tenants']) ? explode(",", $params['tenants']) : null,

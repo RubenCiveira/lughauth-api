@@ -22,6 +22,7 @@ use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
 use Civi\Lughauth\Shared\Observability\TracerAwareTrait;
 use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
 use Civi\Lughauth\Features\Identity\TenantLoginProvider\Domain\ValueObject\TenantLoginProviderProviderTypeVO;
+use Civi\Lughauth\Features\Identity\TenantLoginProvider\Domain\ValueObject\TenantLoginProviderPrivateKeyVO;
 use Civi\Lughauth\Features\Identity\TenantLoginProvider\Domain\ValueObject\TenantLoginProviderMetadataVO;
 use Civi\Lughauth\Features\Identity\TenantLoginProvider\Domain\ValueObject\TenantLoginProviderAccountLinkPolicyVO;
 use Civi\Lughauth\Features\Identity\TenantLoginProvider\Domain\ValueObject\TenantLoginProviderSamlIdpCertVO;
@@ -147,7 +148,7 @@ class TenantLoginProviderPdoConnector
                      new SqlParam(name: 'enabled', value: $entity->isEnabled(), type: SqlParam::BOOL),
                      new SqlParam(name: 'directAccess', value: $entity->isDirectAccess(), type: SqlParam::BOOL),
                      new SqlParam(name: 'publicKey', value: $entity->getPublicKey(), type: SqlParam::STR),
-                     new SqlParam(name: 'privateKey', value: $entity->getPrivateKey(), type: SqlParam::STR),
+                     new SqlParam(name: 'privateKey', value: $entity->getStoredPrivateKey(), type: SqlParam::STR),
                      new SqlParam(name: 'certificate', value: $entity->getCertificate(), type: SqlParam::TEXT),
                      new SqlParam(name: 'metadata', value: $entity->getMetadata(), type: SqlParam::STR),
                      new SqlParam(name: 'oidcScopes', value: $entity->getOidcScopes(), type: SqlParam::STR),
@@ -194,7 +195,7 @@ class TenantLoginProviderPdoConnector
                      new SqlParam(name: 'enabled', value: $update->isEnabled(), type: SqlParam::BOOL),
                      new SqlParam(name: 'directAccess', value: $update->isDirectAccess(), type: SqlParam::BOOL),
                      new SqlParam(name: 'publicKey', value: $update->getPublicKey(), type: SqlParam::STR),
-                     new SqlParam(name: 'privateKey', value: $update->getPrivateKey(), type: SqlParam::STR),
+                     new SqlParam(name: 'privateKey', value: $update->getStoredPrivateKey(), type: SqlParam::STR),
                      new SqlParam(name: 'certificate', value: $update->getCertificate(), type: SqlParam::TEXT),
                      new SqlParam(name: 'metadata', value: $update->getMetadata(), type: SqlParam::STR),
                      new SqlParam(name: 'oidcScopes', value: $update->getOidcScopes(), type: SqlParam::STR),
@@ -440,7 +441,7 @@ class TenantLoginProviderPdoConnector
             $enabled = isset($row['enabled']) ? !! $row['enabled'] : null;
             $directAccess = isset($row['direct_access']) ? !! $row['direct_access'] : null;
             $publicKey = $row['public_key'] ?? null;
-            $privateKey = $row['private_key'] ?? null;
+            $privateKey = isset($row['private_key']) && $row['private_key'] ? TenantLoginProviderPrivateKeyVO::fromStoredText($row['private_key']) : TenantLoginProviderPrivateKeyVO::empty();
             $certificate = $row['certificate'] ?? null;
             $metadata = isset($row['metadata']) && $row['metadata'] ? TenantLoginProviderMetadataVO::fromStored($row['metadata']) : TenantLoginProviderMetadataVO::empty();
             $oidcScopes = $row['oidc_scopes'] ?? null;

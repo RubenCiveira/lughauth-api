@@ -7,27 +7,36 @@ namespace Civi\Lughauth\Features\OAuth\UserInvitation\Infrastructure\Driver\Rest
 
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
+use Civi\Lughauth\Features\OAuth\UserInvitation\Application\InvitationNotFoundException;
+use Civi\Lughauth\Features\OAuth\UserInvitation\Application\Policy\ManagedTenant;
 use Civi\Lughauth\Features\OAuth\UserInvitation\Application\Usecase\Resend\InvitationResendUsecase;
 
+/**
+ * POST /api/{tenant}/invitations/{uid}/resend: an administrator of the tenant sends again one of its pending
+ * invitations, with a new token (OIDC-34).
+ */
 class InvitationResendController
 {
     public function __construct(
         private readonly InvitationResendUsecase $usecase,
+        private readonly ManagedTenant $managed,
     ) {
     }
 
     public function resend(ServerRequestInterface $_request, ResponseInterface $response, array $args): ResponseInterface
     {
-        $uid    = $args['uid'];
-        $tenant = $args['tenant'] ?? '';
-
+        $tenantName = (string) ($args['tenant'] ?? '');
+        $tenant = $this->managed->find($tenantName);
+        if ($tenant === null) {
+            return InvitationJson::forbidden($response);
+        }
         try {
-            $this->usecase->resend($uid, $tenant);
+            $this->usecase->resend((string) $args['uid'], $tenantName, $tenant->uid() ?? '');
             return $response->withStatus(204);
+        } catch (InvitationNotFoundException $e) {
+            return InvitationJson::error($response, 404, 'not_found', $e->getMessage());
         } catch (\DomainException $e) {
-            $body = json_encode(['error' => $e->getMessage()]);
-            $response->getBody()->write($body !== false ? $body : '{}');
-            return $response->withStatus(422)->withHeader('Content-Type', 'application/json');
+            return InvitationJson::error($response, 422, $e->getMessage());
         }
     }
 }

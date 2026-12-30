@@ -399,7 +399,8 @@ class OAuthPlugin extends MicroPlugin
 
         $collector->post('/api/access/dcr-initial-access-tokens/~/issue', [InitialAccessTokenIssueController::class, 'issue']);
 
-        $collector->group('/api/access/invitations', function (RouteCollectorProxy $group) {
+        // Only an administrator of the tenant of the route (or a root administrator) manages its invitations (OIDC-34)
+        $collector->group('/api/{tenant}/invitations', function (RouteCollectorProxy $group) {
             $group->post('', [InvitationCreateController::class, 'create']);
             $group->delete('/{uid}', [InvitationCancelController::class, 'cancel']);
             $group->post('/{uid}/resend', [InvitationResendController::class, 'resend']);

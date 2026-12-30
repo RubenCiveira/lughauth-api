@@ -1,3 +1,6 @@
+-- liquibase formatted sql
+
+-- changeset auto.generated:1825492372-1
 -- The model moved users and tenants to identity_user / identity_tenant: drop the foreign keys
 -- that still point at access_user / access_tenant before they are re-created below.
 ALTER TABLE access_dcr_initial_access_token DROP FOREIGN KEY FK_ACCESS_DCR_INITIAL_ACCESS_TOKEN_TENANT;
@@ -11,9 +14,6 @@ ALTER TABLE access_user_role_assignment DROP FOREIGN KEY FK_ACCESS_USER_ROLE_ASS
 ALTER TABLE access_user_webauthn_credential DROP FOREIGN KEY FK_ACCESS_USER_WEBAUTHN_CREDENTIAL_USER;
 ALTER TABLE notification_message DROP FOREIGN KEY FK_NOTIFICATION_MESSAGE_TENANT;
 ALTER TABLE notification_smtp_outbound_config DROP FOREIGN KEY FK_NOTIFICATION_SMTP_OUTBOUND_CONFIG_TENANT;
--- liquibase formatted sql
-
--- changeset auto.generated:1825492372-1
 CREATE TABLE access_oauth_client (uid VARCHAR(255) NOT NULL, version INT NOT NULL, allow_all_scopes BIT DEFAULT 0 NULL, authorization_details_types LONGTEXT NULL, authorization_signed_response_alg VARCHAR(255) NULL, backchannel_client_notification_endpoint VARCHAR(255) NULL, backchannel_logout_session_required BIT DEFAULT 0 NULL, backchannel_logout_uri VARCHAR(255) NULL, backchannel_token_delivery_mode VARCHAR(255) NULL, client_credentials_scopes LONGTEXT NULL, client_credentials_token_ttl_seconds INT NOT NULL, client_name VARCHAR(255) NULL, client_uri VARCHAR(255) NULL, code VARCHAR(255) NOT NULL, default_acr_values VARCHAR(255) NULL, default_max_age INT DEFAULT NULL NULL, dpop_bound_access_tokens BIT NOT NULL, dynamically_registered BIT DEFAULT 0 NULL, enabled BIT NOT NULL, frontchannel_logout_session_required BIT DEFAULT 0 NULL, frontchannel_logout_uri VARCHAR(255) NULL, grant_types_json LONGTEXT NULL, id_token_encrypted_response_alg VARCHAR(255) NULL, id_token_encrypted_response_enc VARCHAR(255) NULL, id_token_signed_response_alg VARCHAR(255) NULL, introspection_allowed BIT NOT NULL, jwks_json LONGTEXT NULL, jwks_uri LONGTEXT NULL, logo_uri VARCHAR(255) NULL, policy_uri VARCHAR(255) NULL, registered_at timestamp DEFAULT NULL NULL, registration_access_token VARCHAR(255) NULL, request_object_signing_alg VARCHAR(255) NULL, require_pkce BIT NOT NULL, require_pushed_authorization_requests BIT NOT NULL, response_types_json LONGTEXT NULL, secret_oauth VARCHAR(255) NULL, sector_identifier_uri VARCHAR(255) NULL, subject_type VARCHAR(255) NOT NULL, tls_client_auth_subject_dn VARCHAR(255) NULL, tls_client_certificate_bound_access_tokens BIT NOT NULL, token_endpoint_auth_method VARCHAR(255) NOT NULL, token_endpoint_auth_signing_alg VARCHAR(255) NULL, tos_uri VARCHAR(255) NULL, userinfo_encrypted_response_alg VARCHAR(255) NULL, userinfo_encrypted_response_enc VARCHAR(255) NULL, userinfo_signed_response_alg VARCHAR(255) NULL, tenant VARCHAR(255) NULL, CONSTRAINT PK_ACCESS_OAUTH_CLIENT PRIMARY KEY (uid));
 
 -- changeset auto.generated:1825492372-2

@@ -26,6 +26,12 @@ use Civi\Lughauth\Features\Template\TemplateVersion\Infrastructure\Driven\Templa
 use Civi\Lughauth\Features\Template\TemplateVersion\Infrastructure\Driven\TemplateVersionCommandRepositoryAdapter;
 use Civi\Lughauth\Features\Template\TemplateVersion\Domain\Gateway\TemplateVersionQueryRepositoryGateway;
 use Civi\Lughauth\Features\Template\TemplateVersion\Domain\Gateway\TemplateVersionCommandRepositoryGateway;
+use Civi\Lughauth\Features\Template\TemplateVersion\Application\Policy\Allow\TenantAdminAllow;
+use Civi\Lughauth\Features\Template\TemplateVersion\Application\Usecase\Create\TemplateVersionCreateAllowDecision;
+use Civi\Lughauth\Features\Template\TemplateVersion\Application\Usecase\Update\TemplateVersionUpdateAllowDecision;
+use Civi\Lughauth\Features\Template\TemplateVersion\Application\Usecase\List\TemplateVersionListAllowDecision;
+use Civi\Lughauth\Features\Template\TemplateVersion\Application\Usecase\Retrieve\TemplateVersionRetrieveAllowDecision;
+use Civi\Lughauth\Features\Template\TemplateVersion\Application\Usecase\Delete\TemplateVersionDeleteAllowDecision;
 
 class TemplateVersionPlugin extends MicroPlugin
 {
@@ -48,6 +54,11 @@ class TemplateVersionPlugin extends MicroPlugin
     public function registerEvents(EventListenersRegistrarInterface $listener): void
     {
         $listener->registerListener(TemplateVersionRestrictFilterToVisibility::class, TenantAccessible::class);
+        $listener->registerListener(TemplateVersionCreateAllowDecision::class, TenantAdminAllow::class, 'checkCreate');
+        $listener->registerListener(TemplateVersionUpdateAllowDecision::class, TenantAdminAllow::class, 'checkUpdate');
+        $listener->registerListener(TemplateVersionListAllowDecision::class, TenantAdminAllow::class, 'checkList');
+        $listener->registerListener(TemplateVersionRetrieveAllowDecision::class, TenantAdminAllow::class, 'checkRetrieve');
+        $listener->registerListener(TemplateVersionDeleteAllowDecision::class, TenantAdminAllow::class, 'checkDelete');
     }
     #[Override]
     public function registerStartup(StartupProcessor $processor): void

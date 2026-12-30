@@ -12,6 +12,9 @@ use Slim\Psr7\Factory\ServerRequestFactory;
 use Slim\Psr7\Response;
 use Symfony\Component\Translation\Translator;
 use Civi\Lughauth\Features\Identity\Tenant\Domain\Gateway\TenantQueryRepositoryGateway;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\Tenant;
+use Civi\Lughauth\Features\OAuth\UserInvitation\Application\Policy\ProfileInvitationRights;
+use Civi\Lughauth\Features\OAuth\UserInvitation\Application\Usecase\Create\InvitationCreateResult;
 use Civi\Lughauth\Features\Identity\User\Domain\Gateway\UserQueryRepositoryGateway;
 use Civi\Lughauth\Features\OAuth\Authentication\Application\SessionManager;
 use Civi\Lughauth\Features\OAuth\Authentication\Domain\AuthenticationResult;
@@ -50,6 +53,7 @@ use Civi\Lughauth\Features\OAuth\Profile\Infrastructure\Driver\Html\ProfileHtml;
 use Civi\Lughauth\Features\OAuth\Session\Domain\SessionInfo;
 use Civi\Lughauth\Features\OAuth\Theme\Application\DecorateHtml;
 use Civi\Lughauth\Features\OAuth\TokenSecurity\Domain\Gateway\TokenSigner;
+use Civi\Lughauth\Features\OAuth\UserInvitation\Application\Usecase\Create\InvitationCreateParams;
 use Civi\Lughauth\Features\OAuth\UserInvitation\Application\Usecase\Create\InvitationCreateUsecase;
 use Civi\Lughauth\Features\OAuth\WebAuthn\Infrastructure\Driver\WebAuthnRelyingParty;
 use Civi\Lughauth\Shared\Context;
@@ -121,6 +125,7 @@ final class ProfileHtmlUnitTest extends TestCase
             'passkeyPolicy' => $this->createMock(WebAuthnRelyingParty::class),
             'csrf' => new ProfileCsrf($context),
             'reauth' => $this->createMock(ProfileReauthentication::class),
+            'inviteRights' => $this->createMock(ProfileInvitationRights::class),
         ];
     }
 
@@ -154,6 +159,7 @@ final class ProfileHtmlUnitTest extends TestCase
 
     public function testTheViewLinksEverySectionAndReturnsToTheApplicationOfTheSession(): void
     {
+        $this->deps['inviteRights']->method('of')->willReturn(ProfileInvitationRights::ADMIN);
         $this->deps['passkeyPolicy']->expects($this->once())->method('isEnabled')->with('acme')->willReturn(true);
         $this->deps['clientStore']->expects($this->once())->method('defaultRedirectUri')->with('acme', 'app')->willReturn('https://app.example/');
         $this->deps['backLink']->method('accept')->willReturn(null);
@@ -428,8 +434,65 @@ final class ProfileHtmlUnitTest extends TestCase
         $this->assertFalse($response->hasHeader('Set-Cookie'));
     }
 
+    public function testTheViewHidesTheInviteEntryFromWhoCannotInvite(): void
+    {
+        $this->deps['inviteRights']->method('of')->willReturn(null);
+        $this->deps['viewPanel']->expects($this->once())->method('render')
+            ->with(
+                $this->anything(),
+                $this->anything(),
+                $this->anything(),
+                $this->anything(),
+                $this->anything(),
+                $this->anything(),
+                $this->anything(),
+                $this->anything(),
+                $this->anything(),
+                $this->anything(),
+                $this->isArray(),
+                null
+            )
+            ->willReturn('VIEW');
+
+        $this->profile()->view($this->get(), new Response(), ['tenant' => 'acme']);
+    }
+
+    public function testWhoCannotInviteGetsNeitherTheFormNorTheInvitation(): void
+    {
+        $this->deps['inviteRights']->method('of')->willReturn(null);
+        $this->deps['inviteUsecase']->expects($this->never())->method('create');
+
+        $form = $this->profile()->invite($this->get(), new Response(), ['tenant' => 'acme']);
+        $sent = $this->profile()->sendInvite($this->post(['email' => 'bob@example.com']), new Response(), ['tenant' => 'acme']);
+
+        $this->assertSame(403, $form->getStatusCode());
+        $this->assertSame(403, $sent->getStatusCode());
+    }
+
+    public function testAnInvitationOfAnAdministratorIsApprovedAndOneOfAUserGoesThroughTheRegistrationApproval(): void
+    {
+        $tenant = $this->createMock(Tenant::class);
+        $tenant->method('uid')->willReturn('t-acme');
+        $this->deps['tenantGateway']->method('findOneByName')->willReturnCallback(fn (string $name): ?Tenant => $name === 'acme' ? $tenant : null);
+        $this->deps['inviteRights']->method('of')->willReturnOnConsecutiveCalls(ProfileInvitationRights::ADMIN, ProfileInvitationRights::USER);
+        $sent = [];
+        $this->deps['inviteUsecase']->expects($this->exactly(2))->method('create')
+            ->willReturnCallback(function (InvitationCreateParams $params) use (&$sent): InvitationCreateResult {
+                $sent[] = $params;
+                return new InvitationCreateResult("inv-" . count($sent), new \DateTimeImmutable("+7 days"));
+            });
+
+        $this->profile()->sendInvite($this->post(['email' => 'bob@example.com']), new Response(), ['tenant' => 'acme']);
+        $this->profile()->sendInvite($this->post(['email' => 'eve@example.com']), new Response(), ['tenant' => 'acme']);
+
+        $this->assertSame('t-acme', $sent[0]->tenantId);
+        $this->assertFalse(ProfileInvitationRights::approvedAsRegistration($sent[0]->metadataJson));
+        $this->assertTrue(ProfileInvitationRights::approvedAsRegistration($sent[1]->metadataJson));
+    }
+
     public function testAnInvitationNeedsAnEmail(): void
     {
+        $this->deps['inviteRights']->method('of')->willReturn(ProfileInvitationRights::ADMIN);
         $this->deps['inviteUsecase']->expects($this->never())->method('create');
 
         $response = $this->profile()->sendInvite($this->post(['email' => ' ']), new Response(), ['tenant' => 'acme']);
@@ -440,7 +503,8 @@ final class ProfileHtmlUnitTest extends TestCase
 
     public function testAnInvitationToAnUnknownTenantIsRejected(): void
     {
-        $this->deps['tenantGateway']->method('findOneByDomain')->willReturn(null);
+        $this->deps['inviteRights']->method('of')->willReturn(ProfileInvitationRights::ADMIN);
+        $this->deps['tenantGateway']->method('findOneByName')->willReturn(null);
         $this->deps['inviteUsecase']->expects($this->never())->method('create');
 
         $response = $this->profile()->sendInvite($this->post(['email' => 'bob@example.com']), new Response(), ['tenant' => 'acme']);

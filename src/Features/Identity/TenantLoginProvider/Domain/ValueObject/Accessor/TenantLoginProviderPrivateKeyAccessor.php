@@ -6,6 +6,7 @@ declare(strict_types=1);
 namespace Civi\Lughauth\Features\Identity\TenantLoginProvider\Domain\ValueObject\Accessor;
 
 use Civi\Lughauth\Features\Identity\TenantLoginProvider\Domain\ValueObject\TenantLoginProviderPrivateKeyVO;
+use Civi\Lughauth\Shared\Security\ReversibleSecretStorage;
 
 trait TenantLoginProviderPrivateKeyAccessor
 {
@@ -17,6 +18,18 @@ trait TenantLoginProviderPrivateKeyAccessor
     public function privateKey(): ?TenantLoginProviderPrivateKeyVO
     {
         return $this->_privateKey;
+    }
+    public function getStoredPrivateKey(): ?string
+    {
+        return $this->_privateKey?->storedValue();
+    }
+    public function getPlainPrivateKey(ReversibleSecretStorage $storage): ?string
+    {
+        return $this->_privateKey?->plainValueWith($storage, (string) $this->uid());
+    }
+    public function privateKeyNeedsReseal(ReversibleSecretStorage $storage): bool
+    {
+        return true === $this->_privateKey?->needsReseal($storage);
     }
     public function isPrivateKeyChanged(?self $original = null): bool
     {

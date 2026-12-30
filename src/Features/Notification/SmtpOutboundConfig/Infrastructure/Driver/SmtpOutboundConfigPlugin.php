@@ -30,6 +30,12 @@ use Civi\Lughauth\Features\Notification\SmtpOutboundConfig\Domain\Gateway\SmtpOu
 use Civi\Lughauth\Features\Notification\SmtpOutboundConfig\Domain\Gateway\SmtpOutboundConfigCommandRepositoryGateway;
 use Civi\Lughauth\Features\Notification\SmtpOutboundConfig\Application\Service\Visibility\SmtpOutboundConfigEnrichForUpdate;
 use Civi\Lughauth\Features\Notification\SmtpOutboundConfig\Application\Policy\Formula\TenantFormula;
+use Civi\Lughauth\Features\Notification\SmtpOutboundConfig\Application\Policy\Allow\TenantAdminAllow;
+use Civi\Lughauth\Features\Notification\SmtpOutboundConfig\Application\Usecase\Create\SmtpOutboundConfigCreateAllowDecision;
+use Civi\Lughauth\Features\Notification\SmtpOutboundConfig\Application\Usecase\Update\SmtpOutboundConfigUpdateAllowDecision;
+use Civi\Lughauth\Features\Notification\SmtpOutboundConfig\Application\Usecase\List\SmtpOutboundConfigListAllowDecision;
+use Civi\Lughauth\Features\Notification\SmtpOutboundConfig\Application\Usecase\Retrieve\SmtpOutboundConfigRetrieveAllowDecision;
+use Civi\Lughauth\Features\Notification\SmtpOutboundConfig\Application\Usecase\Delete\SmtpOutboundConfigDeleteAllowDecision;
 
 class SmtpOutboundConfigPlugin extends MicroPlugin
 {
@@ -53,6 +59,11 @@ class SmtpOutboundConfigPlugin extends MicroPlugin
     {
         $listener->registerListener(SmtpOutboundConfigRestrictFilterToVisibility::class, TenantAccessible::class);
         $listener->registerListener(SmtpOutboundConfigCollectNonEditableFields::class, FixTenantExcludingRoot::class);
+        $listener->registerListener(SmtpOutboundConfigCreateAllowDecision::class, TenantAdminAllow::class, 'checkCreate');
+        $listener->registerListener(SmtpOutboundConfigUpdateAllowDecision::class, TenantAdminAllow::class, 'checkUpdate');
+        $listener->registerListener(SmtpOutboundConfigListAllowDecision::class, TenantAdminAllow::class, 'checkList');
+        $listener->registerListener(SmtpOutboundConfigRetrieveAllowDecision::class, TenantAdminAllow::class, 'checkRetrieve');
+        $listener->registerListener(SmtpOutboundConfigDeleteAllowDecision::class, TenantAdminAllow::class, 'checkDelete');
         $listener->registerListener(SmtpOutboundConfigEnrichForUpdate::class, TenantFormula::class);
     }
     #[Override]

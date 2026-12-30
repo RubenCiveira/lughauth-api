@@ -23,6 +23,12 @@ class DcrInitialAccessTokenDeleteAllowDecision extends AllowDecision
     }
 
     #[Override]
+    public function coveredByModel(): bool
+    {
+        return true;
+    }
+
+    #[Override]
     public function resourceName(): string
     {
         return "dcr-initial-access-token";

@@ -150,4 +150,51 @@ final class AllowListenerUnitTest extends TestCase
         $this->assertFalse($outsideDev->isAllowed());
         $this->assertFalse($tenantAdmin->isAllowed());
     }
+
+    /**
+     * The listener tells the handler whether the model covers the action, and says why it denies (MAE-01).
+     */
+    public function testInvokePassesTheCoverageOfTheModel(): void
+    {
+        $context = $this->createMock(Context::class);
+        $context->method('getIdentity')->willReturn(Identity::from(false));
+        $handler = $this->createMock(Handler::class);
+        $handler->method('mode')->willReturn(Handler::MODEL);
+        $handler->method('allow')->willReturnCallback(
+            fn (Identity $user, string $resource, string $action, bool $covered = false) => $covered
+        );
+        $listener = new AllowListener($context, $handler);
+        $covered = new class (Allow::allowed('read')) extends AllowDecision {
+            public function actionName(): string
+            {
+                return 'read';
+            }
+
+            public function resourceName(): string
+            {
+                return 'users';
+            }
+
+            public function coveredByModel(): bool
+            {
+                return true;
+            }
+        };
+        $uncovered = new class (Allow::allowed('read')) extends AllowDecision {
+            public function actionName(): string
+            {
+                return 'read';
+            }
+
+            public function resourceName(): string
+            {
+                return 'users';
+            }
+        };
+
+        $this->assertTrue($listener($covered)->isAllowed());
+        $denied = $listener($uncovered);
+        $this->assertFalse($denied->isAllowed());
+        $this->assertSame('No rule of the model allows read on users', $denied->getAllow()->reason);
+    }
 }

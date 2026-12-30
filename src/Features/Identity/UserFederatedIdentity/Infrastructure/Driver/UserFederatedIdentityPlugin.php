@@ -26,6 +26,12 @@ use Civi\Lughauth\Features\Identity\UserFederatedIdentity\Infrastructure\Driven\
 use Civi\Lughauth\Features\Identity\UserFederatedIdentity\Infrastructure\Driven\UserFederatedIdentityCommandRepositoryAdapter;
 use Civi\Lughauth\Features\Identity\UserFederatedIdentity\Domain\Gateway\UserFederatedIdentityQueryRepositoryGateway;
 use Civi\Lughauth\Features\Identity\UserFederatedIdentity\Domain\Gateway\UserFederatedIdentityCommandRepositoryGateway;
+use Civi\Lughauth\Features\Identity\UserFederatedIdentity\Application\Policy\Allow\TenantAdminAllow;
+use Civi\Lughauth\Features\Identity\UserFederatedIdentity\Application\Usecase\Create\UserFederatedIdentityCreateAllowDecision;
+use Civi\Lughauth\Features\Identity\UserFederatedIdentity\Application\Usecase\Update\UserFederatedIdentityUpdateAllowDecision;
+use Civi\Lughauth\Features\Identity\UserFederatedIdentity\Application\Usecase\List\UserFederatedIdentityListAllowDecision;
+use Civi\Lughauth\Features\Identity\UserFederatedIdentity\Application\Usecase\Retrieve\UserFederatedIdentityRetrieveAllowDecision;
+use Civi\Lughauth\Features\Identity\UserFederatedIdentity\Application\Usecase\Delete\UserFederatedIdentityDeleteAllowDecision;
 
 class UserFederatedIdentityPlugin extends MicroPlugin
 {
@@ -48,6 +54,11 @@ class UserFederatedIdentityPlugin extends MicroPlugin
     public function registerEvents(EventListenersRegistrarInterface $listener): void
     {
         $listener->registerListener(UserFederatedIdentityRestrictFilterToVisibility::class, TenantAccessible::class);
+        $listener->registerListener(UserFederatedIdentityCreateAllowDecision::class, TenantAdminAllow::class, 'checkCreate');
+        $listener->registerListener(UserFederatedIdentityUpdateAllowDecision::class, TenantAdminAllow::class, 'checkUpdate');
+        $listener->registerListener(UserFederatedIdentityListAllowDecision::class, TenantAdminAllow::class, 'checkList');
+        $listener->registerListener(UserFederatedIdentityRetrieveAllowDecision::class, TenantAdminAllow::class, 'checkRetrieve');
+        $listener->registerListener(UserFederatedIdentityDeleteAllowDecision::class, TenantAdminAllow::class, 'checkDelete');
     }
     #[Override]
     public function registerStartup(StartupProcessor $processor): void

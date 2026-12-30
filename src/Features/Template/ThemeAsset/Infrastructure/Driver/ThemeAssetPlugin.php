@@ -29,6 +29,15 @@ use Civi\Lughauth\Features\Template\ThemeAsset\Infrastructure\Driven\ThemeAssetQ
 use Civi\Lughauth\Features\Template\ThemeAsset\Infrastructure\Driven\ThemeAssetCommandRepositoryAdapter;
 use Civi\Lughauth\Features\Template\ThemeAsset\Domain\Gateway\ThemeAssetQueryRepositoryGateway;
 use Civi\Lughauth\Features\Template\ThemeAsset\Domain\Gateway\ThemeAssetCommandRepositoryGateway;
+use Civi\Lughauth\Features\Template\ThemeAsset\Application\Policy\Allow\TenantAdminAllow;
+use Civi\Lughauth\Features\Template\ThemeAsset\Application\Usecase\Create\ThemeAssetCreateAllowDecision;
+use Civi\Lughauth\Features\Template\ThemeAsset\Application\Usecase\Update\ThemeAssetUpdateAllowDecision;
+use Civi\Lughauth\Features\Template\ThemeAsset\Application\Usecase\List\ThemeAssetListAllowDecision;
+use Civi\Lughauth\Features\Template\ThemeAsset\Application\Usecase\Retrieve\ThemeAssetRetrieveAllowDecision;
+use Civi\Lughauth\Features\Template\ThemeAsset\Application\Usecase\Delete\ThemeAssetDeleteAllowDecision;
+use Civi\Lughauth\Features\Template\ThemeAsset\Application\Usecase\UploadContent\ThemeAssetUploadContentAllowDecision;
+use Civi\Lughauth\Features\Template\ThemeAsset\Application\Usecase\Enable\ThemeAssetEnableAllowDecision;
+use Civi\Lughauth\Features\Template\ThemeAsset\Application\Usecase\Disable\ThemeAssetDisableAllowDecision;
 
 class ThemeAssetPlugin extends MicroPlugin
 {
@@ -51,6 +60,14 @@ class ThemeAssetPlugin extends MicroPlugin
     public function registerEvents(EventListenersRegistrarInterface $listener): void
     {
         $listener->registerListener(ThemeAssetRestrictFilterToVisibility::class, TenantAccessible::class);
+        $listener->registerListener(ThemeAssetCreateAllowDecision::class, TenantAdminAllow::class, 'checkCreate');
+        $listener->registerListener(ThemeAssetUpdateAllowDecision::class, TenantAdminAllow::class, 'checkUpdate');
+        $listener->registerListener(ThemeAssetListAllowDecision::class, TenantAdminAllow::class, 'checkList');
+        $listener->registerListener(ThemeAssetRetrieveAllowDecision::class, TenantAdminAllow::class, 'checkRetrieve');
+        $listener->registerListener(ThemeAssetDeleteAllowDecision::class, TenantAdminAllow::class, 'checkDelete');
+        $listener->registerListener(ThemeAssetUploadContentAllowDecision::class, TenantAdminAllow::class, 'checkUploadContent');
+        $listener->registerListener(ThemeAssetEnableAllowDecision::class, TenantAdminAllow::class, 'checkEnable');
+        $listener->registerListener(ThemeAssetDisableAllowDecision::class, TenantAdminAllow::class, 'checkDisable');
     }
     #[Override]
     public function registerStartup(StartupProcessor $processor): void

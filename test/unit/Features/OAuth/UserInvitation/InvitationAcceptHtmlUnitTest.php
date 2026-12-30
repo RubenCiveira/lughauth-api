@@ -37,6 +37,28 @@ final class InvitationAcceptHtmlUnitTest extends TestCase
         self::assertStringNotContainsString('attacker.example', $html);
     }
 
+    public function testAnAccountWaitingForApprovalGetsNoSessionNorRedirect(): void
+    {
+        $usecase = $this->createStub(InvitationAcceptUsecase::class);
+        $usecase->method('accept')->willReturn(new InvitationAcceptResult('user@example.com', null, pendingApproval: true));
+        $cookies = $this->createMock(OidcCookieManager::class);
+        $cookies->expects(self::never())->method('authenticatedSessionCookie');
+        $decorator = $this->createStub(DecorateHtml::class);
+        $decorator->method('getFullPage')->willReturnCallback(
+            static fn (RequestInterface $request, string $title, string $innerContent): string => $innerContent
+        );
+        $controller = new InvitationAcceptHtml($usecase, $decorator, $cookies, $this->createStub(Context::class), $this->createStub(ClientStoreGateway::class));
+        $request = (new ServerRequestFactory())
+            ->createServerRequest('POST', '/oauth/openid/main/invitation/accept')
+            ->withParsedBody(['token' => 't', 'password' => 'p', 'client_id' => 'lughauth-ui', 'redirect_uri' => 'https://app.example.com/']);
+
+        $response = $controller->accept($request, new Response(200), ['tenant' => 'main']);
+
+        self::assertSame(200, $response->getStatusCode());
+        self::assertFalse($response->hasHeader('Location'));
+        self::assertStringContainsString('An administrator has to approve it', (string) $response->getBody());
+    }
+
     private function acceptInvitation(bool $registered): string
     {
         $redirect = $registered

@@ -8,11 +8,13 @@ namespace Civi\Lughauth\Features\Identity\TenantLoginProvider\Infrastructure\Dri
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Throwable;
+use InvalidArgumentException;
 use Civi\Lughauth\Shared\Context;
 use Civi\Lughauth\Shared\Security\MagicLinkService;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
 use Civi\Lughauth\Shared\Value\StreamResource;
 use Civi\Lughauth\Shared\Value\UploadBinaryContent;
+use Civi\Lughauth\Shared\Value\UploadLimit;
 use Civi\Lughauth\Features\Identity\TenantLoginProvider\Application\Usecase\UploadMetadata\TenantLoginProviderUploadMetadataUsecase;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
 use Civi\Lughauth\Shared\Observability\TracerAwareTrait;
@@ -25,6 +27,7 @@ class TenantLoginProviderTempMetadataUploadController
     public function __construct(
         private readonly Context $context,
         private readonly MagicLinkService $links,
+        private readonly UploadLimit $uploadLimit,
         private readonly TenantLoginProviderUploadMetadataUsecase $uploadUsecase,
     ) {
     }
@@ -33,7 +36,14 @@ class TenantLoginProviderTempMetadataUploadController
         $this->logDebug("Upload temp file for Tenant login provider");
         $span = $this->startSpan("Upload temp file for Tenant login provider");
         try {
-            $result = $this->uploadUsecase->temporalStore(UploadBinaryContent::fromUpload($request, 'file'));
+            try {
+                $upload = UploadBinaryContent::fromUpload($request, 'file');
+            } catch (InvalidArgumentException $invalid) {
+                $response->getBody()->write((string) json_encode(['error' => 'invalid_upload', 'message' => $invalid->getMessage()]));
+                return $response->withStatus(400)->withHeader('Content-Type', 'application/json');
+            }
+            $this->uploadLimit->checkReceived($upload);
+            $result = $this->uploadUsecase->temporalStore($upload);
             $response->getBody()->write($this->urlForTemporalMetadata($request, $result));
             return $response->withStatus(200)
                   ->withHeader('Content-Type', 'text/plain');
@@ -51,10 +61,12 @@ class TenantLoginProviderTempMetadataUploadController
         try {
             $body = $request->getParsedBody();
             $body = is_array($body) ? $body : [];
+            $size = isset($body['size']) ? (int) $body['size'] : null;
+            $this->uploadLimit->checkDeclared($size);
             $ticket = $this->uploadUsecase->requestTemporal(
                 (string) ($body['name'] ?? ''),
                 (string) ($body['contentType'] ?? ''),
-                isset($body['size']) ? (int) $body['size'] : null
+                $size
             );
             $key = $ticket->key->key;
             $encoded = json_encode([
@@ -89,7 +101,7 @@ class TenantLoginProviderTempMetadataUploadController
                 throw new NotFoundException('-');
             }
             rewind($stream);
-            $this->uploadUsecase->receiveTemporal(base64_decode($query['temp']), $stream);
+            $this->uploadUsecase->receiveTemporal(base64_decode($query['temp']), $this->uploadLimit->bounded($stream));
             return $response->withStatus(204);
         } catch (Throwable $ex) {
             $span->recordException($ex);

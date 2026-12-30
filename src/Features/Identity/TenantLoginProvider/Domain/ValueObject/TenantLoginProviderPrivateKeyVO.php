@@ -5,12 +5,56 @@ declare(strict_types=1);
 
 namespace Civi\Lughauth\Features\Identity\TenantLoginProvider\Domain\ValueObject;
 
+use InvalidArgumentException;
+use Civi\Lughauth\Shared\Security\ReversibleSecretStorage;
 use Civi\Lughauth\Shared\Value\Validation\ConstraintFailList;
 use Civi\Lughauth\Shared\Value\Validation\ConstraintFail;
 use Civi\Lughauth\Shared\Value\Validation\Rule\Length;
 
 class TenantLoginProviderPrivateKeyVO
 {
+    /**
+     * Context bound to the sealed value: module.entity.field
+     */
+    private const string CONTEXT = 'identity.tenant_login_provider.private_key';
+
+    /**
+     * Builds the value from the column content.
+     */
+    public static function fromStoredText(?string $value): TenantLoginProviderPrivateKeyVO
+    {
+        return $value ? self::from($value) : self::empty();
+    }
+    public static function fromPlainText(ReversibleSecretStorage $storage, string $owner, string $value): TenantLoginProviderPrivateKeyVO
+    {
+        $errorsList = new ConstraintFailList();
+        $candidate = self::tryFromPlainText($storage, $owner, $value, $errorsList);
+        if ($errorsList->hasErrors()) {
+            throw $errorsList->asConstraintException();
+        }
+        \assert($candidate instanceof TenantLoginProviderPrivateKeyVO);
+        return $candidate;
+    }
+    public static function tryFromPlainText(ReversibleSecretStorage $storage, string $owner, string $value, ConstraintFailList $list): ?TenantLoginProviderPrivateKeyVO
+    {
+        // The rules are checked against the plain text, never against the protected value
+        $valid = true;
+        foreach (self::rules() as $rule) {
+            if ($fail = $rule->check($value)) {
+                $list->add(ConstraintFail::fromRuleFail('privateKey', $fail));
+                $valid = false;
+            }
+        }
+        return $valid ? new TenantLoginProviderPrivateKeyVO($storage->seal($value, self::context($owner))) : null;
+    }
+    private static function isSealed(string $value): bool
+    {
+        return str_starts_with($value, ReversibleSecretStorage::SEALED_PREFIX);
+    }
+    private static function context(string $owner): string
+    {
+        return self::CONTEXT . '#' . $owner;
+    }
     public static function empty(): TenantLoginProviderPrivateKeyVO
     {
         return new TenantLoginProviderPrivateKeyVO(null);
@@ -25,17 +69,10 @@ class TenantLoginProviderPrivateKeyVO
             // If is a ValueObject, its already validated... nothing to append
             return $value;
         } elseif (!$value) {
-            return new TenantLoginProviderPrivateKeyVO($value);
+            return new TenantLoginProviderPrivateKeyVO(null);
         } elseif (is_string($value)) {
-            // If is a ValueObject, we need to append all the errors for the context
-            $valid = true;
-            foreach (self::rules() as $rule) {
-                if ($fail = $rule->check($value)) {
-                    $list->add(ConstraintFail::fromRuleFail('privateKey', $fail));
-                    $valid = false;
-                }
-            }
-            return $valid ? new TenantLoginProviderPrivateKeyVO($value) : null;
+            // A string is the stored (protected) value: the rules only apply to the plain text
+            return new TenantLoginProviderPrivateKeyVO($value);
         } else {
             $list->add(new ConstraintFail('wrong_type', ['privateKey'], [$value], ['string']));
             return null;
@@ -69,13 +106,39 @@ class TenantLoginProviderPrivateKeyVO
     private function __construct(
         private readonly ?string $privateKey
     ) {
-    }
-    public function value(): ?string
-    {
-        return $this->privateKey;
+        if (null !== $this->privateKey && !self::isSealed($this->privateKey)) {
+            throw new InvalidArgumentException('privateKey is not a valid sealed text');
+        }
     }
     public function equals(?TenantLoginProviderPrivateKeyVO $other): bool
     {
-        return $this->value() == $other?->value();
+        if (null === $other) {
+            return false;
+        }
+        return null === $this->privateKey || null === $other->privateKey
+          ? $this->privateKey === $other->privateKey
+          : hash_equals($this->privateKey, $other->privateKey);
+    }
+    public function value(): ?string
+    {
+        return null !== $this->privateKey ? "****" . substr($this->privateKey, -2) : null;
+    }
+    /**
+     * The content to persist on the column.
+     */
+    public function storedValue(): ?string
+    {
+        return $this->privateKey;
+    }
+    /**
+     * @param string $owner The identifier of the entity that owns the value (it is part of the sealed context).
+     */
+    public function plainValueWith(ReversibleSecretStorage $storage, string $owner): ?string
+    {
+        return null === $this->privateKey ? null : $storage->open($this->privateKey, self::context($owner));
+    }
+    public function needsReseal(ReversibleSecretStorage $storage): bool
+    {
+        return null !== $this->privateKey && $storage->needsReseal($this->privateKey);
     }
 }

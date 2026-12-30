@@ -91,6 +91,14 @@ class Identity implements \JsonSerializable
         return $this->anonymous;
     }
 
+    /**
+     * Whether the identity is not anonymous (isAuthenticated() of the <allow> rules).
+     */
+    public function isAuthenticated(): bool
+    {
+        return !$this->anonymous;
+    }
+
     public function getAuthScope(): string
     {
         return $this->authScope;

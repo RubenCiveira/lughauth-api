@@ -46,7 +46,7 @@ class IsSelfUserAllow
         try {
             $identity = $this->context->getIdentity();
             if ($proposal->isAllowed()) {
-                if (!$proposal->getUser()->uid() == $identity->getUid()) {
+                if (!($proposal->getUser()->uid() == $identity->getUid())) {
                     $proposal->deny('Disabled if not IsSelfUser');
                 }
             }

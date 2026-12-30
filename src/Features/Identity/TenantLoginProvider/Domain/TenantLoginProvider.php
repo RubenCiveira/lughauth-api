@@ -214,7 +214,6 @@ class TenantLoginProvider extends TenantLoginProviderRef
         $data['enabled'] = $this->isEnabled();
         $data['directAccess'] = $this->isDirectAccess();
         $data['publicKey'] = $this->getPublicKey();
-        $data['privateKey'] = $this->getPrivateKey();
         $data['certificate'] = $this->getCertificate();
         $data['oidcScopes'] = $this->getOidcScopes();
         $data['oidcClaimMapping'] = $this->getOidcClaimMapping();

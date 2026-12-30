@@ -67,6 +67,9 @@ class InvitationAcceptHtml
                 redirectUri: $redirectUri,
             );
             $result = $this->usecase->accept($params);
+            if ($result->pendingApproval) {
+                return $this->renderPending($request, $response, $tenant, $result->email);
+            }
             if ($result->session !== null && $clientId !== '' && $redirectUri !== '') {
                 $state        = bin2hex(random_bytes(16));
                 $nonce        = bin2hex(random_bytes(16));
@@ -140,6 +143,17 @@ class InvitationAcceptHtml
 
         $response->getBody()->write(
             $this->decorator->getFullPage($request, 'Account activated', $html, 'en', 'index', $tenant)
+        );
+        return $response;
+    }
+
+    private function renderPending(ServerRequestInterface $request, ResponseInterface $response, string $tenant, string $email): ResponseInterface
+    {
+        $html = '<h1>Account created</h1>'
+            . '<p>Your account <strong>' . htmlspecialchars($email) . '</strong> has been created.</p>'
+            . '<p>An administrator has to approve it before you can sign in.</p>';
+        $response->getBody()->write(
+            $this->decorator->getFullPage($request, 'Account created', $html, 'en', 'index', $tenant)
         );
         return $response;
     }

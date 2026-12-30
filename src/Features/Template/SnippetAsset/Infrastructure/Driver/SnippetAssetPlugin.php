@@ -29,6 +29,15 @@ use Civi\Lughauth\Features\Template\SnippetAsset\Infrastructure\Driven\SnippetAs
 use Civi\Lughauth\Features\Template\SnippetAsset\Infrastructure\Driven\SnippetAssetCommandRepositoryAdapter;
 use Civi\Lughauth\Features\Template\SnippetAsset\Domain\Gateway\SnippetAssetQueryRepositoryGateway;
 use Civi\Lughauth\Features\Template\SnippetAsset\Domain\Gateway\SnippetAssetCommandRepositoryGateway;
+use Civi\Lughauth\Features\Template\SnippetAsset\Application\Policy\Allow\TenantAdminAllow;
+use Civi\Lughauth\Features\Template\SnippetAsset\Application\Usecase\Create\SnippetAssetCreateAllowDecision;
+use Civi\Lughauth\Features\Template\SnippetAsset\Application\Usecase\Update\SnippetAssetUpdateAllowDecision;
+use Civi\Lughauth\Features\Template\SnippetAsset\Application\Usecase\List\SnippetAssetListAllowDecision;
+use Civi\Lughauth\Features\Template\SnippetAsset\Application\Usecase\Retrieve\SnippetAssetRetrieveAllowDecision;
+use Civi\Lughauth\Features\Template\SnippetAsset\Application\Usecase\Delete\SnippetAssetDeleteAllowDecision;
+use Civi\Lughauth\Features\Template\SnippetAsset\Application\Usecase\UploadContent\SnippetAssetUploadContentAllowDecision;
+use Civi\Lughauth\Features\Template\SnippetAsset\Application\Usecase\Enable\SnippetAssetEnableAllowDecision;
+use Civi\Lughauth\Features\Template\SnippetAsset\Application\Usecase\Disable\SnippetAssetDisableAllowDecision;
 
 class SnippetAssetPlugin extends MicroPlugin
 {
@@ -51,6 +60,14 @@ class SnippetAssetPlugin extends MicroPlugin
     public function registerEvents(EventListenersRegistrarInterface $listener): void
     {
         $listener->registerListener(SnippetAssetRestrictFilterToVisibility::class, TenantAccessible::class);
+        $listener->registerListener(SnippetAssetCreateAllowDecision::class, TenantAdminAllow::class, 'checkCreate');
+        $listener->registerListener(SnippetAssetUpdateAllowDecision::class, TenantAdminAllow::class, 'checkUpdate');
+        $listener->registerListener(SnippetAssetListAllowDecision::class, TenantAdminAllow::class, 'checkList');
+        $listener->registerListener(SnippetAssetRetrieveAllowDecision::class, TenantAdminAllow::class, 'checkRetrieve');
+        $listener->registerListener(SnippetAssetDeleteAllowDecision::class, TenantAdminAllow::class, 'checkDelete');
+        $listener->registerListener(SnippetAssetUploadContentAllowDecision::class, TenantAdminAllow::class, 'checkUploadContent');
+        $listener->registerListener(SnippetAssetEnableAllowDecision::class, TenantAdminAllow::class, 'checkEnable');
+        $listener->registerListener(SnippetAssetDisableAllowDecision::class, TenantAdminAllow::class, 'checkDisable');
     }
     #[Override]
     public function registerStartup(StartupProcessor $processor): void

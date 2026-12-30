@@ -17,6 +17,8 @@ Self registration enabled (boolean)::
 Lets users create their own account from the sign-in screen.
 Auto approve registered users (boolean)::
 Self-registered users can sign in right away; otherwise they wait for an administrator to approve them.
+User invitations enabled (boolean)::
+Lets any user of the tenant invite others from their profile (administrators always can). Their invited accounts are approved like a self-registration (auto-approve-registered-users).
 Magic link enabled (boolean)::
 Lets users sign in with a link sent by email, without password.
 Require email verification* (boolean)::

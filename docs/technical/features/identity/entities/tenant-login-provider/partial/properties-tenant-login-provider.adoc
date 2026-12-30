@@ -21,7 +21,7 @@ If true, the system will default to this login method without requiring selectio
 Public key (string)::
 Client identifier registered with the identity provider (the OIDC client_id).
 Private key (string)::
-Secret registered with the identity provider (the OIDC client_secret), used to exchange the codes it returns.
+Secret registered with the identity provider (the OIDC client_secret), used to exchange the codes it returns; stored encrypted and masked in the API (MAE-02).
 Certificate (blob)::
 The provider certificate used for signature verification, if required.
 Metadata (binary)::

@@ -15,6 +15,7 @@ use Civi\Lughauth\Features\Template\SnippetAsset\Domain\SnippetAssetAttributes;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
 use Civi\Lughauth\Shared\Observability\TracerAwareTrait;
 use Civi\Lughauth\Features\Template\SnippetAsset\Application\Usecase\List\SnippetAssetListUsecase;
+use Civi\Lughauth\Shared\Value\PageLimit;
 use Civi\Lughauth\Features\Template\Snippet\Domain\SnippetRef;
 use Civi\Lughauth\Shared\Context;
 use Civi\Lughauth\Shared\Security\MagicLinkService;
@@ -26,6 +27,7 @@ class SnippetAssetListController
 
     public function __construct(
         private readonly SnippetAssetListUsecase $listUsecase,
+        private readonly PageLimit $pageLimit,
         private readonly Context $context,
         private readonly MagicLinkService $links,
     ) {
@@ -46,13 +48,18 @@ class SnippetAssetListController
         $span = $this->startSpan("List Snippet asset");
         try {
             $params = $request->getQueryParams();
-            $limit = filter_var($params['limit'] ?? 100, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+            $limit = $this->pageLimit->limit($params['limit'] ?? null);
             if ($limit === false) {
                 $response->getBody()->write('{"error":"invalid_limit"}');
                 return $response->withStatus(400)->withHeader('Content-Type', 'application/json');
             }
+            $uids = $this->pageLimit->uids(isset($params['uids']) ? (string) $params['uids'] : null);
+            if ($uids === false) {
+                $response->getBody()->write('{"error":"too_many_uids"}');
+                return $response->withStatus(400)->withHeader('Content-Type', 'application/json');
+            }
             $filter = new SnippetAssetFilter(
-                uids: isset($params['uid']) ? [$params['uid']] : (isset($params['uids']) ? explode(',', $params['uids']) : null),
+                uids: isset($params['uid']) ? [$params['uid']] : $uids,
                 search: $params['search'] ?? null,
                 code: $params['code'] ?? null,
                 snippet: isset($params['snippet']) ? new SnippetRef($params['snippet']) : null,

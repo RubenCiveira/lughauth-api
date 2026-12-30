@@ -24,6 +24,7 @@ class OnlySelfAccessibles
         $this->logDebug("Check OnlySelfAccessibles User personal api key");
         $span = $this->startSpan("Check OnlySelfAccessibles User personal api key");
         try {
+            $identity = $this->context->getIdentity();
             $event->with($event->userPersonalApiKeyFilter->withOnlySelfAccessibles($identity->getUid()));
             return $event;
         } catch (Throwable $ex) {

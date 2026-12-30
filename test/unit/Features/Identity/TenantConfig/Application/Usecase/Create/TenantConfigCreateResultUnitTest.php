@@ -11,6 +11,7 @@ use Civi\Lughauth\Features\Identity\TenantConfig\Domain\ValueObject\TenantConfig
 use Civi\Lughauth\Features\Identity\TenantConfig\Domain\TenantConfigDynamicRegistrationPolicyOptions;
 use Civi\Lughauth\Features\Identity\TenantConfig\Domain\ValueObject\TenantConfigSelfRegistrationEnabledVO;
 use Civi\Lughauth\Features\Identity\TenantConfig\Domain\ValueObject\TenantConfigAutoApproveRegisteredUsersVO;
+use Civi\Lughauth\Features\Identity\TenantConfig\Domain\ValueObject\TenantConfigUserInvitationsEnabledVO;
 use Civi\Lughauth\Features\Identity\TenantConfig\Domain\ValueObject\TenantConfigMagicLinkEnabledVO;
 use Civi\Lughauth\Features\Identity\TenantConfig\Domain\ValueObject\TenantConfigRequireEmailVerificationVO;
 use Civi\Lughauth\Features\Identity\TenantConfig\Domain\ValueObject\TenantConfigInvitationExpiryDaysVO;
@@ -107,6 +108,17 @@ final class TenantConfigCreateResultUnitTest extends TestCase
         $value->unsetAutoApproveRegisteredUsers();
         $this->assertEquals(false, $value->getAutoApproveRegisteredUsersOrCurrent(TenantConfigAutoApproveRegisteredUsersVO::from($autoApproveRegisteredUsersOtherValue))->value());
         $this->assertNotEquals(true, $value->getAutoApproveRegisteredUsersOrCurrent(TenantConfigAutoApproveRegisteredUsersVO::from($autoApproveRegisteredUsersOtherValue))->value());
+        $userInvitationsEnabledOneValue = true;
+        $userInvitationsEnabledOtherValue = false;
+        $copy = $value->userInvitationsEnabled($userInvitationsEnabledOneValue);
+        $this->assertSame($value, $copy);
+        $this->assertEquals(true, $value->isUserInvitationsEnabled());
+        $this->assertNotEquals(false, $value->isUserInvitationsEnabled());
+        $this->assertEquals(true, $value->getUserInvitationsEnabledOrCurrent(TenantConfigUserInvitationsEnabledVO::from($userInvitationsEnabledOtherValue))->value());
+        $this->assertNotEquals(false, $value->getUserInvitationsEnabledOrCurrent(TenantConfigUserInvitationsEnabledVO::from($userInvitationsEnabledOtherValue))->value());
+        $value->unsetUserInvitationsEnabled();
+        $this->assertEquals(false, $value->getUserInvitationsEnabledOrCurrent(TenantConfigUserInvitationsEnabledVO::from($userInvitationsEnabledOtherValue))->value());
+        $this->assertNotEquals(true, $value->getUserInvitationsEnabledOrCurrent(TenantConfigUserInvitationsEnabledVO::from($userInvitationsEnabledOtherValue))->value());
         $magicLinkEnabledOneValue = true;
         $magicLinkEnabledOtherValue = false;
         $copy = $value->magicLinkEnabled($magicLinkEnabledOneValue);

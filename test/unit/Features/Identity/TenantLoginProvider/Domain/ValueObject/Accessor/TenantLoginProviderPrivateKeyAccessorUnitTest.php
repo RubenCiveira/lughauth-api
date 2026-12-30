@@ -24,11 +24,11 @@ class TenantLoginProviderPrivateKeyAccessorUnitTest extends TestCase
         $holder = new ImplWithTenantLoginProviderPrivateKeyAccessorUnitTest();
 
         // Act
-        $result = $holder->withPrivateKey('one');
+        $result = $holder->withPrivateKey('sealed:k1:cypher');
 
         // Assert
         $this->assertNotSame($holder, $result);
-        $this->assertEquals('one', $result->getPrivateKey());
+        $this->assertEquals('****er', $result->getPrivateKey());
     }
     /**
      * Asserts that withprivateKey has access to the value object
@@ -40,19 +40,19 @@ class TenantLoginProviderPrivateKeyAccessorUnitTest extends TestCase
         $holder = new ImplWithTenantLoginProviderPrivateKeyAccessorUnitTest();
 
         // Act
-        $result = $holder->withPrivateKey('one');
+        $result = $holder->withPrivateKey('sealed:k1:cypher');
 
         // Assert
         $this->assertNotSame($holder, $result);
-        $this->assertEquals('one', $result->privateKey()->value());
+        $this->assertEquals('****er', $result->privateKey()->value());
     }
     public function testChangedPrivateKey(): void
     {
         // Arrange
         $holder = new ImplWithTenantLoginProviderPrivateKeyAccessorUnitTest();
-        $original = $holder->withPrivateKey('one');
-        $same = $holder->withPrivateKey('one');
-        $modified = $holder->withPrivateKey('other');
+        $original = $holder->withPrivateKey('sealed:k1:cypher');
+        $same = $holder->withPrivateKey('sealed:k1:cypher');
+        $modified = $holder->withPrivateKey('sealed:k1:ocyphered');
 
         // Act
         $unchanged = $holder->isPrivateKeyChanged();

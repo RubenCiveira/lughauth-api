@@ -97,7 +97,67 @@ final class LogCollectorUnitTest extends TestCase
         $this->assertSame(['status' => 'ok'], $result);
     }
 
-    private function request(array $payload): ServerRequestInterface
+    /**
+     * Ensures the OpenTelemetry level names, which PSR-3 does not know, are translated.
+     */
+    public function testSetTranslatesOtlpLevels(): void
+    {
+        /* Arrange: one record per way of giving the level. */
+        $levels = [];
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger->method('log')->willReturnCallback(function (string $level) use (&$levels): void {
+            $levels[] = $level;
+        });
+        $records = [
+            ['severityText' => 'WARN'],
+            ['severityText' => 'FATAL'],
+            ['severityText' => 'TRACE'],
+            ['severityText' => 'ERROR2'],
+            ['severityText' => 'nonsense'],
+            ['severityNumber' => 17, 'severityText' => 'WARN'],
+            ['severityNumber' => 13],
+            [],
+        ];
+        $collector = new LogCollector($logger);
+        $request = $this->request(['resourceLogs' => [['scopeLogs' => [['logRecords' => $records]]]]]);
+
+        /* Act: execute the log collector handler. */
+        $result = ($collector->set())($request);
+
+        /* Assert: every level is a PSR-3 one; severityNumber wins over severityText. */
+        $this->assertSame(['status' => 'ok'], $result);
+        $this->assertSame(['warning', 'critical', 'debug', 'error', 'info', 'error', 'warning', 'info'], $levels);
+    }
+
+    /**
+     * Ensures a malformed payload is ignored instead of failing the request.
+     */
+    public function testSetIgnoresMalformedPayload(): void
+    {
+        /* Arrange: a logger that only receives the well-formed record. */
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger->expects($this->once())
+            ->method('log')
+            ->with('info', '{"a":1}', ['service' => 'unknown', 'scope' => 'default']);
+        $collector = new LogCollector($logger);
+
+        /* Act: a scalar body, a broken structure and a record with odd attributes and body. */
+        $scalar = ($collector->set())($this->request('text'));
+        $result = ($collector->set())($this->request(['resourceLogs' => [
+            'x',
+            ['resource' => ['attributes' => [['value' => ['stringValue' => 'no key']], ['key' => 'service.name']]],
+             'scopeLogs' => ['y', ['logRecords' => ['z', [
+                 'body' => ['kvlistValue' => ['a' => 1]],
+                 'attributes' => [['key' => 'empty', 'value' => []], 'bad'],
+             ]]]]],
+        ]]));
+
+        /* Assert: both answer ok. */
+        $this->assertSame(['status' => 'ok'], $scalar);
+        $this->assertSame(['status' => 'ok'], $result);
+    }
+
+    private function request(mixed $payload): ServerRequestInterface
     {
         $stream = (new StreamFactory())->createStream(json_encode($payload, JSON_THROW_ON_ERROR));
         $request = $this->createMock(ServerRequestInterface::class);

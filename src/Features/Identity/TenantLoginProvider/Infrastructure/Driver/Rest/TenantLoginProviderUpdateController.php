@@ -22,6 +22,7 @@ use Civi\Lughauth\Features\Identity\TenantLoginProvider\Domain\ValueObject\Tenan
 use Civi\Lughauth\Features\Identity\TenantLoginProvider\Domain\ValueObject\TenantLoginProviderDirectAccessVO;
 use Civi\Lughauth\Features\Identity\TenantLoginProvider\Domain\ValueObject\TenantLoginProviderPublicKeyVO;
 use Civi\Lughauth\Features\Identity\TenantLoginProvider\Domain\ValueObject\TenantLoginProviderPrivateKeyVO;
+use Civi\Lughauth\Shared\Security\ReversibleSecretStorage;
 use Civi\Lughauth\Features\Identity\TenantLoginProvider\Domain\ValueObject\TenantLoginProviderCertificateVO;
 use Civi\Lughauth\Features\Identity\TenantLoginProvider\Domain\ValueObject\TenantLoginProviderMetadataVO;
 use Civi\Lughauth\Shared\Context;
@@ -48,6 +49,7 @@ class TenantLoginProviderUpdateController
     public function __construct(
         private readonly SqlTemplate $sql,
         private readonly TenantLoginProviderUpdateUsecase $updateUsecase,
+        private readonly ReversibleSecretStorage $secretsStorage,
         private readonly Context $context,
         private readonly MagicLinkService $links,
     ) {
@@ -78,7 +80,7 @@ class TenantLoginProviderUpdateController
                 throw new NotFoundException('-');
             }
             $uid = $args['uid'];
-            $value = $this->readTenantLoginProvider($request);
+            $value = $this->readTenantLoginProvider($request, $uid);
             $result = $this->updateUsecase->update($uid, $value);
             $this->sql->commit();
             $value = $this->mapTenantLoginProvider($request, $result);
@@ -95,7 +97,7 @@ class TenantLoginProviderUpdateController
         }
     }
 
-    private function readTenantLoginProvider(ServerRequestInterface $request): TenantLoginProviderUpdateParams
+    private function readTenantLoginProvider(ServerRequestInterface $request, ?string $ownerUid = null): TenantLoginProviderUpdateParams
     {
         $this->logDebug("Read entity for Tenant login provider");
         $span = $this->startSpan("Read entity for Tenant login provider");
@@ -124,7 +126,6 @@ class TenantLoginProviderUpdateController
             }
             $value->directAccess(TenantLoginProviderDirectAccessVO::tryFrom($body['directAccess'] ?? null, $errorsList));
             $value->publicKey(TenantLoginProviderPublicKeyVO::tryFrom($body['publicKey'] ?? null, $errorsList));
-            $value->privateKey(TenantLoginProviderPrivateKeyVO::tryFrom($body['privateKey'] ?? null, $errorsList));
             $value->certificate(TenantLoginProviderCertificateVO::tryFrom($body['certificate'] ?? null, $errorsList));
             $metadata = $body['metadata'] ?? null;
             $preffixMetadata = $this->context->getBaseUrl() . '/api/identity/login-providers/-/temp-metadata?temp=';
@@ -151,6 +152,12 @@ class TenantLoginProviderUpdateController
                 $value->usersEnabledByDefault($valueUsersEnabledByDefault);
             }
             $value->version(TenantLoginProviderVersionVO::tryFrom($body['version'] ?? null, $errorsList));
+            // The sealed values are bound to the uid of the owner (from the path on update, from the body on create)
+            $owner = $ownerUid ?? $value->getUid();
+            $readPrivateKey = $body['privateKey'] ?? '******';
+            if (null !== $owner && null !== $readPrivateKey && '******' !== $readPrivateKey) {
+                $value->privateKey(TenantLoginProviderPrivateKeyVO::tryFromPlainText($this->secretsStorage, (string) $owner, $readPrivateKey, $errorsList));
+            }
             if ($errorsList->hasErrors()) {
                 throw $errorsList->asConstraintException();
             }
@@ -176,7 +183,7 @@ class TenantLoginProviderUpdateController
             $dto->enabled = $value->isEnabled();
             $dto->directAccess = $value->isDirectAccess();
             $dto->publicKey = $value->getPublicKey();
-            $dto->privateKey = $value->getPrivateKey();
+            $dto->privateKey = '******';
             $dto->certificate = $value->getCertificate();
             if (null !== $value->getMetadata()) {
                 $url = $this->context->getBaseUrl() . '/api/identity/login-providers/' . ($value->getUid() ?? '-'). '/metadata';

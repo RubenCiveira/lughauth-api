@@ -8,50 +8,75 @@ namespace Civi\Lughauth\Features\OAuth\UserInvitation\Infrastructure\Driver\Rest
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Civi\Lughauth\Shared\Context;
+use Civi\Lughauth\Features\Identity\User\Domain\Gateway\UserQueryRepositoryGateway;
+use Civi\Lughauth\Features\OAuth\UserInvitation\Application\Policy\InvitationAdminPolicy;
+use Civi\Lughauth\Features\OAuth\UserInvitation\Application\Policy\ManagedTenant;
 use Civi\Lughauth\Features\OAuth\UserInvitation\Application\Usecase\Create\InvitationCreateParams;
 use Civi\Lughauth\Features\OAuth\UserInvitation\Application\Usecase\Create\InvitationCreateUsecase;
 
+/**
+ * POST /api/{tenant}/invitations: an administrator of the tenant invites an email (OIDC-34).
+ *
+ * The tenant comes from the route and the inviter from the Bearer token, never from the body; a tenant
+ * administrator can only put in the invitation roles it has.
+ */
 class InvitationCreateController
 {
     public function __construct(
         private readonly InvitationCreateUsecase $usecase,
         private readonly Context $context,
+        private readonly ManagedTenant $managed,
+        private readonly UserQueryRepositoryGateway $users,
     ) {
     }
 
     public function create(ServerRequestInterface $request, ResponseInterface $response, array $args): ResponseInterface
     {
-        $tenant = $args['tenant'];
-        $body   = (array) ($request->getParsedBody() ?? []);
-
-        $attrs   = $request->getAttributes();
-        $inviter = $attrs['auth_user'] ?? null;
-
-        $inviterUid   = is_object($inviter) && method_exists($inviter, 'uid') ? (string) $inviter->uid() : '';
-        $inviterEmail = is_object($inviter) && method_exists($inviter, 'getEmail') ? (string) $inviter->getEmail() : '';
-        $tenantId     = is_object($inviter) && method_exists($inviter, 'getTenantId') ? (string) $inviter->getTenantId() : ($body['tenant_id'] ?? '');
-
-        $params = new InvitationCreateParams(
-            tenantName: $tenant,
-            tenantId: $tenantId,
-            email: (string) ($body['email'] ?? ''),
-            invitedByUserUid: $inviterUid,
-            invitedByEmail: $inviterEmail,
-            baseUrl: $this->context->getBaseUrl(),
-            roles: ($body['roles'] ?? null) !== null ? (string) $body['roles'] : null,
-            metadataJson: ($body['metadata'] ?? null) !== null ? (string) json_encode($body['metadata']) : null,
-            clientId: (string) ($body['client_id'] ?? ''),
-            redirectUri: (string) ($body['redirect_uri'] ?? ''),
-        );
-
-        $result  = $this->usecase->create($params);
-        $payload = json_encode([
+        $tenantName = (string) ($args['tenant'] ?? '');
+        $tenant = $this->managed->find($tenantName);
+        if ($tenant === null) {
+            return InvitationJson::forbidden($response);
+        }
+        $body = (array) ($request->getParsedBody() ?? []);
+        $email = trim((string) ($body['email'] ?? ''));
+        if ($email === '' || filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
+            return InvitationJson::error($response, 400, 'invalid_request', 'A valid email is required.');
+        }
+        $actor = $this->context->getIdentity();
+        // The inviter is recorded by uid: an administrator whose account is not found cannot invite
+        $inviter = $actor->getUid() === '' ? null : $this->users->findOneByUid($actor->getUid());
+        if ($inviter === null) {
+            return InvitationJson::forbidden($response);
+        }
+        $roles = ($body['roles'] ?? null) !== null ? (string) $body['roles'] : null;
+        $beyond = InvitationAdminPolicy::rolesBeyond($actor, $roles);
+        if ($beyond !== []) {
+            return InvitationJson::error(
+                $response,
+                403,
+                'access_denied',
+                'The invitation cannot grant roles the inviter does not have: ' . implode(', ', $beyond)
+            );
+        }
+        try {
+            $result = $this->usecase->create(new InvitationCreateParams(
+                tenantName: $tenantName,
+                tenantId: $tenant->uid() ?? '',
+                email: $email,
+                invitedByUserUid: $inviter->uid() ?? '',
+                invitedByEmail: (string) ($inviter->getEmail() ?? $actor->getEmail()),
+                baseUrl: $this->context->getBaseUrl(),
+                roles: $roles,
+                metadataJson: ($body['metadata'] ?? null) !== null ? (string) json_encode($body['metadata']) : null,
+                clientId: (string) ($body['client_id'] ?? ''),
+                redirectUri: (string) ($body['redirect_uri'] ?? ''),
+            ));
+        } catch (\DomainException $e) {
+            return InvitationJson::error($response, 409, 'conflict', $e->getMessage());
+        }
+        return InvitationJson::write($response, 201, [
             'uid'        => $result->uid,
             'expires_at' => $result->expiresAt->format(\DateTimeInterface::ATOM),
         ]);
-
-        $response->getBody()->write($payload !== false ? $payload : '{}');
-
-        return $response->withStatus(201)->withHeader('Content-Type', 'application/json');
     }
 }

@@ -32,6 +32,14 @@ use Civi\Lughauth\Features\Template\Snippet\Infrastructure\Driven\SnippetQueryRe
 use Civi\Lughauth\Features\Template\Snippet\Infrastructure\Driven\SnippetCommandRepositoryAdapter;
 use Civi\Lughauth\Features\Template\Snippet\Domain\Gateway\SnippetQueryRepositoryGateway;
 use Civi\Lughauth\Features\Template\Snippet\Domain\Gateway\SnippetCommandRepositoryGateway;
+use Civi\Lughauth\Features\Template\Snippet\Application\Policy\Allow\TenantAdminAllow;
+use Civi\Lughauth\Features\Template\Snippet\Application\Usecase\Create\SnippetCreateAllowDecision;
+use Civi\Lughauth\Features\Template\Snippet\Application\Usecase\Update\SnippetUpdateAllowDecision;
+use Civi\Lughauth\Features\Template\Snippet\Application\Usecase\List\SnippetListAllowDecision;
+use Civi\Lughauth\Features\Template\Snippet\Application\Usecase\Retrieve\SnippetRetrieveAllowDecision;
+use Civi\Lughauth\Features\Template\Snippet\Application\Usecase\Delete\SnippetDeleteAllowDecision;
+use Civi\Lughauth\Features\Template\Snippet\Application\Usecase\Enable\SnippetEnableAllowDecision;
+use Civi\Lughauth\Features\Template\Snippet\Application\Usecase\Disable\SnippetDisableAllowDecision;
 
 class SnippetPlugin extends MicroPlugin
 {
@@ -55,6 +63,13 @@ class SnippetPlugin extends MicroPlugin
     {
         $listener->registerListener(SnippetRestrictFilterToVisibility::class, TenantAccessible::class);
         $listener->registerListener(SnippetCollectNonEditableFields::class, FixTenantExcludingRoot::class);
+        $listener->registerListener(SnippetCreateAllowDecision::class, TenantAdminAllow::class, 'checkCreate');
+        $listener->registerListener(SnippetUpdateAllowDecision::class, TenantAdminAllow::class, 'checkUpdate');
+        $listener->registerListener(SnippetListAllowDecision::class, TenantAdminAllow::class, 'checkList');
+        $listener->registerListener(SnippetRetrieveAllowDecision::class, TenantAdminAllow::class, 'checkRetrieve');
+        $listener->registerListener(SnippetDeleteAllowDecision::class, TenantAdminAllow::class, 'checkDelete');
+        $listener->registerListener(SnippetEnableAllowDecision::class, TenantAdminAllow::class, 'checkEnable');
+        $listener->registerListener(SnippetDisableAllowDecision::class, TenantAdminAllow::class, 'checkDisable');
         $listener->registerListener(SnippetEnrichForUpdate::class, TenantFormula::class);
     }
     #[Override]

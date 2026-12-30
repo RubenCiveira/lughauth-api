@@ -16,6 +16,7 @@ use Civi\Lughauth\Features\Access\UserPersonalApiKey\Domain\UserPersonalApiKeyAt
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
 use Civi\Lughauth\Shared\Observability\TracerAwareTrait;
 use Civi\Lughauth\Features\Access\UserPersonalApiKey\Application\Usecase\List\UserPersonalApiKeyListUsecase;
+use Civi\Lughauth\Shared\Value\PageLimit;
 use Civi\Lughauth\Features\Identity\User\Domain\UserRef;
 
 class UserPersonalApiKeyListController
@@ -25,6 +26,7 @@ class UserPersonalApiKeyListController
 
     public function __construct(
         private readonly UserPersonalApiKeyListUsecase $listUsecase,
+        private readonly PageLimit $pageLimit,
     ) {
     }
     #[OA\Get(
@@ -43,13 +45,18 @@ class UserPersonalApiKeyListController
         $span = $this->startSpan("List User personal api key");
         try {
             $params = $request->getQueryParams();
-            $limit = filter_var($params['limit'] ?? 100, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+            $limit = $this->pageLimit->limit($params['limit'] ?? null);
             if ($limit === false) {
                 $response->getBody()->write('{"error":"invalid_limit"}');
                 return $response->withStatus(400)->withHeader('Content-Type', 'application/json');
             }
+            $uids = $this->pageLimit->uids(isset($params['uids']) ? (string) $params['uids'] : null);
+            if ($uids === false) {
+                $response->getBody()->write('{"error":"too_many_uids"}');
+                return $response->withStatus(400)->withHeader('Content-Type', 'application/json');
+            }
             $filter = new UserPersonalApiKeyFilter(
-                uids: isset($params['uid']) ? [$params['uid']] : (isset($params['uids']) ? explode(',', $params['uids']) : null),
+                uids: isset($params['uid']) ? [$params['uid']] : $uids,
                 search: $params['search'] ?? null,
                 keyHash: $params['key-hash'] ?? null,
                 user: isset($params['user']) ? new UserRef($params['user']) : null,

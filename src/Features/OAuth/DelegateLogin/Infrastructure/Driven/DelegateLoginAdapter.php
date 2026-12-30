@@ -5,6 +5,7 @@ declare(strict_types=1);
 
 namespace Civi\Lughauth\Features\OAuth\DelegateLogin\Infrastructure\Driven;
 
+use Civi\Lughauth\Shared\Security\ReversibleSecretStorage;
 use Override;
 use Civi\Lughauth\Shared\AppConfig;
 use Civi\Lughauth\Shared\Context;
@@ -58,8 +59,25 @@ class DelegateLoginAdapter implements DelegateLoginGateway
         private readonly UserCommandRepositoryGateway $users,
         private readonly PasswordHasher $hasher,
         private readonly TenantLoginProviderQueryRepositoryGateway $loginProviders,
-        private readonly FederatedIdentityGateway $identities
+        private readonly FederatedIdentityGateway $identities,
+        private readonly ?ReversibleSecretStorage $secrets = null
     ) {
+    }
+
+    /**
+     * The client secret of the provider (MAE-02): it is stored sealed. A value saved in plain text before it was
+     * sealed keeps working until the provider is saved again.
+     */
+    private function clientSecret(TenantLoginProvider $provider): string
+    {
+        $stored = (string) ($provider->getStoredPrivateKey() ?? '');
+        if ($stored === '' || !str_starts_with($stored, ReversibleSecretStorage::SEALED_PREFIX)) {
+            return $stored;
+        }
+        if ($this->secrets === null) {
+            throw new \LogicException('A sealed client secret needs the secret storage');
+        }
+        return (string) ($provider->getPlainPrivateKey($this->secrets) ?? '');
     }
 
     /**
@@ -238,21 +256,21 @@ class DelegateLoginAdapter implements DelegateLoginGateway
                 $this->context,
                 $provider->uid() ?? '',
                 $provider->getPublicKey() ?? '',
-                $provider->getPrivateKey() ?? ''
+                $this->clientSecret($provider)
             ),
             TenantLoginProviderProviderTypeOptions::GITHUB => new GitHubOAuthProvider(
                 $this->conf,
                 $this->context,
                 $provider->uid() ?? '',
                 $provider->getPublicKey() ?? '',
-                $provider->getPrivateKey() ?? ''
+                $this->clientSecret($provider)
             ),
             TenantLoginProviderProviderTypeOptions::MICROSOFT => new MicrosoftOAuthProvider(
                 $this->conf,
                 $this->context,
                 $provider->uid() ?? '',
                 $provider->getPublicKey() ?? '',
-                $provider->getPrivateKey() ?? '',
+                $this->clientSecret($provider),
                 (string) ($provider->getMetadata() ?? 'common')
             ),
             TenantLoginProviderProviderTypeOptions::APPLE => new AppleOAuthProvider(
@@ -262,7 +280,7 @@ class DelegateLoginAdapter implements DelegateLoginGateway
                 $provider->getPublicKey() ?? '',
                 (string) ($this->conf->get('apple.team.id', '')),
                 (string) ($this->conf->get('apple.key.id', '')),
-                (string) ($provider->getPrivateKey() ?? '')
+                $this->clientSecret($provider)
             ),
             TenantLoginProviderProviderTypeOptions::SAML => $this->samlProvider($provider, $saml),
             default => null,

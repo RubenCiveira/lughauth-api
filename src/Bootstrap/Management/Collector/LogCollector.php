@@ -8,6 +8,7 @@ namespace Civi\Lughauth\Bootstrap\Management\Collector;
 use Closure;
 use Override;
 use Psr\Log\LoggerInterface;
+use Psr\Log\LogLevel;
 use Psr\Http\Message\ServerRequestInterface;
 use Civi\Lughauth\Bootstrap\Management\ManagementInterface;
 
@@ -46,6 +47,9 @@ class LogCollector implements ManagementInterface
     /**
      * Returns a handler that ingests and logs OTLP log records.
      *
+     * Never fails because of the payload: an unknown level is logged as info, and a malformed
+     * body or record is skipped. A failure here would answer 500 to every log the SPA sends.
+     *
      * @return Closure|null Closure that processes log payloads.
      */
     #[Override]
@@ -53,22 +57,21 @@ class LogCollector implements ManagementInterface
     {
         return function (ServerRequestInterface $request): array {
             $body = json_decode((string) $request->getBody(), true);
+            if (!is_array($body)) {
+                return ['status' => 'ok'];
+            }
 
-            foreach ($body['resourceLogs'] ?? [] as $resourceLog) {
-                $serviceName = $this->extractServiceName($resourceLog['resource']['attributes'] ?? []);
+            foreach (self::listOf($body['resourceLogs'] ?? null) as $resourceLog) {
+                $serviceName = $this->extractServiceName(self::listOf($resourceLog['resource']['attributes'] ?? null));
 
-                foreach ($resourceLog['scopeLogs'] ?? [] as $scopeLog) {
-                    foreach ($scopeLog['logRecords'] ?? [] as $log) {
-                        $level = strtolower($log['severityText'] ?? 'info');
-                        $message = $log['body']['stringValue'] ?? '';
-                        $context = $this->extractAttributes($log['attributes'] ?? []);
-
-                        // Añade el nombre del servicio y el scope
+                foreach (self::listOf($resourceLog['scopeLogs'] ?? null) as $scopeLog) {
+                    $scope = $scopeLog['scope']['name'] ?? 'default';
+                    foreach (self::listOf($scopeLog['logRecords'] ?? null) as $log) {
+                        $context = $this->extractAttributes(self::listOf($log['attributes'] ?? null));
                         $context['service'] = $serviceName;
-                        $context['scope'] = $scopeLog['scope']['name'] ?? 'default';
+                        $context['scope'] = is_string($scope) ? $scope : 'default';
 
-                        // Usa Monolog o cualquier Logger PSR
-                        $this->logger->log($level, $message, $context);
+                        $this->logger->log(self::levelOf($log), self::messageOf($log['body'] ?? null), $context);
                     }
                 }
             }
@@ -77,13 +80,72 @@ class LogCollector implements ManagementInterface
         };
     }
 
+    /**
+     * The PSR-3 level of an OTLP record: from severityNumber (1-4 trace, 5-8 debug, 9-12 info,
+     * 13-16 warn, 17-20 error, 21-24 fatal) or, without it, from severityText, which uses the
+     * OpenTelemetry names (TRACE, WARN, FATAL) that PSR-3 does not know.
+     */
+    private static function levelOf(array $log): string
+    {
+        $number = $log['severityNumber'] ?? null;
+        if (is_int($number) && $number >= 1 && $number <= 24) {
+            return match (true) {
+                $number <= 8 => LogLevel::DEBUG,
+                $number <= 12 => LogLevel::INFO,
+                $number <= 16 => LogLevel::WARNING,
+                $number <= 20 => LogLevel::ERROR,
+                default => LogLevel::CRITICAL,
+            };
+        }
+        $text = strtolower(trim(is_string($log['severityText'] ?? null) ? $log['severityText'] : ''));
+        // "WARN2", "ERROR3"... are the OTLP sublevels.
+        $text = rtrim($text, '0123456789');
+        return match ($text) {
+            'trace', 'debug' => LogLevel::DEBUG,
+            'warn', 'warning' => LogLevel::WARNING,
+            'error' => LogLevel::ERROR,
+            'fatal', 'critical' => LogLevel::CRITICAL,
+            'notice' => LogLevel::NOTICE,
+            'alert' => LogLevel::ALERT,
+            'emergency' => LogLevel::EMERGENCY,
+            default => LogLevel::INFO,
+        };
+    }
+
+    /**
+     * The text of an OTLP AnyValue body: the string itself, or the value as JSON.
+     */
+    private static function messageOf(mixed $body): string
+    {
+        if (!is_array($body) || $body === []) {
+            return '';
+        }
+        $value = $body['stringValue'] ?? reset($body);
+        if (is_string($value)) {
+            return $value;
+        }
+        return is_scalar($value) ? (string) $value : (string) json_encode($value, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    }
+
+    /**
+     * The value as a list of arrays, ignoring what is not an array.
+     *
+     * @return array<int, array>
+     */
+    private static function listOf(mixed $value): array
+    {
+        return is_array($value) ? array_values(array_filter($value, 'is_array')) : [];
+    }
+
     private function extractAttributes(array $attributes): array
     {
         $context = [];
         foreach ($attributes as $attr) {
-            $key = $attr['key'];
-            $value = reset($attr['value']); // e.g., stringValue
-            $context[$key] = $value;
+            $key = $attr['key'] ?? null;
+            if (!is_string($key) || !is_array($attr['value'] ?? null) || $attr['value'] === []) {
+                continue;
+            }
+            $context[$key] = reset($attr['value']); // e.g., stringValue
         }
         return $context;
     }
@@ -91,8 +153,9 @@ class LogCollector implements ManagementInterface
     private function extractServiceName(array $attributes): string
     {
         foreach ($attributes as $attr) {
-            if ($attr['key'] === 'service.name') {
-                return $attr['value']['stringValue'] ?? 'unknown';
+            if (($attr['key'] ?? null) === 'service.name') {
+                $name = $attr['value']['stringValue'] ?? null;
+                return is_string($name) ? $name : 'unknown';
             }
         }
         return 'unknown';

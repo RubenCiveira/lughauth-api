@@ -11,6 +11,7 @@ use Civi\Lughauth\Shared\Security\PasswordHasher;
 use Civi\Lughauth\Shared\Security\SecretDigester;
 use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
 use Civi\Lughauth\Features\Identity\Tenant\Domain\Gateway\TenantQueryRepositoryGateway;
+use Civi\Lughauth\Features\Identity\TenantConfig\Domain\Gateway\TenantConfigQueryRepositoryGateway;
 use Civi\Lughauth\Features\Identity\User\Domain\User;
 use Civi\Lughauth\Features\Identity\User\Domain\UserRef;
 use Civi\Lughauth\Features\Identity\User\Domain\Gateway\UserCommandRepositoryGateway;
@@ -19,6 +20,7 @@ use Civi\Lughauth\Features\Access\UserInvitation\Domain\ValueObject\UserInvitati
 use Civi\Lughauth\Features\Access\UserInvitation\Domain\Gateway\UserInvitationCommandRepositoryGateway;
 use Civi\Lughauth\Features\OAuth\UserInvitation\Domain\Gateway\UserInvitationQueryGateway;
 use Civi\Lughauth\Features\OAuth\UserInvitation\Domain\Gateway\UserInvitationSessionGateway;
+use Civi\Lughauth\Features\OAuth\UserInvitation\Application\Policy\ProfileInvitationRights;
 
 class InvitationAcceptUsecase
 {
@@ -30,6 +32,7 @@ class InvitationAcceptUsecase
         private readonly UserCommandRepositoryGateway $userWriter,
         private readonly PasswordHasher $hasher,
         private readonly SecretDigester $digester,
+        private readonly TenantConfigQueryRepositoryGateway $configs,
     ) {
     }
 
@@ -65,7 +68,10 @@ class InvitationAcceptUsecase
             )
         );
 
-        $this->userWriter->update($user, $user->accept());
+        // OIDC-35: an invitation sent by a user (not an administrator) is approved as a self-registration.
+        $pending = ProfileInvitationRights::approvedAsRegistration($invitation->getMetadataJson())
+            && $this->configs->findOneByTenant($tenantRef)?->isAutoApproveRegisteredUsers() !== true;
+        $this->userWriter->update($user, $pending ? $user->verifyEmail()->markVerifiedEmail() : $user->accept());
 
         $userUid = $user->uid();
         if ($userUid === null) {
@@ -79,6 +85,10 @@ class InvitationAcceptUsecase
             ->acceptedAt(new DateTimeImmutable())
             ->acceptedBy(new UserRef($userUid));
         $this->writeGateway->update($invitation, $invitation->update($attrs));
+
+        if ($pending) {
+            return new InvitationAcceptResult(email: $email, session: null, pendingApproval: true);
+        }
 
         $session = $this->sessionGateway->createSession(
             userUid: $userUid,

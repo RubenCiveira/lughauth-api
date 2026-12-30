@@ -46,6 +46,7 @@ use Civi\Lughauth\Features\OAuth\Client\Domain\Gateway\ClientStoreGateway;
 use Civi\Lughauth\Features\OAuth\Gdpr\Application\Usecase\AccountDeletion\AccountDeletionUsecase;
 use Civi\Lughauth\Features\OAuth\Gdpr\Application\Usecase\ExportUserData\ExportUserDataParams;
 use Civi\Lughauth\Features\OAuth\Gdpr\Application\Usecase\ExportUserData\ExportUserDataUsecase;
+use Civi\Lughauth\Features\OAuth\UserInvitation\Application\Policy\ProfileInvitationRights;
 use Civi\Lughauth\Features\OAuth\UserInvitation\Application\Usecase\Create\InvitationCreateParams;
 use Civi\Lughauth\Features\OAuth\UserInvitation\Application\Usecase\Create\InvitationCreateUsecase;
 
@@ -107,6 +108,7 @@ class ProfileHtml
         private readonly WebAuthnRelyingParty $passkeyPolicy,
         private readonly ProfileCsrf $csrf,
         private readonly ProfileReauthentication $reauth,
+        private readonly ProfileInvitationRights $inviteRights,
     ) {
     }
 
@@ -150,7 +152,8 @@ class ProfileHtml
                 $base . '/data-export',
                 $base . '/delete-account',
                 $this->viewTexts($translator),
-                $base . '/invite',
+                // OIDC-35: the invite entry only for who may invite (administrators, or anyone when the tenant allows it).
+                $this->invitationRights($tenant, $session->userId) !== null ? $base . '/invite' : null,
                 $backUrl,
             ) . '</div>';
             $locale = $profile?->locale ?? '';
@@ -235,6 +238,9 @@ class ProfileHtml
         if ($session === null) {
             return $this->renderUnauthenticated($request, $response, $tenant);
         }
+        if ($this->invitationRights($tenant, $session->userId) === null) {
+            return $this->renderForbidden($request, $response, $tenant);
+        }
         $translator = $this->translatorFor($request);
         $html = '<div class="section-card">' . $this->buildInviteForm($tenant, null, $translator) . '</div>';
         $response->getBody()->write($this->fullPage($request, $translator->get('profile.invite.title'), $html, '', 'full', $tenant));
@@ -253,6 +259,11 @@ class ProfileHtml
             if (!$this->csrf->verify($request, $tenant)) {
                 return $this->renderForbidden($request, $response, $tenant);
             }
+            $rights = $this->invitationRights($tenant, $session->userId);
+            if ($rights === null) {
+                $this->sql->close();
+                return $this->renderForbidden($request, $response, $tenant);
+            }
             $body = (array) ($request->getParsedBody() ?? []);
             $email = trim((string) ($body['email'] ?? ''));
             $translator = $this->translatorFor($request);
@@ -264,7 +275,7 @@ class ProfileHtml
                 return $response->withStatus(422);
             }
 
-            $tenantEntity = $this->tenantGateway->findOneByDomain($tenant);
+            $tenantEntity = $this->tenantGateway->findOneByName($tenant);
             if ($tenantEntity === null) {
                 throw new \DomainException('Tenant not found.');
             }
@@ -283,6 +294,7 @@ class ProfileHtml
                 invitedByUserUid: $session->userId,
                 invitedByEmail: $inviterEmail,
                 baseUrl: $this->context->getBaseUrl(),
+                metadataJson: ProfileInvitationRights::metadataFor($rights),
                 clientId: $clientId,
                 redirectUri: $redirectUri,
             );
@@ -978,6 +990,14 @@ class ProfileHtml
     // -------------------------------------------------------------------------
     // Private helpers
     // -------------------------------------------------------------------------
+
+    /**
+     * How the user of the session may invite to the tenant (ProfileInvitationRights), or null when it may not.
+     */
+    private function invitationRights(string $tenant, string $userUid): ?string
+    {
+        return $this->inviteRights->of($this->userGateway->findOneByUid($userUid), $this->tenantGateway->findOneByName($tenant));
+    }
 
     private function buildInviteForm(string $tenant, ?string $error, MessageCatalogue $t): string
     {

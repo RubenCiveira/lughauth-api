@@ -10,6 +10,7 @@ use Civi\Lughauth\Shared\Security\SecretDigester;
 use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
 use Civi\Lughauth\Features\Identity\User\Domain\Gateway\UserQueryRepositoryGateway;
 use Civi\Lughauth\Features\Access\UserInvitation\Domain\UserInvitationStatusOptions;
+use Civi\Lughauth\Features\OAuth\UserInvitation\Application\InvitationNotFoundException;
 use Civi\Lughauth\Features\Access\UserInvitation\Domain\ValueObject\UserInvitationTokenHashVO;
 use Civi\Lughauth\Features\Access\UserInvitation\Domain\Gateway\UserInvitationCommandRepositoryGateway;
 use Civi\Lughauth\Features\OAuth\UserInvitation\Domain\Gateway\UserInvitationMailGateway;
@@ -25,11 +26,12 @@ class InvitationResendUsecase
     ) {
     }
 
-    public function resend(string $uid, string $tenantName): void
+    public function resend(string $uid, string $tenantName, string $tenantUid): void
     {
         $invitation = $this->writeGateway->findOneForUpdateByUid($uid);
-        if ($invitation === null) {
-            throw new \DomainException('Invitation not found.');
+        // An invitation of another tenant is not found for the caller (OIDC-34)
+        if ($invitation === null || ($invitation->getTenant()->uid() ?? '') !== $tenantUid) {
+            throw new InvitationNotFoundException();
         }
         if ($invitation->getStatus() !== UserInvitationStatusOptions::PENDING) {
             throw new \DomainException('Only pending invitations can be resent.');

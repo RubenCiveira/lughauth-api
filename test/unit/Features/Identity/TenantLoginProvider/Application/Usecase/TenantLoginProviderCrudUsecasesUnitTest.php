@@ -29,6 +29,7 @@ use Civi\Lughauth\Shared\Exception\NotFoundException;
 use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
 use Civi\Lughauth\Features\Identity\TenantLoginProvider\Domain\TenantLoginProviderProviderTypeOptions;
 use Civi\Lughauth\Features\Identity\TenantLoginProvider\Domain\TenantLoginProviderAccountLinkPolicyOptions;
+use Civi\Lughauth\Features\Identity\TenantLoginProvider\Domain\ValueObject\TenantLoginProviderPrivateKeyVO;
 use Civi\Lughauth\Features\Identity\TenantLoginProvider\Domain\ValueObject\TenantLoginProviderMetadataVO;
 use Civi\Lughauth\Features\Identity\TenantLoginProvider\Domain\ValueObject\TenantLoginProviderSamlIdpCertVO;
 use Civi\Lughauth\Features\Identity\TenantLoginProvider\Application\Usecase\Create\TenantLoginProviderCreateUsecase;
@@ -142,7 +143,7 @@ final class TenantLoginProviderCrudUsecasesUnitTest extends TestCase
             enabled: true,
             directAccess: true,
             publicKey: 'one',
-            privateKey: 'one',
+            privateKey: 'sealed:k1:cypher',
             certificate: 'one',
             metadata: 'store://bin',
             oidcScopes: 'one',
@@ -155,7 +156,7 @@ final class TenantLoginProviderCrudUsecasesUnitTest extends TestCase
             samlIdpCert: 'store://bin',
             usersEnabledByDefault: true,
             version: 1,
-        ))->toAttributes()))->metadata(TenantLoginProviderMetadataVO::from('store://bin'))->samlIdpCert(TenantLoginProviderSamlIdpCertVO::from('store://bin'));
+        ))->toAttributes()))->privateKey(TenantLoginProviderPrivateKeyVO::from('sealed:k1:cypher'))->metadata(TenantLoginProviderMetadataVO::from('store://bin'))->samlIdpCert(TenantLoginProviderSamlIdpCertVO::from('store://bin'));
 
         // @Act
         $result = $usecase->create($params);
@@ -183,7 +184,7 @@ final class TenantLoginProviderCrudUsecasesUnitTest extends TestCase
             enabled: true,
             directAccess: true,
             publicKey: 'one',
-            privateKey: 'one',
+            privateKey: 'sealed:k1:cypher',
             certificate: 'one',
             metadata: 'store://bin',
             oidcScopes: 'one',
@@ -196,7 +197,7 @@ final class TenantLoginProviderCrudUsecasesUnitTest extends TestCase
             samlIdpCert: 'store://bin',
             usersEnabledByDefault: true,
             version: 1,
-        ))->toAttributes()))->metadata(TenantLoginProviderMetadataVO::from('store://bin'))->samlIdpCert(TenantLoginProviderSamlIdpCertVO::from('store://bin')));
+        ))->toAttributes()))->privateKey(TenantLoginProviderPrivateKeyVO::from('sealed:k1:cypher'))->metadata(TenantLoginProviderMetadataVO::from('store://bin'))->samlIdpCert(TenantLoginProviderSamlIdpCertVO::from('store://bin')));
     }
 
     public function test_retrieve_reads_the_entity(): void
@@ -210,7 +211,7 @@ final class TenantLoginProviderCrudUsecasesUnitTest extends TestCase
             enabled: true,
             directAccess: true,
             publicKey: 'one',
-            privateKey: 'one',
+            privateKey: 'sealed:k1:cypher',
             certificate: 'one',
             metadata: 'store://bin',
             oidcScopes: 'one',
@@ -257,7 +258,7 @@ final class TenantLoginProviderCrudUsecasesUnitTest extends TestCase
             enabled: true,
             directAccess: true,
             publicKey: 'one',
-            privateKey: 'one',
+            privateKey: 'sealed:k1:cypher',
             certificate: 'one',
             metadata: 'store://bin',
             oidcScopes: 'one',
@@ -291,7 +292,7 @@ final class TenantLoginProviderCrudUsecasesUnitTest extends TestCase
             enabled: true,
             directAccess: true,
             publicKey: 'one',
-            privateKey: 'one',
+            privateKey: 'sealed:k1:cypher',
             certificate: 'one',
             metadata: 'store://bin',
             oidcScopes: 'one',
@@ -316,7 +317,7 @@ final class TenantLoginProviderCrudUsecasesUnitTest extends TestCase
             enabled: false,
             directAccess: false,
             publicKey: 'other',
-            privateKey: 'other',
+            privateKey: 'sealed:k1:ocyphered',
             certificate: 'other',
             metadata: 'store://obin',
             oidcScopes: 'other',
@@ -329,7 +330,7 @@ final class TenantLoginProviderCrudUsecasesUnitTest extends TestCase
             samlIdpCert: 'store://obin',
             usersEnabledByDefault: false,
             version: 2,
-        ))->toAttributes()))->unsetUid()->metadata(TenantLoginProviderMetadataVO::from('store://obin'))->samlIdpCert(TenantLoginProviderSamlIdpCertVO::from('store://obin'))->unsetVersion());
+        ))->toAttributes()))->unsetUid()->privateKey(TenantLoginProviderPrivateKeyVO::from('sealed:k1:ocyphered'))->metadata(TenantLoginProviderMetadataVO::from('store://obin'))->samlIdpCert(TenantLoginProviderSamlIdpCertVO::from('store://obin'))->unsetVersion());
 
         // @Assert
         $this->assertEquals($stored->uid(), $result->getUid());
@@ -354,7 +355,7 @@ final class TenantLoginProviderCrudUsecasesUnitTest extends TestCase
             enabled: false,
             directAccess: false,
             publicKey: 'other',
-            privateKey: 'other',
+            privateKey: 'sealed:k1:ocyphered',
             certificate: 'other',
             metadata: 'store://obin',
             oidcScopes: 'other',
@@ -367,7 +368,7 @@ final class TenantLoginProviderCrudUsecasesUnitTest extends TestCase
             samlIdpCert: 'store://obin',
             usersEnabledByDefault: false,
             version: 2,
-        ))->toAttributes()))->unsetUid()->metadata(TenantLoginProviderMetadataVO::from('store://obin'))->samlIdpCert(TenantLoginProviderSamlIdpCertVO::from('store://obin'))->unsetVersion());
+        ))->toAttributes()))->unsetUid()->privateKey(TenantLoginProviderPrivateKeyVO::from('sealed:k1:ocyphered'))->metadata(TenantLoginProviderMetadataVO::from('store://obin'))->samlIdpCert(TenantLoginProviderSamlIdpCertVO::from('store://obin'))->unsetVersion());
     }
 
     public function test_update_not_allowed_is_rejected(): void
@@ -381,7 +382,7 @@ final class TenantLoginProviderCrudUsecasesUnitTest extends TestCase
             enabled: true,
             directAccess: true,
             publicKey: 'one',
-            privateKey: 'one',
+            privateKey: 'sealed:k1:cypher',
             certificate: 'one',
             metadata: 'store://bin',
             oidcScopes: 'one',
@@ -409,7 +410,7 @@ final class TenantLoginProviderCrudUsecasesUnitTest extends TestCase
             enabled: false,
             directAccess: false,
             publicKey: 'other',
-            privateKey: 'other',
+            privateKey: 'sealed:k1:ocyphered',
             certificate: 'other',
             metadata: 'store://obin',
             oidcScopes: 'other',
@@ -422,7 +423,7 @@ final class TenantLoginProviderCrudUsecasesUnitTest extends TestCase
             samlIdpCert: 'store://obin',
             usersEnabledByDefault: false,
             version: 2,
-        ))->toAttributes()))->unsetUid()->metadata(TenantLoginProviderMetadataVO::from('store://obin'))->samlIdpCert(TenantLoginProviderSamlIdpCertVO::from('store://obin'))->unsetVersion());
+        ))->toAttributes()))->unsetUid()->privateKey(TenantLoginProviderPrivateKeyVO::from('sealed:k1:ocyphered'))->metadata(TenantLoginProviderMetadataVO::from('store://obin'))->samlIdpCert(TenantLoginProviderSamlIdpCertVO::from('store://obin'))->unsetVersion());
     }
 
     public function test_delete_removes_the_entity(): void
@@ -436,7 +437,7 @@ final class TenantLoginProviderCrudUsecasesUnitTest extends TestCase
             enabled: true,
             directAccess: true,
             publicKey: 'one',
-            privateKey: 'one',
+            privateKey: 'sealed:k1:cypher',
             certificate: 'one',
             metadata: 'store://bin',
             oidcScopes: 'one',
@@ -458,7 +459,7 @@ final class TenantLoginProviderCrudUsecasesUnitTest extends TestCase
             enabled: false,
             directAccess: false,
             publicKey: 'other',
-            privateKey: 'other',
+            privateKey: 'sealed:k1:ocyphered',
             certificate: 'other',
             metadata: 'store://obin',
             oidcScopes: 'other',
@@ -505,7 +506,7 @@ final class TenantLoginProviderCrudUsecasesUnitTest extends TestCase
             enabled: true,
             directAccess: true,
             publicKey: 'one',
-            privateKey: 'one',
+            privateKey: 'sealed:k1:cypher',
             certificate: 'one',
             metadata: 'store://bin',
             oidcScopes: 'one',
@@ -539,7 +540,7 @@ final class TenantLoginProviderCrudUsecasesUnitTest extends TestCase
             enabled: true,
             directAccess: true,
             publicKey: 'one',
-            privateKey: 'one',
+            privateKey: 'sealed:k1:cypher',
             certificate: 'one',
             metadata: 'store://bin',
             oidcScopes: 'one',
@@ -561,7 +562,7 @@ final class TenantLoginProviderCrudUsecasesUnitTest extends TestCase
             enabled: false,
             directAccess: false,
             publicKey: 'other',
-            privateKey: 'other',
+            privateKey: 'sealed:k1:ocyphered',
             certificate: 'other',
             metadata: 'store://obin',
             oidcScopes: 'other',
@@ -610,7 +611,7 @@ final class TenantLoginProviderCrudUsecasesUnitTest extends TestCase
             enabled: true,
             directAccess: true,
             publicKey: 'one',
-            privateKey: 'one',
+            privateKey: 'sealed:k1:cypher',
             certificate: 'one',
             metadata: 'store://bin',
             oidcScopes: 'one',
@@ -656,7 +657,7 @@ final class TenantLoginProviderCrudUsecasesUnitTest extends TestCase
             enabled: true,
             directAccess: true,
             publicKey: 'one',
-            privateKey: 'one',
+            privateKey: 'sealed:k1:cypher',
             certificate: 'one',
             metadata: 'store://bin',
             oidcScopes: 'one',
@@ -690,7 +691,7 @@ final class TenantLoginProviderCrudUsecasesUnitTest extends TestCase
             enabled: true,
             directAccess: true,
             publicKey: 'one',
-            privateKey: 'one',
+            privateKey: 'sealed:k1:cypher',
             certificate: 'one',
             metadata: 'store://bin',
             oidcScopes: 'one',
@@ -736,7 +737,7 @@ final class TenantLoginProviderCrudUsecasesUnitTest extends TestCase
             enabled: true,
             directAccess: true,
             publicKey: 'one',
-            privateKey: 'one',
+            privateKey: 'sealed:k1:cypher',
             certificate: 'one',
             metadata: 'store://bin',
             oidcScopes: 'one',

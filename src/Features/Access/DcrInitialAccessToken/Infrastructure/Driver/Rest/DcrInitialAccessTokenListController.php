@@ -16,6 +16,7 @@ use Civi\Lughauth\Features\Access\DcrInitialAccessToken\Domain\DcrInitialAccessT
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
 use Civi\Lughauth\Shared\Observability\TracerAwareTrait;
 use Civi\Lughauth\Features\Access\DcrInitialAccessToken\Application\Usecase\List\DcrInitialAccessTokenListUsecase;
+use Civi\Lughauth\Shared\Value\PageLimit;
 use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
 
 class DcrInitialAccessTokenListController
@@ -25,6 +26,7 @@ class DcrInitialAccessTokenListController
 
     public function __construct(
         private readonly DcrInitialAccessTokenListUsecase $listUsecase,
+        private readonly PageLimit $pageLimit,
     ) {
     }
     #[OA\Get(
@@ -43,13 +45,18 @@ class DcrInitialAccessTokenListController
         $span = $this->startSpan("List Dcr initial access token");
         try {
             $params = $request->getQueryParams();
-            $limit = filter_var($params['limit'] ?? 100, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+            $limit = $this->pageLimit->limit($params['limit'] ?? null);
             if ($limit === false) {
                 $response->getBody()->write('{"error":"invalid_limit"}');
                 return $response->withStatus(400)->withHeader('Content-Type', 'application/json');
             }
+            $uids = $this->pageLimit->uids(isset($params['uids']) ? (string) $params['uids'] : null);
+            if ($uids === false) {
+                $response->getBody()->write('{"error":"too_many_uids"}');
+                return $response->withStatus(400)->withHeader('Content-Type', 'application/json');
+            }
             $filter = new DcrInitialAccessTokenFilter(
-                uids: isset($params['uid']) ? [$params['uid']] : (isset($params['uids']) ? explode(',', $params['uids']) : null),
+                uids: isset($params['uid']) ? [$params['uid']] : $uids,
                 search: $params['search'] ?? null,
                 tokenHash: $params['token-hash'] ?? null,
                 description: $params['description'] ?? null,

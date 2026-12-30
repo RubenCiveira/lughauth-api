@@ -145,6 +145,8 @@ final class UserRoleAssignmentRestControllersUnitTest extends TestCase
                 str_ends_with($dependency, 'Usecase') => $this->usecase($dependency, $dispatcher),
                 // the links are left as they are built
                 str_ends_with($dependency, '\\MagicLinkService') => $this->linksAsBuilt($dependency),
+                // the bounds of the pages and the uploads keep their defaults
+                str_ends_with($dependency, '\\PageLimit'), str_ends_with($dependency, '\\UploadLimit') => new $dependency(),
                 str_ends_with($dependency, '\\SqlTemplate') => new SqlTemplate($this->pdo),
                 default => $this->dependency($dependency),
             };

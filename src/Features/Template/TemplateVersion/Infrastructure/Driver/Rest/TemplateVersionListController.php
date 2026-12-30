@@ -15,6 +15,7 @@ use Civi\Lughauth\Features\Template\TemplateVersion\Domain\TemplateVersionAttrib
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
 use Civi\Lughauth\Shared\Observability\TracerAwareTrait;
 use Civi\Lughauth\Features\Template\TemplateVersion\Application\Usecase\List\TemplateVersionListUsecase;
+use Civi\Lughauth\Shared\Value\PageLimit;
 use Civi\Lughauth\Features\Template\Template\Domain\TemplateRef;
 
 class TemplateVersionListController
@@ -24,6 +25,7 @@ class TemplateVersionListController
 
     public function __construct(
         private readonly TemplateVersionListUsecase $listUsecase,
+        private readonly PageLimit $pageLimit,
     ) {
     }
     #[OA\Get(
@@ -42,13 +44,18 @@ class TemplateVersionListController
         $span = $this->startSpan("List Template version");
         try {
             $params = $request->getQueryParams();
-            $limit = filter_var($params['limit'] ?? 100, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+            $limit = $this->pageLimit->limit($params['limit'] ?? null);
             if ($limit === false) {
                 $response->getBody()->write('{"error":"invalid_limit"}');
                 return $response->withStatus(400)->withHeader('Content-Type', 'application/json');
             }
+            $uids = $this->pageLimit->uids(isset($params['uids']) ? (string) $params['uids'] : null);
+            if ($uids === false) {
+                $response->getBody()->write('{"error":"too_many_uids"}');
+                return $response->withStatus(400)->withHeader('Content-Type', 'application/json');
+            }
             $filter = new TemplateVersionFilter(
-                uids: isset($params['uid']) ? [$params['uid']] : (isset($params['uids']) ? explode(',', $params['uids']) : null),
+                uids: isset($params['uid']) ? [$params['uid']] : $uids,
                 search: $params['search'] ?? null,
                 template: isset($params['template']) ? new TemplateRef($params['template']) : null,
                 templates: isset($params['templates']) ? explode(",", $params['templates']) : null,

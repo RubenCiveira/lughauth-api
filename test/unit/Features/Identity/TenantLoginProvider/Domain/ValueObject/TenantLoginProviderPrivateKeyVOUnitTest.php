@@ -7,14 +7,17 @@ use PHPUnit\Framework\TestCase;
 use Civi\Lughauth\Shared\Exception\ConstraintException;
 use Civi\Lughauth\Shared\Value\Validation\ConstraintFailList;
 use Civi\Lughauth\Features\Identity\TenantLoginProvider\Domain\ValueObject\TenantLoginProviderPrivateKeyVO;
+use Civi\Lughauth\Shared\Security\ReversibleSecretStorage;
+use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 
+#[AllowMockObjectsWithoutExpectations]
 final class TenantLoginProviderPrivateKeyVOUnitTest extends TestCase
 {
     public function test_asignation_keep_value(): void
     {
-        $value = 'one';
+        $value = 'sealed:k1:cypher';
         $ref = TenantLoginProviderPrivateKeyVO::from($value);
-        $this->assertEquals('one', $ref->value());
+        $this->assertEquals('****er', $ref->value());
         $other = TenantLoginProviderPrivateKeyVO::tryFrom($ref, new ConstraintFailList());
         $this->assertSame($other, $ref);
         $more = TenantLoginProviderPrivateKeyVO::from($ref);
@@ -35,9 +38,9 @@ final class TenantLoginProviderPrivateKeyVOUnitTest extends TestCase
     }
     public function test_equals(): void
     {
-        $one = TenantLoginProviderPrivateKeyVO::from('one');
-        $same = TenantLoginProviderPrivateKeyVO::from('one');
-        $other = TenantLoginProviderPrivateKeyVO::from('other');
+        $one = TenantLoginProviderPrivateKeyVO::from('sealed:k1:cypher');
+        $same = TenantLoginProviderPrivateKeyVO::from('sealed:k1:cypher');
+        $other = TenantLoginProviderPrivateKeyVO::from('sealed:k1:ocyphered');
         $withEmpty = $one->equals(null);
         $withSame = $one->equals($same);
         $withOther = $one->equals($other);
@@ -56,9 +59,39 @@ final class TenantLoginProviderPrivateKeyVOUnitTest extends TestCase
         $ref = TenantLoginProviderPrivateKeyVO::tryFrom(null, new ConstraintFailList());
         $this->assertNull($ref->value());
     }
+    public function test_stored_builders(): void
+    {
+        $this->assertEquals('sealed:k1:cypher', TenantLoginProviderPrivateKeyVO::fromStoredText('sealed:k1:cypher')->storedValue());
+        $this->assertNull(TenantLoginProviderPrivateKeyVO::fromStoredText(null)->value());
+    }
+    public function test_plain_builders_seal_with_owner_context(): void
+    {
+        $storage = $this->createMock(ReversibleSecretStorage::class);
+        $storage->expects($this->exactly(2))->method('seal')->with('gold', 'identity.tenant_login_provider.private_key#owner')->willReturn('sealed:k1:cypher');
+        $errors = new ConstraintFailList();
+        $this->assertEquals('sealed:k1:cypher', TenantLoginProviderPrivateKeyVO::fromPlainText($storage, 'owner', 'gold')->storedValue());
+        $this->assertEquals('sealed:k1:cypher', TenantLoginProviderPrivateKeyVO::tryFromPlainText($storage, 'owner', 'gold', $errors)?->storedValue());
+        $this->assertTrue($errors->isEmpty());
+    }
+    public function test_open_and_reseal_delegate_on_storage(): void
+    {
+        $storage = $this->createMock(ReversibleSecretStorage::class);
+        $storage->expects($this->once())->method('open')->with('sealed:k1:cypher', 'identity.tenant_login_provider.private_key#owner')->willReturn('gold');
+        $storage->expects($this->once())->method('needsReseal')->with('sealed:k1:cypher')->willReturn(true);
+        $value = TenantLoginProviderPrivateKeyVO::from('sealed:k1:cypher');
+        $this->assertEquals('gold', $value->plainValueWith($storage, 'owner'));
+        $this->assertTrue($value->needsReseal($storage));
+    }
+    public function test_unsealed_build_has_error(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        TenantLoginProviderPrivateKeyVO::from('none');
+    }
     public function test_exception_on_wrong_value_1(): void
     {
+        $storage = $this->createMock(ReversibleSecretStorage::class);
+        $storage->expects($this->never())->method('seal');
         $this->expectException(ConstraintException::class);
-        TenantLoginProviderPrivateKeyVO::from('Lorem ipsum dolor sit amet, consectetur adipiscing elit. Vivamus in consectetur purus, sit amet rutrum mi. Vestibulum finibus velit ac ligula feugiat, fermentum mattis justo pretium. Nullam blandit nibh nec tortor ultricies, sit amet pretium tellus ullamcorper. Nulla eu bibendum quam, sed vestibulum est. Nunc vitae imperdiet turpis, vel maximus massa. Mauris vel egestas odio. Sed malesuada a lorem non rhoncus. In sagittis scelerisque risus nec consectetur. In est neque, efficitur ut blandit ut, accumsan vitae sem.');
+        TenantLoginProviderPrivateKeyVO::fromPlainText($storage, 'owner', 'Lorem ipsum dolor sit amet, consectetur adipiscing elit. Vivamus in consectetur purus, sit amet rutrum mi. Vestibulum finibus velit ac ligula feugiat, fermentum mattis justo pretium. Nullam blandit nibh nec tortor ultricies, sit amet pretium tellus ullamcorper. Nulla eu bibendum quam, sed vestibulum est. Nunc vitae imperdiet turpis, vel maximus massa. Mauris vel egestas odio. Sed malesuada a lorem non rhoncus. In sagittis scelerisque risus nec consectetur. In est neque, efficitur ut blandit ut, accumsan vitae sem.');
     }
 }

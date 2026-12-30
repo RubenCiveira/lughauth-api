@@ -7,6 +7,7 @@ use Civi\Lughauth\Features\Identity\Tenant\Domain\Gateway\TenantAttributesSlide;
 use Civi\Lughauth\Features\Identity\Tenant\Domain\Gateway\TenantCursor;
 use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantAttributes;
 use Civi\Lughauth\Features\Identity\Tenant\Infrastructure\Driver\Rest\TenantListController;
+use Civi\Lughauth\Shared\Value\PageLimit;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
 use Slim\Psr7\Factory\ResponseFactory;
@@ -49,7 +50,7 @@ final class TenantListControllerNextLinkUnitTest extends TestCase
     {
         $usecase = $this->createMock(TenantListUsecase::class);
         $usecase->expects($this->never())->method('list');
-        $controller = new TenantListController($usecase);
+        $controller = new TenantListController($usecase, new PageLimit());
         $controller->setLogger(new NullLogger());
         foreach (['0', '-1', 'abc', '2.5', ''] as $limit) {
             $request = (new ServerRequestFactory())->createServerRequest('GET', '/api/access/tenants')
@@ -66,7 +67,7 @@ final class TenantListControllerNextLinkUnitTest extends TestCase
         parse_str($query, $params);
         $usecase = $this->createStub(TenantListUsecase::class);
         $usecase->method('list')->willReturn(new TenantAttributesSlide($next, array_fill(0, $items, new TenantAttributes()), $hasNext));
-        $controller = new TenantListController($usecase);
+        $controller = new TenantListController($usecase, new PageLimit());
         $controller->setLogger(new NullLogger());
 
         $request = (new ServerRequestFactory())->createServerRequest('GET', '/api/access/tenants?' . $query)->withQueryParams($params);

@@ -26,6 +26,12 @@ use Civi\Lughauth\Features\Template\ThemeVersion\Infrastructure\Driven\ThemeVers
 use Civi\Lughauth\Features\Template\ThemeVersion\Infrastructure\Driven\ThemeVersionCommandRepositoryAdapter;
 use Civi\Lughauth\Features\Template\ThemeVersion\Domain\Gateway\ThemeVersionQueryRepositoryGateway;
 use Civi\Lughauth\Features\Template\ThemeVersion\Domain\Gateway\ThemeVersionCommandRepositoryGateway;
+use Civi\Lughauth\Features\Template\ThemeVersion\Application\Policy\Allow\TenantAdminAllow;
+use Civi\Lughauth\Features\Template\ThemeVersion\Application\Usecase\Create\ThemeVersionCreateAllowDecision;
+use Civi\Lughauth\Features\Template\ThemeVersion\Application\Usecase\Update\ThemeVersionUpdateAllowDecision;
+use Civi\Lughauth\Features\Template\ThemeVersion\Application\Usecase\List\ThemeVersionListAllowDecision;
+use Civi\Lughauth\Features\Template\ThemeVersion\Application\Usecase\Retrieve\ThemeVersionRetrieveAllowDecision;
+use Civi\Lughauth\Features\Template\ThemeVersion\Application\Usecase\Delete\ThemeVersionDeleteAllowDecision;
 
 class ThemeVersionPlugin extends MicroPlugin
 {
@@ -48,6 +54,11 @@ class ThemeVersionPlugin extends MicroPlugin
     public function registerEvents(EventListenersRegistrarInterface $listener): void
     {
         $listener->registerListener(ThemeVersionRestrictFilterToVisibility::class, TenantAccessible::class);
+        $listener->registerListener(ThemeVersionCreateAllowDecision::class, TenantAdminAllow::class, 'checkCreate');
+        $listener->registerListener(ThemeVersionUpdateAllowDecision::class, TenantAdminAllow::class, 'checkUpdate');
+        $listener->registerListener(ThemeVersionListAllowDecision::class, TenantAdminAllow::class, 'checkList');
+        $listener->registerListener(ThemeVersionRetrieveAllowDecision::class, TenantAdminAllow::class, 'checkRetrieve');
+        $listener->registerListener(ThemeVersionDeleteAllowDecision::class, TenantAdminAllow::class, 'checkDelete');
     }
     #[Override]
     public function registerStartup(StartupProcessor $processor): void

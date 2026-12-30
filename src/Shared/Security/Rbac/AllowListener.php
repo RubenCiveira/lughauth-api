@@ -38,8 +38,10 @@ class AllowListener
         if ($this->manage?->grants($proposal, $identity)) {
             return $proposal;
         }
-        if (!$this->handler->allow($identity, $proposal->resourceName(), $proposal->actionName())) {
-            $proposal->deny();
+        $covered = $proposal->coveredByModel();
+        if (!$this->handler->allow($identity, $proposal->resourceName(), $proposal->actionName(), $covered)) {
+            $proposal->deny($covered || Handler::MODEL !== $this->handler->mode() ? 'Denied by the RBAC'
+                : 'No rule of the model allows ' . $proposal->actionName() . ' on ' . $proposal->resourceName());
         }
 
         return $proposal;

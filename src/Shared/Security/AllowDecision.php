@@ -30,6 +30,15 @@ abstract class AllowDecision
     abstract public function resourceName(): string;
 
     /**
+     * Whether some <allow> rule of the model covers this action (MAE-01). Without remote RBAC the decisions that
+     * no rule covers are denied: the generated decisions override it when the model has a rule for the action.
+     */
+    public function coveredByModel(): bool
+    {
+        return false;
+    }
+
+    /**
      * Indicates whether the decision is currently allowed.
      */
     public function isAllowed(): bool

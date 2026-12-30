@@ -292,7 +292,7 @@ class InstallUsecase
     }
 
     /**
-     * Post-logout redirects of the admin SPA (LUGHAUTH_UI_LOGOUT_REDIRECT_URIS, comma-separated).
+     * The post-logout redirects of the admin SPA (LUGHAUTH_UI_LOGOUT_REDIRECT_URIS, comma-separated).
      * They are matched exactly, without wildcards, so they must be the full URLs.
      *
      * @return OauthClientAllowedLogoutRedirectsItem[]

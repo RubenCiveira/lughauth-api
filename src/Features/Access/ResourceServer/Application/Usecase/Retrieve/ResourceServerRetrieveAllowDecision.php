@@ -23,6 +23,12 @@ class ResourceServerRetrieveAllowDecision extends AllowDecision
     }
 
     #[Override]
+    public function coveredByModel(): bool
+    {
+        return true;
+    }
+
+    #[Override]
     public function resourceName(): string
     {
         return "resource-server";

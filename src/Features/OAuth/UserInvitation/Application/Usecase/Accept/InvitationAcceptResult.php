@@ -12,6 +12,8 @@ final class InvitationAcceptResult
     public function __construct(
         public readonly string $email,
         public readonly ?UserInvitationSession $session,
+        /** The account waits for an administrator to approve it (OIDC-35): no session is opened. */
+        public readonly bool $pendingApproval = false,
     ) {
     }
 }

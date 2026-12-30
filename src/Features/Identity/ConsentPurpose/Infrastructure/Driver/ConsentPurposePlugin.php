@@ -30,6 +30,12 @@ use Civi\Lughauth\Features\Identity\ConsentPurpose\Infrastructure\Driven\Consent
 use Civi\Lughauth\Features\Identity\ConsentPurpose\Infrastructure\Driven\ConsentPurposeCommandRepositoryAdapter;
 use Civi\Lughauth\Features\Identity\ConsentPurpose\Domain\Gateway\ConsentPurposeQueryRepositoryGateway;
 use Civi\Lughauth\Features\Identity\ConsentPurpose\Domain\Gateway\ConsentPurposeCommandRepositoryGateway;
+use Civi\Lughauth\Features\Identity\ConsentPurpose\Application\Policy\Allow\TenantAdminAllow;
+use Civi\Lughauth\Features\Identity\ConsentPurpose\Application\Usecase\Create\ConsentPurposeCreateAllowDecision;
+use Civi\Lughauth\Features\Identity\ConsentPurpose\Application\Usecase\Update\ConsentPurposeUpdateAllowDecision;
+use Civi\Lughauth\Features\Identity\ConsentPurpose\Application\Usecase\List\ConsentPurposeListAllowDecision;
+use Civi\Lughauth\Features\Identity\ConsentPurpose\Application\Usecase\Retrieve\ConsentPurposeRetrieveAllowDecision;
+use Civi\Lughauth\Features\Identity\ConsentPurpose\Application\Usecase\Delete\ConsentPurposeDeleteAllowDecision;
 
 class ConsentPurposePlugin extends MicroPlugin
 {
@@ -53,6 +59,11 @@ class ConsentPurposePlugin extends MicroPlugin
     {
         $listener->registerListener(ConsentPurposeRestrictFilterToVisibility::class, TenantAccessible::class);
         $listener->registerListener(ConsentPurposeCollectNonEditableFields::class, FixTenantExcludingRoot::class);
+        $listener->registerListener(ConsentPurposeCreateAllowDecision::class, TenantAdminAllow::class, 'checkCreate');
+        $listener->registerListener(ConsentPurposeUpdateAllowDecision::class, TenantAdminAllow::class, 'checkUpdate');
+        $listener->registerListener(ConsentPurposeListAllowDecision::class, TenantAdminAllow::class, 'checkList');
+        $listener->registerListener(ConsentPurposeRetrieveAllowDecision::class, TenantAdminAllow::class, 'checkRetrieve');
+        $listener->registerListener(ConsentPurposeDeleteAllowDecision::class, TenantAdminAllow::class, 'checkDelete');
         $listener->registerListener(ConsentPurposeEnrichForUpdate::class, TenantFormula::class);
     }
     #[Override]

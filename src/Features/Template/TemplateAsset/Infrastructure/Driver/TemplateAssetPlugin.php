@@ -33,6 +33,15 @@ use Civi\Lughauth\Features\Template\TemplateAsset\Infrastructure\Driven\Template
 use Civi\Lughauth\Features\Template\TemplateAsset\Infrastructure\Driven\TemplateAssetCommandRepositoryAdapter;
 use Civi\Lughauth\Features\Template\TemplateAsset\Domain\Gateway\TemplateAssetQueryRepositoryGateway;
 use Civi\Lughauth\Features\Template\TemplateAsset\Domain\Gateway\TemplateAssetCommandRepositoryGateway;
+use Civi\Lughauth\Features\Template\TemplateAsset\Application\Policy\Allow\TenantAdminAllow;
+use Civi\Lughauth\Features\Template\TemplateAsset\Application\Usecase\Create\TemplateAssetCreateAllowDecision;
+use Civi\Lughauth\Features\Template\TemplateAsset\Application\Usecase\Update\TemplateAssetUpdateAllowDecision;
+use Civi\Lughauth\Features\Template\TemplateAsset\Application\Usecase\List\TemplateAssetListAllowDecision;
+use Civi\Lughauth\Features\Template\TemplateAsset\Application\Usecase\Retrieve\TemplateAssetRetrieveAllowDecision;
+use Civi\Lughauth\Features\Template\TemplateAsset\Application\Usecase\Delete\TemplateAssetDeleteAllowDecision;
+use Civi\Lughauth\Features\Template\TemplateAsset\Application\Usecase\UploadContent\TemplateAssetUploadContentAllowDecision;
+use Civi\Lughauth\Features\Template\TemplateAsset\Application\Usecase\Enable\TemplateAssetEnableAllowDecision;
+use Civi\Lughauth\Features\Template\TemplateAsset\Application\Usecase\Disable\TemplateAssetDisableAllowDecision;
 
 class TemplateAssetPlugin extends MicroPlugin
 {
@@ -56,6 +65,14 @@ class TemplateAssetPlugin extends MicroPlugin
     {
         $listener->registerListener(TemplateAssetRestrictFilterToVisibility::class, TenantAccessible::class);
         $listener->registerListener(TemplateAssetCollectNonEditableFields::class, FixTenantExcludingRoot::class);
+        $listener->registerListener(TemplateAssetCreateAllowDecision::class, TenantAdminAllow::class, 'checkCreate');
+        $listener->registerListener(TemplateAssetUpdateAllowDecision::class, TenantAdminAllow::class, 'checkUpdate');
+        $listener->registerListener(TemplateAssetListAllowDecision::class, TenantAdminAllow::class, 'checkList');
+        $listener->registerListener(TemplateAssetRetrieveAllowDecision::class, TenantAdminAllow::class, 'checkRetrieve');
+        $listener->registerListener(TemplateAssetDeleteAllowDecision::class, TenantAdminAllow::class, 'checkDelete');
+        $listener->registerListener(TemplateAssetUploadContentAllowDecision::class, TenantAdminAllow::class, 'checkUploadContent');
+        $listener->registerListener(TemplateAssetEnableAllowDecision::class, TenantAdminAllow::class, 'checkEnable');
+        $listener->registerListener(TemplateAssetDisableAllowDecision::class, TenantAdminAllow::class, 'checkDisable');
         $listener->registerListener(TemplateAssetEnrichForUpdate::class, TenantFormula::class);
     }
     #[Override]

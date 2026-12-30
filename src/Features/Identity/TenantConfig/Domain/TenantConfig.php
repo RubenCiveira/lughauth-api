@@ -18,6 +18,8 @@ use Civi\Lughauth\Features\Identity\TenantConfig\Domain\ValueObject\TenantConfig
 use Civi\Lughauth\Features\Identity\TenantConfig\Domain\ValueObject\Accessor\TenantConfigSelfRegistrationEnabledAccessor;
 use Civi\Lughauth\Features\Identity\TenantConfig\Domain\ValueObject\TenantConfigAutoApproveRegisteredUsersVO;
 use Civi\Lughauth\Features\Identity\TenantConfig\Domain\ValueObject\Accessor\TenantConfigAutoApproveRegisteredUsersAccessor;
+use Civi\Lughauth\Features\Identity\TenantConfig\Domain\ValueObject\TenantConfigUserInvitationsEnabledVO;
+use Civi\Lughauth\Features\Identity\TenantConfig\Domain\ValueObject\Accessor\TenantConfigUserInvitationsEnabledAccessor;
 use Civi\Lughauth\Features\Identity\TenantConfig\Domain\ValueObject\TenantConfigMagicLinkEnabledVO;
 use Civi\Lughauth\Features\Identity\TenantConfig\Domain\ValueObject\Accessor\TenantConfigMagicLinkEnabledAccessor;
 use Civi\Lughauth\Features\Identity\TenantConfig\Domain\ValueObject\TenantConfigRequireEmailVerificationVO;
@@ -75,6 +77,7 @@ class TenantConfig extends TenantConfigRef
     use TenantConfigDynamicRegistrationPolicyAccessor;
     use TenantConfigSelfRegistrationEnabledAccessor;
     use TenantConfigAutoApproveRegisteredUsersAccessor;
+    use TenantConfigUserInvitationsEnabledAccessor;
     use TenantConfigMagicLinkEnabledAccessor;
     use TenantConfigRequireEmailVerificationAccessor;
     use TenantConfigInvitationExpiryDaysAccessor;
@@ -115,6 +118,7 @@ class TenantConfig extends TenantConfigRef
         TenantConfigDynamicRegistrationPolicyVO|TenantConfigDynamicRegistrationPolicyOptions|null $dynamicRegistrationPolicy = null,
         TenantConfigSelfRegistrationEnabledVO|bool|null $selfRegistrationEnabled = null,
         TenantConfigAutoApproveRegisteredUsersVO|bool|null $autoApproveRegisteredUsers = null,
+        TenantConfigUserInvitationsEnabledVO|bool|null $userInvitationsEnabled = null,
         TenantConfigMagicLinkEnabledVO|bool|null $magicLinkEnabled = null,
         TenantConfigDcrAllowedGrantTypesVO|string|null $dcrAllowedGrantTypes = null,
         TenantConfigDcrAllowedAuthMethodsVO|string|null $dcrAllowedAuthMethods = null,
@@ -137,6 +141,7 @@ class TenantConfig extends TenantConfigRef
         $this->_dynamicRegistrationPolicy = null === $dynamicRegistrationPolicy ? TenantConfigDynamicRegistrationPolicyVO::empty() : TenantConfigDynamicRegistrationPolicyVO::from($dynamicRegistrationPolicy);
         $this->_selfRegistrationEnabled = null === $selfRegistrationEnabled ? TenantConfigSelfRegistrationEnabledVO::empty() : TenantConfigSelfRegistrationEnabledVO::from($selfRegistrationEnabled);
         $this->_autoApproveRegisteredUsers = null === $autoApproveRegisteredUsers ? TenantConfigAutoApproveRegisteredUsersVO::empty() : TenantConfigAutoApproveRegisteredUsersVO::from($autoApproveRegisteredUsers);
+        $this->_userInvitationsEnabled = null === $userInvitationsEnabled ? TenantConfigUserInvitationsEnabledVO::empty() : TenantConfigUserInvitationsEnabledVO::from($userInvitationsEnabled);
         $this->_magicLinkEnabled = null === $magicLinkEnabled ? TenantConfigMagicLinkEnabledVO::empty() : TenantConfigMagicLinkEnabledVO::from($magicLinkEnabled);
         $this->_requireEmailVerification = TenantConfigRequireEmailVerificationVO::from($requireEmailVerification);
         $this->_invitationExpiryDays = TenantConfigInvitationExpiryDaysVO::from($invitationExpiryDays);
@@ -169,6 +174,7 @@ class TenantConfig extends TenantConfigRef
         $value->_dynamicRegistrationPolicy = $values->getDynamicRegistrationPolicyOrCurrent($this->_dynamicRegistrationPolicy);
         $value->_selfRegistrationEnabled = $values->getSelfRegistrationEnabledOrCurrent($this->_selfRegistrationEnabled);
         $value->_autoApproveRegisteredUsers = $values->getAutoApproveRegisteredUsersOrCurrent($this->_autoApproveRegisteredUsers);
+        $value->_userInvitationsEnabled = $values->getUserInvitationsEnabledOrCurrent($this->_userInvitationsEnabled);
         $value->_magicLinkEnabled = $values->getMagicLinkEnabledOrCurrent($this->_magicLinkEnabled);
         $value->_requireEmailVerification = $values->getRequireEmailVerificationOrCurrent($this->_requireEmailVerification);
         $value->_invitationExpiryDays = $values->getInvitationExpiryDaysOrCurrent($this->_invitationExpiryDays);
@@ -225,6 +231,7 @@ class TenantConfig extends TenantConfigRef
         $data['dynamicRegistrationPolicy'] = $this->getDynamicRegistrationPolicy();
         $data['selfRegistrationEnabled'] = $this->isSelfRegistrationEnabled();
         $data['autoApproveRegisteredUsers'] = $this->isAutoApproveRegisteredUsers();
+        $data['userInvitationsEnabled'] = $this->isUserInvitationsEnabled();
         $data['magicLinkEnabled'] = $this->isMagicLinkEnabled();
         $data['requireEmailVerification'] = $this->isRequireEmailVerification();
         $data['invitationExpiryDays'] = $this->getInvitationExpiryDays();
@@ -259,6 +266,7 @@ class TenantConfig extends TenantConfigRef
           ->dynamicRegistrationPolicy($this->_dynamicRegistrationPolicy)
           ->selfRegistrationEnabled($this->_selfRegistrationEnabled)
           ->autoApproveRegisteredUsers($this->_autoApproveRegisteredUsers)
+          ->userInvitationsEnabled($this->_userInvitationsEnabled)
           ->magicLinkEnabled($this->_magicLinkEnabled)
           ->requireEmailVerification($this->_requireEmailVerification)
           ->invitationExpiryDays($this->_invitationExpiryDays)

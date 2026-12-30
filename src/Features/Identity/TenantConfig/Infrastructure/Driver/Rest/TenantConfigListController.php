@@ -15,6 +15,7 @@ use Civi\Lughauth\Features\Identity\TenantConfig\Domain\TenantConfigAttributes;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
 use Civi\Lughauth\Shared\Observability\TracerAwareTrait;
 use Civi\Lughauth\Features\Identity\TenantConfig\Application\Usecase\List\TenantConfigListUsecase;
+use Civi\Lughauth\Shared\Value\PageLimit;
 use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
 
 class TenantConfigListController
@@ -24,6 +25,7 @@ class TenantConfigListController
 
     public function __construct(
         private readonly TenantConfigListUsecase $listUsecase,
+        private readonly PageLimit $pageLimit,
     ) {
     }
     #[OA\Get(
@@ -42,13 +44,18 @@ class TenantConfigListController
         $span = $this->startSpan("List Tenant config");
         try {
             $params = $request->getQueryParams();
-            $limit = filter_var($params['limit'] ?? 100, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+            $limit = $this->pageLimit->limit($params['limit'] ?? null);
             if ($limit === false) {
                 $response->getBody()->write('{"error":"invalid_limit"}');
                 return $response->withStatus(400)->withHeader('Content-Type', 'application/json');
             }
+            $uids = $this->pageLimit->uids(isset($params['uids']) ? (string) $params['uids'] : null);
+            if ($uids === false) {
+                $response->getBody()->write('{"error":"too_many_uids"}');
+                return $response->withStatus(400)->withHeader('Content-Type', 'application/json');
+            }
             $filter = new TenantConfigFilter(
-                uids: isset($params['uid']) ? [$params['uid']] : (isset($params['uids']) ? explode(',', $params['uids']) : null),
+                uids: isset($params['uid']) ? [$params['uid']] : $uids,
                 search: $params['search'] ?? null,
                 tenant: isset($params['tenant']) ? new TenantRef($params['tenant']) : null,
                 tenants: isset($params['tenants']) ? explode(",", $params['tenants']) : null,
@@ -108,6 +115,7 @@ class TenantConfigListController
             $dto->dynamicRegistrationPolicy = $value->getDynamicRegistrationPolicy();
             $dto->selfRegistrationEnabled = $value->isSelfRegistrationEnabled();
             $dto->autoApproveRegisteredUsers = $value->isAutoApproveRegisteredUsers();
+            $dto->userInvitationsEnabled = $value->isUserInvitationsEnabled();
             $dto->magicLinkEnabled = $value->isMagicLinkEnabled();
             $dto->requireEmailVerification = $value->isRequireEmailVerification();
             $dto->invitationExpiryDays = $value->getInvitationExpiryDays();

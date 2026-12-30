@@ -34,6 +34,16 @@ use Civi\Lughauth\Features\Identity\TenantLoginProvider\Infrastructure\Driven\Te
 use Civi\Lughauth\Features\Identity\TenantLoginProvider\Infrastructure\Driven\TenantLoginProviderCommandRepositoryAdapter;
 use Civi\Lughauth\Features\Identity\TenantLoginProvider\Domain\Gateway\TenantLoginProviderQueryRepositoryGateway;
 use Civi\Lughauth\Features\Identity\TenantLoginProvider\Domain\Gateway\TenantLoginProviderCommandRepositoryGateway;
+use Civi\Lughauth\Features\Identity\TenantLoginProvider\Application\Policy\Allow\TenantAdminAllow;
+use Civi\Lughauth\Features\Identity\TenantLoginProvider\Application\Usecase\Create\TenantLoginProviderCreateAllowDecision;
+use Civi\Lughauth\Features\Identity\TenantLoginProvider\Application\Usecase\Update\TenantLoginProviderUpdateAllowDecision;
+use Civi\Lughauth\Features\Identity\TenantLoginProvider\Application\Usecase\List\TenantLoginProviderListAllowDecision;
+use Civi\Lughauth\Features\Identity\TenantLoginProvider\Application\Usecase\Retrieve\TenantLoginProviderRetrieveAllowDecision;
+use Civi\Lughauth\Features\Identity\TenantLoginProvider\Application\Usecase\Delete\TenantLoginProviderDeleteAllowDecision;
+use Civi\Lughauth\Features\Identity\TenantLoginProvider\Application\Usecase\UploadMetadata\TenantLoginProviderUploadMetadataAllowDecision;
+use Civi\Lughauth\Features\Identity\TenantLoginProvider\Application\Usecase\UploadSamlIdpCert\TenantLoginProviderUploadSamlIdpCertAllowDecision;
+use Civi\Lughauth\Features\Identity\TenantLoginProvider\Application\Usecase\Enable\TenantLoginProviderEnableAllowDecision;
+use Civi\Lughauth\Features\Identity\TenantLoginProvider\Application\Usecase\Disable\TenantLoginProviderDisableAllowDecision;
 
 class TenantLoginProviderPlugin extends MicroPlugin
 {
@@ -57,6 +67,15 @@ class TenantLoginProviderPlugin extends MicroPlugin
     {
         $listener->registerListener(TenantLoginProviderRestrictFilterToVisibility::class, TenantAccessible::class);
         $listener->registerListener(TenantLoginProviderCollectNonEditableFields::class, FixTenantExcludingRoot::class);
+        $listener->registerListener(TenantLoginProviderCreateAllowDecision::class, TenantAdminAllow::class, 'checkCreate');
+        $listener->registerListener(TenantLoginProviderUpdateAllowDecision::class, TenantAdminAllow::class, 'checkUpdate');
+        $listener->registerListener(TenantLoginProviderListAllowDecision::class, TenantAdminAllow::class, 'checkList');
+        $listener->registerListener(TenantLoginProviderRetrieveAllowDecision::class, TenantAdminAllow::class, 'checkRetrieve');
+        $listener->registerListener(TenantLoginProviderDeleteAllowDecision::class, TenantAdminAllow::class, 'checkDelete');
+        $listener->registerListener(TenantLoginProviderUploadMetadataAllowDecision::class, TenantAdminAllow::class, 'checkUploadMetadata');
+        $listener->registerListener(TenantLoginProviderUploadSamlIdpCertAllowDecision::class, TenantAdminAllow::class, 'checkUploadSamlIdpCert');
+        $listener->registerListener(TenantLoginProviderEnableAllowDecision::class, TenantAdminAllow::class, 'checkEnable');
+        $listener->registerListener(TenantLoginProviderDisableAllowDecision::class, TenantAdminAllow::class, 'checkDisable');
         $listener->registerListener(TenantLoginProviderEnrichForUpdate::class, TenantFormula::class);
     }
     #[Override]

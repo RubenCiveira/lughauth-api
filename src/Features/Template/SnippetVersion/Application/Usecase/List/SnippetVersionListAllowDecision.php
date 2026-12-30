@@ -23,6 +23,12 @@ class SnippetVersionListAllowDecision extends AllowDecision
     }
 
     #[Override]
+    public function coveredByModel(): bool
+    {
+        return true;
+    }
+
+    #[Override]
     public function resourceName(): string
     {
         return "snippet-version";

@@ -33,6 +33,15 @@ use Civi\Lughauth\Features\Identity\TenantTermsOfUse\Infrastructure\Driven\Tenan
 use Civi\Lughauth\Features\Identity\TenantTermsOfUse\Infrastructure\Driven\TenantTermsOfUseCommandRepositoryAdapter;
 use Civi\Lughauth\Features\Identity\TenantTermsOfUse\Domain\Gateway\TenantTermsOfUseQueryRepositoryGateway;
 use Civi\Lughauth\Features\Identity\TenantTermsOfUse\Domain\Gateway\TenantTermsOfUseCommandRepositoryGateway;
+use Civi\Lughauth\Features\Identity\TenantTermsOfUse\Application\Policy\Allow\TenantAdminAllow;
+use Civi\Lughauth\Features\Identity\TenantTermsOfUse\Application\Usecase\Create\TenantTermsOfUseCreateAllowDecision;
+use Civi\Lughauth\Features\Identity\TenantTermsOfUse\Application\Usecase\Update\TenantTermsOfUseUpdateAllowDecision;
+use Civi\Lughauth\Features\Identity\TenantTermsOfUse\Application\Usecase\List\TenantTermsOfUseListAllowDecision;
+use Civi\Lughauth\Features\Identity\TenantTermsOfUse\Application\Usecase\Retrieve\TenantTermsOfUseRetrieveAllowDecision;
+use Civi\Lughauth\Features\Identity\TenantTermsOfUse\Application\Usecase\Delete\TenantTermsOfUseDeleteAllowDecision;
+use Civi\Lughauth\Features\Identity\TenantTermsOfUse\Application\Usecase\UploadDocument\TenantTermsOfUseUploadDocumentAllowDecision;
+use Civi\Lughauth\Features\Identity\TenantTermsOfUse\Application\Usecase\Enable\TenantTermsOfUseEnableAllowDecision;
+use Civi\Lughauth\Features\Identity\TenantTermsOfUse\Application\Usecase\Disable\TenantTermsOfUseDisableAllowDecision;
 
 class TenantTermsOfUsePlugin extends MicroPlugin
 {
@@ -56,6 +65,14 @@ class TenantTermsOfUsePlugin extends MicroPlugin
     {
         $listener->registerListener(TenantTermsOfUseRestrictFilterToVisibility::class, TenantAccessible::class);
         $listener->registerListener(TenantTermsOfUseCollectNonEditableFields::class, FixTenantExcludingRoot::class);
+        $listener->registerListener(TenantTermsOfUseCreateAllowDecision::class, TenantAdminAllow::class, 'checkCreate');
+        $listener->registerListener(TenantTermsOfUseUpdateAllowDecision::class, TenantAdminAllow::class, 'checkUpdate');
+        $listener->registerListener(TenantTermsOfUseListAllowDecision::class, TenantAdminAllow::class, 'checkList');
+        $listener->registerListener(TenantTermsOfUseRetrieveAllowDecision::class, TenantAdminAllow::class, 'checkRetrieve');
+        $listener->registerListener(TenantTermsOfUseDeleteAllowDecision::class, TenantAdminAllow::class, 'checkDelete');
+        $listener->registerListener(TenantTermsOfUseUploadDocumentAllowDecision::class, TenantAdminAllow::class, 'checkUploadDocument');
+        $listener->registerListener(TenantTermsOfUseEnableAllowDecision::class, TenantAdminAllow::class, 'checkEnable');
+        $listener->registerListener(TenantTermsOfUseDisableAllowDecision::class, TenantAdminAllow::class, 'checkDisable');
         $listener->registerListener(TenantTermsOfUseEnrichForUpdate::class, TenantFormula::class);
     }
     #[Override]

@@ -26,6 +26,12 @@ use Civi\Lughauth\Features\Access\UserGroupMembership\Infrastructure\Driven\User
 use Civi\Lughauth\Features\Access\UserGroupMembership\Infrastructure\Driven\UserGroupMembershipCommandRepositoryAdapter;
 use Civi\Lughauth\Features\Access\UserGroupMembership\Domain\Gateway\UserGroupMembershipQueryRepositoryGateway;
 use Civi\Lughauth\Features\Access\UserGroupMembership\Domain\Gateway\UserGroupMembershipCommandRepositoryGateway;
+use Civi\Lughauth\Features\Access\UserGroupMembership\Application\Policy\Allow\TenantAdminAllow;
+use Civi\Lughauth\Features\Access\UserGroupMembership\Application\Usecase\Create\UserGroupMembershipCreateAllowDecision;
+use Civi\Lughauth\Features\Access\UserGroupMembership\Application\Usecase\Update\UserGroupMembershipUpdateAllowDecision;
+use Civi\Lughauth\Features\Access\UserGroupMembership\Application\Usecase\List\UserGroupMembershipListAllowDecision;
+use Civi\Lughauth\Features\Access\UserGroupMembership\Application\Usecase\Retrieve\UserGroupMembershipRetrieveAllowDecision;
+use Civi\Lughauth\Features\Access\UserGroupMembership\Application\Usecase\Delete\UserGroupMembershipDeleteAllowDecision;
 
 class UserGroupMembershipPlugin extends MicroPlugin
 {
@@ -48,6 +54,11 @@ class UserGroupMembershipPlugin extends MicroPlugin
     public function registerEvents(EventListenersRegistrarInterface $listener): void
     {
         $listener->registerListener(UserGroupMembershipRestrictFilterToVisibility::class, TenantAccessible::class);
+        $listener->registerListener(UserGroupMembershipCreateAllowDecision::class, TenantAdminAllow::class, 'checkCreate');
+        $listener->registerListener(UserGroupMembershipUpdateAllowDecision::class, TenantAdminAllow::class, 'checkUpdate');
+        $listener->registerListener(UserGroupMembershipListAllowDecision::class, TenantAdminAllow::class, 'checkList');
+        $listener->registerListener(UserGroupMembershipRetrieveAllowDecision::class, TenantAdminAllow::class, 'checkRetrieve');
+        $listener->registerListener(UserGroupMembershipDeleteAllowDecision::class, TenantAdminAllow::class, 'checkDelete');
     }
     #[Override]
     public function registerStartup(StartupProcessor $processor): void

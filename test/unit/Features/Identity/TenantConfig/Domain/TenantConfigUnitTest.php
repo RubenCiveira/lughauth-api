@@ -21,6 +21,7 @@ final class TenantConfigUnitTest extends TestCase
             dynamicRegistrationPolicy: TenantConfigDynamicRegistrationPolicyOptions::OPEN,
             selfRegistrationEnabled: true,
             autoApproveRegisteredUsers: true,
+            userInvitationsEnabled: true,
             magicLinkEnabled: true,
             requireEmailVerification: true,
             invitationExpiryDays: 1,
@@ -64,6 +65,8 @@ final class TenantConfigUnitTest extends TestCase
         $this->assertTrue($one->isSelfRegistrationEnabledChanged());
         $this->assertEquals($one->isAutoApproveRegisteredUsers(), $other->isAutoApproveRegisteredUsers());
         $this->assertTrue($one->isAutoApproveRegisteredUsersChanged());
+        $this->assertEquals($one->isUserInvitationsEnabled(), $other->isUserInvitationsEnabled());
+        $this->assertTrue($one->isUserInvitationsEnabledChanged());
         $this->assertEquals($one->isMagicLinkEnabled(), $other->isMagicLinkEnabled());
         $this->assertTrue($one->isMagicLinkEnabledChanged());
         $this->assertEquals($one->isRequireEmailVerification(), $other->isRequireEmailVerification());
@@ -120,6 +123,7 @@ final class TenantConfigUnitTest extends TestCase
             dynamicRegistrationPolicy: TenantConfigDynamicRegistrationPolicyOptions::OPEN,
             selfRegistrationEnabled: true,
             autoApproveRegisteredUsers: true,
+            userInvitationsEnabled: true,
             magicLinkEnabled: true,
             requireEmailVerification: true,
             invitationExpiryDays: 1,
@@ -151,6 +155,7 @@ final class TenantConfigUnitTest extends TestCase
             dynamicRegistrationPolicy: TenantConfigDynamicRegistrationPolicyOptions::TOKEN_REQUIRED,
             selfRegistrationEnabled: false,
             autoApproveRegisteredUsers: false,
+            userInvitationsEnabled: false,
             magicLinkEnabled: false,
             requireEmailVerification: false,
             invitationExpiryDays: 2,
@@ -192,6 +197,8 @@ final class TenantConfigUnitTest extends TestCase
         $this->assertTrue($one->isSelfRegistrationEnabledChanged($base));
         $this->assertEquals($one->isAutoApproveRegisteredUsers(), $other->isAutoApproveRegisteredUsers());
         $this->assertTrue($one->isAutoApproveRegisteredUsersChanged($base));
+        $this->assertEquals($one->isUserInvitationsEnabled(), $other->isUserInvitationsEnabled());
+        $this->assertTrue($one->isUserInvitationsEnabledChanged($base));
         $this->assertEquals($one->isMagicLinkEnabled(), $other->isMagicLinkEnabled());
         $this->assertTrue($one->isMagicLinkEnabledChanged($base));
         $this->assertEquals($one->isRequireEmailVerification(), $other->isRequireEmailVerification());
@@ -248,6 +255,7 @@ final class TenantConfigUnitTest extends TestCase
             dynamicRegistrationPolicy: TenantConfigDynamicRegistrationPolicyOptions::OPEN,
             selfRegistrationEnabled: true,
             autoApproveRegisteredUsers: true,
+            userInvitationsEnabled: true,
             magicLinkEnabled: true,
             requireEmailVerification: true,
             invitationExpiryDays: 1,
@@ -283,6 +291,7 @@ final class TenantConfigUnitTest extends TestCase
         $this->assertEquals(TenantConfigDynamicRegistrationPolicyOptions::OPEN, $json['dynamicRegistrationPolicy']);
         $this->assertEquals(true, $json['selfRegistrationEnabled']);
         $this->assertEquals(true, $json['autoApproveRegisteredUsers']);
+        $this->assertEquals(true, $json['userInvitationsEnabled']);
         $this->assertEquals(true, $json['magicLinkEnabled']);
         $this->assertEquals(true, $json['requireEmailVerification']);
         $this->assertEquals(1, $json['invitationExpiryDays']);
@@ -309,6 +318,7 @@ final class TenantConfigUnitTest extends TestCase
             dynamicRegistrationPolicy: TenantConfigDynamicRegistrationPolicyOptions::OPEN,
             selfRegistrationEnabled: true,
             autoApproveRegisteredUsers: true,
+            userInvitationsEnabled: true,
             magicLinkEnabled: true,
             requireEmailVerification: true,
             invitationExpiryDays: 1,
@@ -350,6 +360,8 @@ final class TenantConfigUnitTest extends TestCase
         $this->assertTrue($one->isSelfRegistrationEnabledChanged());
         $this->assertEquals($one->isAutoApproveRegisteredUsers(), $other->isAutoApproveRegisteredUsers());
         $this->assertTrue($one->isAutoApproveRegisteredUsersChanged());
+        $this->assertEquals($one->isUserInvitationsEnabled(), $other->isUserInvitationsEnabled());
+        $this->assertTrue($one->isUserInvitationsEnabledChanged());
         $this->assertEquals($one->isMagicLinkEnabled(), $other->isMagicLinkEnabled());
         $this->assertTrue($one->isMagicLinkEnabledChanged());
         $this->assertEquals($one->isRequireEmailVerification(), $other->isRequireEmailVerification());
@@ -407,6 +419,7 @@ final class TenantConfigUnitTest extends TestCase
             dynamicRegistrationPolicy: TenantConfigDynamicRegistrationPolicyOptions::OPEN,
             selfRegistrationEnabled: true,
             autoApproveRegisteredUsers: true,
+            userInvitationsEnabled: true,
             magicLinkEnabled: true,
             requireEmailVerification: true,
             invitationExpiryDays: 1,
@@ -438,6 +451,7 @@ final class TenantConfigUnitTest extends TestCase
             dynamicRegistrationPolicy: TenantConfigDynamicRegistrationPolicyOptions::TOKEN_REQUIRED,
             selfRegistrationEnabled: false,
             autoApproveRegisteredUsers: false,
+            userInvitationsEnabled: false,
             magicLinkEnabled: false,
             requireEmailVerification: false,
             invitationExpiryDays: 2,
@@ -479,6 +493,8 @@ final class TenantConfigUnitTest extends TestCase
         $this->assertTrue($one->isSelfRegistrationEnabledChanged($base));
         $this->assertEquals($one->isAutoApproveRegisteredUsers(), $other->isAutoApproveRegisteredUsers());
         $this->assertTrue($one->isAutoApproveRegisteredUsersChanged($base));
+        $this->assertEquals($one->isUserInvitationsEnabled(), $other->isUserInvitationsEnabled());
+        $this->assertTrue($one->isUserInvitationsEnabledChanged($base));
         $this->assertEquals($one->isMagicLinkEnabled(), $other->isMagicLinkEnabled());
         $this->assertTrue($one->isMagicLinkEnabledChanged($base));
         $this->assertEquals($one->isRequireEmailVerification(), $other->isRequireEmailVerification());
@@ -537,6 +553,7 @@ final class TenantConfigUnitTest extends TestCase
             dynamicRegistrationPolicy: TenantConfigDynamicRegistrationPolicyOptions::OPEN,
             selfRegistrationEnabled: true,
             autoApproveRegisteredUsers: true,
+            userInvitationsEnabled: true,
             magicLinkEnabled: true,
             requireEmailVerification: true,
             invitationExpiryDays: 1,
@@ -578,6 +595,8 @@ final class TenantConfigUnitTest extends TestCase
         $this->assertTrue($one->isSelfRegistrationEnabledChanged());
         $this->assertEquals($one->isAutoApproveRegisteredUsers(), $other->isAutoApproveRegisteredUsers());
         $this->assertTrue($one->isAutoApproveRegisteredUsersChanged());
+        $this->assertEquals($one->isUserInvitationsEnabled(), $other->isUserInvitationsEnabled());
+        $this->assertTrue($one->isUserInvitationsEnabledChanged());
         $this->assertEquals($one->isMagicLinkEnabled(), $other->isMagicLinkEnabled());
         $this->assertTrue($one->isMagicLinkEnabledChanged());
         $this->assertEquals($one->isRequireEmailVerification(), $other->isRequireEmailVerification());

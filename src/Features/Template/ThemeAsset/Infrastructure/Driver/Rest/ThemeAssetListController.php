@@ -15,6 +15,7 @@ use Civi\Lughauth\Features\Template\ThemeAsset\Domain\ThemeAssetAttributes;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
 use Civi\Lughauth\Shared\Observability\TracerAwareTrait;
 use Civi\Lughauth\Features\Template\ThemeAsset\Application\Usecase\List\ThemeAssetListUsecase;
+use Civi\Lughauth\Shared\Value\PageLimit;
 use Civi\Lughauth\Features\Template\Theme\Domain\ThemeRef;
 use Civi\Lughauth\Shared\Context;
 use Civi\Lughauth\Shared\Security\MagicLinkService;
@@ -26,6 +27,7 @@ class ThemeAssetListController
 
     public function __construct(
         private readonly ThemeAssetListUsecase $listUsecase,
+        private readonly PageLimit $pageLimit,
         private readonly Context $context,
         private readonly MagicLinkService $links,
     ) {
@@ -46,13 +48,18 @@ class ThemeAssetListController
         $span = $this->startSpan("List Theme asset");
         try {
             $params = $request->getQueryParams();
-            $limit = filter_var($params['limit'] ?? 100, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+            $limit = $this->pageLimit->limit($params['limit'] ?? null);
             if ($limit === false) {
                 $response->getBody()->write('{"error":"invalid_limit"}');
                 return $response->withStatus(400)->withHeader('Content-Type', 'application/json');
             }
+            $uids = $this->pageLimit->uids(isset($params['uids']) ? (string) $params['uids'] : null);
+            if ($uids === false) {
+                $response->getBody()->write('{"error":"too_many_uids"}');
+                return $response->withStatus(400)->withHeader('Content-Type', 'application/json');
+            }
             $filter = new ThemeAssetFilter(
-                uids: isset($params['uid']) ? [$params['uid']] : (isset($params['uids']) ? explode(',', $params['uids']) : null),
+                uids: isset($params['uid']) ? [$params['uid']] : $uids,
                 search: $params['search'] ?? null,
                 code: $params['code'] ?? null,
                 theme: isset($params['theme']) ? new ThemeRef($params['theme']) : null,

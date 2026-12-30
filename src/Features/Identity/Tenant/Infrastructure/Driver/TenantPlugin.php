@@ -34,6 +34,9 @@ use Civi\Lughauth\Features\Identity\Tenant\Infrastructure\Driven\TenantQueryRepo
 use Civi\Lughauth\Features\Identity\Tenant\Infrastructure\Driven\TenantCommandRepositoryAdapter;
 use Civi\Lughauth\Features\Identity\Tenant\Domain\Gateway\TenantQueryRepositoryGateway;
 use Civi\Lughauth\Features\Identity\Tenant\Domain\Gateway\TenantCommandRepositoryGateway;
+use Civi\Lughauth\Features\Identity\Tenant\Application\Policy\Allow\AuthenticatedAllow;
+use Civi\Lughauth\Features\Identity\Tenant\Application\Usecase\List\TenantListAllowDecision;
+use Civi\Lughauth\Features\Identity\Tenant\Application\Usecase\Retrieve\TenantRetrieveAllowDecision;
 
 class TenantPlugin extends MicroPlugin
 {
@@ -56,6 +59,8 @@ class TenantPlugin extends MicroPlugin
     public function registerEvents(EventListenersRegistrarInterface $listener): void
     {
         $listener->registerListener(TenantRestrictFilterToVisibility::class, TenantAccessible::class);
+        $listener->registerListener(TenantListAllowDecision::class, AuthenticatedAllow::class, 'checkList');
+        $listener->registerListener(TenantRetrieveAllowDecision::class, AuthenticatedAllow::class, 'checkRetrieve');
         $listener->registerListener(TenantCreateAllowDecision::class, OnlyForRootAllow::class, 'checkCreate');
         $listener->registerListener(TenantUpdateAllowDecision::class, OnlyForRootAllow::class, 'checkUpdate');
         $listener->registerListener(TenantDeleteAllowDecision::class, OnlyForRootAllow::class, 'checkDelete');

@@ -15,6 +15,7 @@ use Civi\Lughauth\Features\Notification\SmtpOutboundConfig\Domain\SmtpOutboundCo
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
 use Civi\Lughauth\Shared\Observability\TracerAwareTrait;
 use Civi\Lughauth\Features\Notification\SmtpOutboundConfig\Application\Usecase\List\SmtpOutboundConfigListUsecase;
+use Civi\Lughauth\Shared\Value\PageLimit;
 use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
 
 class SmtpOutboundConfigListController
@@ -24,6 +25,7 @@ class SmtpOutboundConfigListController
 
     public function __construct(
         private readonly SmtpOutboundConfigListUsecase $listUsecase,
+        private readonly PageLimit $pageLimit,
     ) {
     }
     #[OA\Get(
@@ -42,13 +44,18 @@ class SmtpOutboundConfigListController
         $span = $this->startSpan("List Smtp outbound config");
         try {
             $params = $request->getQueryParams();
-            $limit = filter_var($params['limit'] ?? 100, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+            $limit = $this->pageLimit->limit($params['limit'] ?? null);
             if ($limit === false) {
                 $response->getBody()->write('{"error":"invalid_limit"}');
                 return $response->withStatus(400)->withHeader('Content-Type', 'application/json');
             }
+            $uids = $this->pageLimit->uids(isset($params['uids']) ? (string) $params['uids'] : null);
+            if ($uids === false) {
+                $response->getBody()->write('{"error":"too_many_uids"}');
+                return $response->withStatus(400)->withHeader('Content-Type', 'application/json');
+            }
             $filter = new SmtpOutboundConfigFilter(
-                uids: isset($params['uid']) ? [$params['uid']] : (isset($params['uids']) ? explode(',', $params['uids']) : null),
+                uids: isset($params['uid']) ? [$params['uid']] : $uids,
                 search: $params['search'] ?? null,
                 tenant: isset($params['tenant']) ? new TenantRef($params['tenant']) : null,
                 globalOnly: isset($params['global-only']) ? filter_var($params['global-only'], FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE) : null,

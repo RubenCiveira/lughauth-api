@@ -15,6 +15,7 @@ use Civi\Lughauth\Features\Template\TemplateAsset\Domain\TemplateAssetAttributes
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
 use Civi\Lughauth\Shared\Observability\TracerAwareTrait;
 use Civi\Lughauth\Features\Template\TemplateAsset\Application\Usecase\List\TemplateAssetListUsecase;
+use Civi\Lughauth\Shared\Value\PageLimit;
 use Civi\Lughauth\Features\Template\Template\Domain\TemplateRef;
 use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
 use Civi\Lughauth\Shared\Context;
@@ -27,6 +28,7 @@ class TemplateAssetListController
 
     public function __construct(
         private readonly TemplateAssetListUsecase $listUsecase,
+        private readonly PageLimit $pageLimit,
         private readonly Context $context,
         private readonly MagicLinkService $links,
     ) {
@@ -47,13 +49,18 @@ class TemplateAssetListController
         $span = $this->startSpan("List Template asset");
         try {
             $params = $request->getQueryParams();
-            $limit = filter_var($params['limit'] ?? 100, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+            $limit = $this->pageLimit->limit($params['limit'] ?? null);
             if ($limit === false) {
                 $response->getBody()->write('{"error":"invalid_limit"}');
                 return $response->withStatus(400)->withHeader('Content-Type', 'application/json');
             }
+            $uids = $this->pageLimit->uids(isset($params['uids']) ? (string) $params['uids'] : null);
+            if ($uids === false) {
+                $response->getBody()->write('{"error":"too_many_uids"}');
+                return $response->withStatus(400)->withHeader('Content-Type', 'application/json');
+            }
             $filter = new TemplateAssetFilter(
-                uids: isset($params['uid']) ? [$params['uid']] : (isset($params['uids']) ? explode(',', $params['uids']) : null),
+                uids: isset($params['uid']) ? [$params['uid']] : $uids,
                 search: $params['search'] ?? null,
                 code: $params['code'] ?? null,
                 template: isset($params['template']) ? new TemplateRef($params['template']) : null,

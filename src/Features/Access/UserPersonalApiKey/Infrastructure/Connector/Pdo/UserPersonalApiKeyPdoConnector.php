@@ -338,7 +338,7 @@ class UserPersonalApiKeyPdoConnector
                 $filterOnlySelfAccessibles = $filter->onlySelfAccessibles();
                 if (null !== $filterOnlySelfAccessibles) {
                     $query .= ' and "access_user_personal_api_key"."user" = :onlySelfAccessibles ';
-                    $params[] = new SqlParam(name: 'onlySelfAccessibles', value: $filterOnlySelfAccessibles->uid(), type: SqlParam::STR);
+                    $params[] = new SqlParam(name: 'onlySelfAccessibles', value: $filterOnlySelfAccessibles, type: SqlParam::STR);
                 }
                 $filterUserTenantAccessible = $filter->userTenantAccessible();
                 if (null !== $filterUserTenantAccessible) {

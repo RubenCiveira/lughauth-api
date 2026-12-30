@@ -33,6 +33,9 @@ use Civi\Lughauth\Features\Access\UserPersonalApiKey\Infrastructure\Driven\UserP
 use Civi\Lughauth\Features\Access\UserPersonalApiKey\Infrastructure\Driven\UserPersonalApiKeyQueryRepositoryAdapter;
 use Civi\Lughauth\Features\Access\UserPersonalApiKey\Domain\Gateway\UserPersonalApiKeyQueryRepositoryGateway;
 use Civi\Lughauth\Features\Access\UserPersonalApiKey\Domain\Gateway\UserPersonalApiKeyCommandRepositoryGateway;
+use Civi\Lughauth\Features\Access\UserPersonalApiKey\Application\Policy\Allow\AuthenticatedAllow;
+use Civi\Lughauth\Features\Access\UserPersonalApiKey\Application\Usecase\Create\UserPersonalApiKeyCreateAllowDecision;
+use Civi\Lughauth\Features\Access\UserPersonalApiKey\Application\Usecase\List\UserPersonalApiKeyListAllowDecision;
 
 class UserPersonalApiKeyPlugin extends MicroPlugin
 {
@@ -56,6 +59,8 @@ class UserPersonalApiKeyPlugin extends MicroPlugin
     {
         $listener->registerListener(UserPersonalApiKeyRestrictFilterToVisibility::class, OnlySelfAccessibles::class);
         $listener->registerListener(UserPersonalApiKeyRestrictFilterToVisibility::class, TenantAccessible::class);
+        $listener->registerListener(UserPersonalApiKeyCreateAllowDecision::class, AuthenticatedAllow::class, 'checkCreate');
+        $listener->registerListener(UserPersonalApiKeyListAllowDecision::class, AuthenticatedAllow::class, 'checkList');
         $listener->registerListener(UserPersonalApiKeyUpdateAllowDecision::class, IsSelfUserAllow::class, 'checkUpdate');
         $listener->registerListener(UserPersonalApiKeyRetrieveAllowDecision::class, IsSelfUserAllow::class, 'checkRetrieve');
         $listener->registerListener(UserPersonalApiKeyDeleteAllowDecision::class, IsSelfUserAllow::class, 'checkDelete');

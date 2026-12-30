@@ -16,6 +16,7 @@ use Civi\Lughauth\Features\Access\OauthClient\Domain\OauthClientAttributes;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
 use Civi\Lughauth\Shared\Observability\TracerAwareTrait;
 use Civi\Lughauth\Features\Access\OauthClient\Application\Usecase\List\OauthClientListUsecase;
+use Civi\Lughauth\Shared\Value\PageLimit;
 use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
 
 class OauthClientListController
@@ -25,6 +26,7 @@ class OauthClientListController
 
     public function __construct(
         private readonly OauthClientListUsecase $listUsecase,
+        private readonly PageLimit $pageLimit,
     ) {
     }
     #[OA\Get(
@@ -43,13 +45,18 @@ class OauthClientListController
         $span = $this->startSpan("List Oauth client");
         try {
             $params = $request->getQueryParams();
-            $limit = filter_var($params['limit'] ?? 100, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+            $limit = $this->pageLimit->limit($params['limit'] ?? null);
             if ($limit === false) {
                 $response->getBody()->write('{"error":"invalid_limit"}');
                 return $response->withStatus(400)->withHeader('Content-Type', 'application/json');
             }
+            $uids = $this->pageLimit->uids(isset($params['uids']) ? (string) $params['uids'] : null);
+            if ($uids === false) {
+                $response->getBody()->write('{"error":"too_many_uids"}');
+                return $response->withStatus(400)->withHeader('Content-Type', 'application/json');
+            }
             $filter = new OauthClientFilter(
-                uids: isset($params['uid']) ? [$params['uid']] : (isset($params['uids']) ? explode(',', $params['uids']) : null),
+                uids: isset($params['uid']) ? [$params['uid']] : $uids,
                 search: $params['search'] ?? null,
                 withBackchannelLogoutUrl: isset($params['with-backchannel-logout-url']) ? filter_var($params['with-backchannel-logout-url'], FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE) : null,
                 withFrontchannelLogoutUrl: isset($params['with-frontchannel-logout-url']) ? filter_var($params['with-frontchannel-logout-url'], FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE) : null,

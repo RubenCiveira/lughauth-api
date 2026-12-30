@@ -26,6 +26,12 @@ use Civi\Lughauth\Features\Access\UserRoleAssignment\Infrastructure\Driven\UserR
 use Civi\Lughauth\Features\Access\UserRoleAssignment\Infrastructure\Driven\UserRoleAssignmentQueryRepositoryAdapter;
 use Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\Gateway\UserRoleAssignmentQueryRepositoryGateway;
 use Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\Gateway\UserRoleAssignmentCommandRepositoryGateway;
+use Civi\Lughauth\Features\Access\UserRoleAssignment\Application\Policy\Allow\TenantAdminAllow;
+use Civi\Lughauth\Features\Access\UserRoleAssignment\Application\Usecase\Create\UserRoleAssignmentCreateAllowDecision;
+use Civi\Lughauth\Features\Access\UserRoleAssignment\Application\Usecase\Update\UserRoleAssignmentUpdateAllowDecision;
+use Civi\Lughauth\Features\Access\UserRoleAssignment\Application\Usecase\List\UserRoleAssignmentListAllowDecision;
+use Civi\Lughauth\Features\Access\UserRoleAssignment\Application\Usecase\Retrieve\UserRoleAssignmentRetrieveAllowDecision;
+use Civi\Lughauth\Features\Access\UserRoleAssignment\Application\Usecase\Delete\UserRoleAssignmentDeleteAllowDecision;
 
 class UserRoleAssignmentPlugin extends MicroPlugin
 {
@@ -48,6 +54,11 @@ class UserRoleAssignmentPlugin extends MicroPlugin
     public function registerEvents(EventListenersRegistrarInterface $listener): void
     {
         $listener->registerListener(UserRoleAssignmentRestrictFilterToVisibility::class, TenantAccessible::class);
+        $listener->registerListener(UserRoleAssignmentCreateAllowDecision::class, TenantAdminAllow::class, 'checkCreate');
+        $listener->registerListener(UserRoleAssignmentUpdateAllowDecision::class, TenantAdminAllow::class, 'checkUpdate');
+        $listener->registerListener(UserRoleAssignmentListAllowDecision::class, TenantAdminAllow::class, 'checkList');
+        $listener->registerListener(UserRoleAssignmentRetrieveAllowDecision::class, TenantAdminAllow::class, 'checkRetrieve');
+        $listener->registerListener(UserRoleAssignmentDeleteAllowDecision::class, TenantAdminAllow::class, 'checkDelete');
     }
     #[Override]
     public function registerStartup(StartupProcessor $processor): void

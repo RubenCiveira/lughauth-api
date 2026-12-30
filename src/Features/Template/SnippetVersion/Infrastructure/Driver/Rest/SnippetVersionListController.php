@@ -15,6 +15,7 @@ use Civi\Lughauth\Features\Template\SnippetVersion\Domain\SnippetVersionAttribut
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
 use Civi\Lughauth\Shared\Observability\TracerAwareTrait;
 use Civi\Lughauth\Features\Template\SnippetVersion\Application\Usecase\List\SnippetVersionListUsecase;
+use Civi\Lughauth\Shared\Value\PageLimit;
 use Civi\Lughauth\Features\Template\Snippet\Domain\SnippetRef;
 
 class SnippetVersionListController
@@ -24,6 +25,7 @@ class SnippetVersionListController
 
     public function __construct(
         private readonly SnippetVersionListUsecase $listUsecase,
+        private readonly PageLimit $pageLimit,
     ) {
     }
     #[OA\Get(
@@ -42,13 +44,18 @@ class SnippetVersionListController
         $span = $this->startSpan("List Snippet version");
         try {
             $params = $request->getQueryParams();
-            $limit = filter_var($params['limit'] ?? 100, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+            $limit = $this->pageLimit->limit($params['limit'] ?? null);
             if ($limit === false) {
                 $response->getBody()->write('{"error":"invalid_limit"}');
                 return $response->withStatus(400)->withHeader('Content-Type', 'application/json');
             }
+            $uids = $this->pageLimit->uids(isset($params['uids']) ? (string) $params['uids'] : null);
+            if ($uids === false) {
+                $response->getBody()->write('{"error":"too_many_uids"}');
+                return $response->withStatus(400)->withHeader('Content-Type', 'application/json');
+            }
             $filter = new SnippetVersionFilter(
-                uids: isset($params['uid']) ? [$params['uid']] : (isset($params['uids']) ? explode(',', $params['uids']) : null),
+                uids: isset($params['uid']) ? [$params['uid']] : $uids,
                 search: $params['search'] ?? null,
                 snippet: isset($params['snippet']) ? new SnippetRef($params['snippet']) : null,
                 snippets: isset($params['snippets']) ? explode(",", $params['snippets']) : null,

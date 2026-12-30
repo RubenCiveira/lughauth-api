@@ -15,6 +15,7 @@ use Slim\Psr7\Response;
 use Slim\Middleware\ErrorMiddleware;
 use Slim\Exception\HttpMethodNotAllowedException;
 use Civi\Lughauth\Shared\Exception\ConstraintException;
+use Civi\Lughauth\Shared\Exception\PayloadTooLargeException;
 use Civi\Lughauth\Shared\Exception\InsufficientUserAuthenticationException;
 use Civi\Lughauth\Shared\Exception\NotEmptyChildsException;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
@@ -67,6 +68,12 @@ class ErrorsPlugin extends MicroPlugin
             $json = json_encode($content);
             $response->getBody()->write($json !== false ? $json : '{}');
             return $response->withStatus(422)->withHeader("Content-Type", "application/problem+json");
+        });
+        $errorHandler->setErrorHandler(PayloadTooLargeException::class, function (ServerRequestInterface $request, PayloadTooLargeException $exception): ResponseInterface {
+            $response = new Response();
+            $json = json_encode(['message' => $exception->getMessage(), 'max_size' => $exception->maxBytes]);
+            $response->getBody()->write($json !== false ? $json : '{}');
+            return $response->withStatus(413)->withHeader('Content-Type', 'application/json');
         });
         $logger = $this->logger;
         $errorHandler->setErrorHandler(InsufficientUserAuthenticationException::class, function (ServerRequestInterface $request, InsufficientUserAuthenticationException $exception) use ($logger): ResponseInterface {

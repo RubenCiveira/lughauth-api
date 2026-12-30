@@ -98,6 +98,7 @@ forceMfa:boolean
 dynamicRegistrationPolicy:TenantConfigDynamicRegistrationPolicyOptions
 selfRegistrationEnabled:boolean
 autoApproveRegisteredUsers:boolean
+userInvitationsEnabled:boolean
 magicLinkEnabled:boolean
 requireEmailVerification:boolean
 invitationExpiryDays:integer

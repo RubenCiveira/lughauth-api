@@ -15,6 +15,7 @@ use Civi\Lughauth\Features\Identity\TenantLoginProvider\Domain\TenantLoginProvid
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
 use Civi\Lughauth\Shared\Observability\TracerAwareTrait;
 use Civi\Lughauth\Features\Identity\TenantLoginProvider\Application\Usecase\List\TenantLoginProviderListUsecase;
+use Civi\Lughauth\Shared\Value\PageLimit;
 use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
 use Civi\Lughauth\Shared\Context;
 use Civi\Lughauth\Shared\Security\MagicLinkService;
@@ -26,6 +27,7 @@ class TenantLoginProviderListController
 
     public function __construct(
         private readonly TenantLoginProviderListUsecase $listUsecase,
+        private readonly PageLimit $pageLimit,
         private readonly Context $context,
         private readonly MagicLinkService $links,
     ) {
@@ -46,13 +48,18 @@ class TenantLoginProviderListController
         $span = $this->startSpan("List Tenant login provider");
         try {
             $params = $request->getQueryParams();
-            $limit = filter_var($params['limit'] ?? 100, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+            $limit = $this->pageLimit->limit($params['limit'] ?? null);
             if ($limit === false) {
                 $response->getBody()->write('{"error":"invalid_limit"}');
                 return $response->withStatus(400)->withHeader('Content-Type', 'application/json');
             }
+            $uids = $this->pageLimit->uids(isset($params['uids']) ? (string) $params['uids'] : null);
+            if ($uids === false) {
+                $response->getBody()->write('{"error":"too_many_uids"}');
+                return $response->withStatus(400)->withHeader('Content-Type', 'application/json');
+            }
             $filter = new TenantLoginProviderFilter(
-                uids: isset($params['uid']) ? [$params['uid']] : (isset($params['uids']) ? explode(',', $params['uids']) : null),
+                uids: isset($params['uid']) ? [$params['uid']] : $uids,
                 search: $params['search'] ?? null,
                 name: $params['name'] ?? null,
                 tenant: isset($params['tenant']) ? new TenantRef($params['tenant']) : null,
@@ -138,7 +145,7 @@ class TenantLoginProviderListController
             $dto->enabled = $value->isEnabled();
             $dto->directAccess = $value->isDirectAccess();
             $dto->publicKey = $value->getPublicKey();
-            $dto->privateKey = $value->getPrivateKey();
+            $dto->privateKey = '******';
             $dto->certificate = $value->getCertificate();
             if (null !== $value->getMetadata()) {
                 $url = $this->context->getBaseUrl() . '/api/identity/login-providers/' . ($value->getUid() ?? '-'). '/metadata';

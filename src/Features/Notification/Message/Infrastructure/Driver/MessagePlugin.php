@@ -30,6 +30,12 @@ use Civi\Lughauth\Features\Notification\Message\Domain\Gateway\MessageQueryRepos
 use Civi\Lughauth\Features\Notification\Message\Domain\Gateway\MessageCommandRepositoryGateway;
 use Civi\Lughauth\Features\Notification\Message\Application\Service\Visibility\MessageEnrichForUpdate;
 use Civi\Lughauth\Features\Notification\Message\Application\Policy\Formula\TenantFormula;
+use Civi\Lughauth\Features\Notification\Message\Application\Policy\Allow\TenantAdminAllow;
+use Civi\Lughauth\Features\Notification\Message\Application\Usecase\Create\MessageCreateAllowDecision;
+use Civi\Lughauth\Features\Notification\Message\Application\Usecase\Update\MessageUpdateAllowDecision;
+use Civi\Lughauth\Features\Notification\Message\Application\Usecase\List\MessageListAllowDecision;
+use Civi\Lughauth\Features\Notification\Message\Application\Usecase\Retrieve\MessageRetrieveAllowDecision;
+use Civi\Lughauth\Features\Notification\Message\Application\Usecase\Delete\MessageDeleteAllowDecision;
 
 class MessagePlugin extends MicroPlugin
 {
@@ -53,6 +59,11 @@ class MessagePlugin extends MicroPlugin
     {
         $listener->registerListener(MessageRestrictFilterToVisibility::class, TenantAccessible::class);
         $listener->registerListener(MessageCollectNonEditableFields::class, FixTenantExcludingRoot::class);
+        $listener->registerListener(MessageCreateAllowDecision::class, TenantAdminAllow::class, 'checkCreate');
+        $listener->registerListener(MessageUpdateAllowDecision::class, TenantAdminAllow::class, 'checkUpdate');
+        $listener->registerListener(MessageListAllowDecision::class, TenantAdminAllow::class, 'checkList');
+        $listener->registerListener(MessageRetrieveAllowDecision::class, TenantAdminAllow::class, 'checkRetrieve');
+        $listener->registerListener(MessageDeleteAllowDecision::class, TenantAdminAllow::class, 'checkDelete');
         $listener->registerListener(MessageEnrichForUpdate::class, TenantFormula::class);
     }
     #[Override]

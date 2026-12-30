@@ -73,6 +73,7 @@ class TenantConfigRetrieveController
             $dto->dynamicRegistrationPolicy = $value->getDynamicRegistrationPolicy();
             $dto->selfRegistrationEnabled = $value->isSelfRegistrationEnabled();
             $dto->autoApproveRegisteredUsers = $value->isAutoApproveRegisteredUsers();
+            $dto->userInvitationsEnabled = $value->isUserInvitationsEnabled();
             $dto->magicLinkEnabled = $value->isMagicLinkEnabled();
             $dto->requireEmailVerification = $value->isRequireEmailVerification();
             $dto->invitationExpiryDays = $value->getInvitationExpiryDays();

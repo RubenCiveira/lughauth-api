@@ -51,7 +51,7 @@ class TenantAdminAllow
         try {
             $identity = $this->context->getIdentity();
             if ($proposal->isAllowed()) {
-                if (!$identity->hasRole("admin")) {
+                if (!($identity->hasRole("admin"))) {
                     $proposal->deny('Disabled if not TenantAdmin');
                 }
             }

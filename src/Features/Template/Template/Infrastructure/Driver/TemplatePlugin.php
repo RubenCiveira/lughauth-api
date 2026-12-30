@@ -32,6 +32,14 @@ use Civi\Lughauth\Features\Template\Template\Infrastructure\Driven\TemplateQuery
 use Civi\Lughauth\Features\Template\Template\Infrastructure\Driven\TemplateCommandRepositoryAdapter;
 use Civi\Lughauth\Features\Template\Template\Domain\Gateway\TemplateQueryRepositoryGateway;
 use Civi\Lughauth\Features\Template\Template\Domain\Gateway\TemplateCommandRepositoryGateway;
+use Civi\Lughauth\Features\Template\Template\Application\Policy\Allow\TenantAdminAllow;
+use Civi\Lughauth\Features\Template\Template\Application\Usecase\Create\TemplateCreateAllowDecision;
+use Civi\Lughauth\Features\Template\Template\Application\Usecase\Update\TemplateUpdateAllowDecision;
+use Civi\Lughauth\Features\Template\Template\Application\Usecase\List\TemplateListAllowDecision;
+use Civi\Lughauth\Features\Template\Template\Application\Usecase\Retrieve\TemplateRetrieveAllowDecision;
+use Civi\Lughauth\Features\Template\Template\Application\Usecase\Delete\TemplateDeleteAllowDecision;
+use Civi\Lughauth\Features\Template\Template\Application\Usecase\Enable\TemplateEnableAllowDecision;
+use Civi\Lughauth\Features\Template\Template\Application\Usecase\Disable\TemplateDisableAllowDecision;
 
 class TemplatePlugin extends MicroPlugin
 {
@@ -55,6 +63,13 @@ class TemplatePlugin extends MicroPlugin
     {
         $listener->registerListener(TemplateRestrictFilterToVisibility::class, TenantAccessible::class);
         $listener->registerListener(TemplateCollectNonEditableFields::class, FixTenantExcludingRoot::class);
+        $listener->registerListener(TemplateCreateAllowDecision::class, TenantAdminAllow::class, 'checkCreate');
+        $listener->registerListener(TemplateUpdateAllowDecision::class, TenantAdminAllow::class, 'checkUpdate');
+        $listener->registerListener(TemplateListAllowDecision::class, TenantAdminAllow::class, 'checkList');
+        $listener->registerListener(TemplateRetrieveAllowDecision::class, TenantAdminAllow::class, 'checkRetrieve');
+        $listener->registerListener(TemplateDeleteAllowDecision::class, TenantAdminAllow::class, 'checkDelete');
+        $listener->registerListener(TemplateEnableAllowDecision::class, TenantAdminAllow::class, 'checkEnable');
+        $listener->registerListener(TemplateDisableAllowDecision::class, TenantAdminAllow::class, 'checkDisable');
         $listener->registerListener(TemplateEnrichForUpdate::class, TenantFormula::class);
     }
     #[Override]

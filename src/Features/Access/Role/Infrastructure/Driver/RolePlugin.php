@@ -24,6 +24,13 @@ use Civi\Lughauth\Features\Access\Role\Infrastructure\Driven\RoleCommandReposito
 use Civi\Lughauth\Features\Access\Role\Infrastructure\Driven\RoleQueryRepositoryAdapter;
 use Civi\Lughauth\Features\Access\Role\Domain\Gateway\RoleQueryRepositoryGateway;
 use Civi\Lughauth\Features\Access\Role\Domain\Gateway\RoleCommandRepositoryGateway;
+use Civi\Lughauth\Features\Access\Role\Application\Policy\Allow\OnlyForRootAllow;
+use Civi\Lughauth\Features\Access\Role\Application\Usecase\Create\RoleCreateAllowDecision;
+use Civi\Lughauth\Features\Access\Role\Application\Usecase\Update\RoleUpdateAllowDecision;
+use Civi\Lughauth\Features\Access\Role\Application\Usecase\Delete\RoleDeleteAllowDecision;
+use Civi\Lughauth\Features\Access\Role\Application\Policy\Allow\TenantAdminAllow;
+use Civi\Lughauth\Features\Access\Role\Application\Usecase\List\RoleListAllowDecision;
+use Civi\Lughauth\Features\Access\Role\Application\Usecase\Retrieve\RoleRetrieveAllowDecision;
 
 class RolePlugin extends MicroPlugin
 {
@@ -45,6 +52,11 @@ class RolePlugin extends MicroPlugin
     #[Override]
     public function registerEvents(EventListenersRegistrarInterface $listener): void
     {
+        $listener->registerListener(RoleCreateAllowDecision::class, OnlyForRootAllow::class, 'checkCreate');
+        $listener->registerListener(RoleUpdateAllowDecision::class, OnlyForRootAllow::class, 'checkUpdate');
+        $listener->registerListener(RoleDeleteAllowDecision::class, OnlyForRootAllow::class, 'checkDelete');
+        $listener->registerListener(RoleListAllowDecision::class, TenantAdminAllow::class, 'checkList');
+        $listener->registerListener(RoleRetrieveAllowDecision::class, TenantAdminAllow::class, 'checkRetrieve');
     }
     #[Override]
     public function registerStartup(StartupProcessor $processor): void

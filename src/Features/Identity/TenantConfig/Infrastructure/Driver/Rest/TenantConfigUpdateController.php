@@ -22,6 +22,7 @@ use Civi\Lughauth\Features\Identity\TenantConfig\Domain\ValueObject\TenantConfig
 use Civi\Lughauth\Features\Identity\TenantConfig\Domain\ValueObject\TenantConfigDynamicRegistrationPolicyVO;
 use Civi\Lughauth\Features\Identity\TenantConfig\Domain\ValueObject\TenantConfigSelfRegistrationEnabledVO;
 use Civi\Lughauth\Features\Identity\TenantConfig\Domain\ValueObject\TenantConfigAutoApproveRegisteredUsersVO;
+use Civi\Lughauth\Features\Identity\TenantConfig\Domain\ValueObject\TenantConfigUserInvitationsEnabledVO;
 use Civi\Lughauth\Features\Identity\TenantConfig\Domain\ValueObject\TenantConfigMagicLinkEnabledVO;
 use Civi\Lughauth\Features\Identity\TenantConfig\Domain\ValueObject\TenantConfigRequireEmailVerificationVO;
 use Civi\Lughauth\Features\Identity\TenantConfig\Domain\ValueObject\TenantConfigInvitationExpiryDaysVO;
@@ -128,6 +129,7 @@ class TenantConfigUpdateController
             $value->dynamicRegistrationPolicy(TenantConfigDynamicRegistrationPolicyVO::tryFrom(isset($body['dynamicRegistrationPolicy']) ? strtoupper($body['dynamicRegistrationPolicy']) : null, $errorsList));
             $value->selfRegistrationEnabled(TenantConfigSelfRegistrationEnabledVO::tryFrom($body['selfRegistrationEnabled'] ?? null, $errorsList));
             $value->autoApproveRegisteredUsers(TenantConfigAutoApproveRegisteredUsersVO::tryFrom($body['autoApproveRegisteredUsers'] ?? null, $errorsList));
+            $value->userInvitationsEnabled(TenantConfigUserInvitationsEnabledVO::tryFrom($body['userInvitationsEnabled'] ?? null, $errorsList));
             $value->magicLinkEnabled(TenantConfigMagicLinkEnabledVO::tryFrom($body['magicLinkEnabled'] ?? null, $errorsList));
             $valueRequireEmailVerification = TenantConfigRequireEmailVerificationVO::tryFrom($body['requireEmailVerification'] ?? null, $errorsList);
             if (null !== $valueRequireEmailVerification) {
@@ -199,6 +201,7 @@ class TenantConfigUpdateController
             $dto->dynamicRegistrationPolicy = $value->getDynamicRegistrationPolicy();
             $dto->selfRegistrationEnabled = $value->isSelfRegistrationEnabled();
             $dto->autoApproveRegisteredUsers = $value->isAutoApproveRegisteredUsers();
+            $dto->userInvitationsEnabled = $value->isUserInvitationsEnabled();
             $dto->magicLinkEnabled = $value->isMagicLinkEnabled();
             $dto->requireEmailVerification = $value->isRequireEmailVerification();
             $dto->invitationExpiryDays = $value->getInvitationExpiryDays();
