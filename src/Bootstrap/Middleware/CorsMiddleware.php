@@ -113,11 +113,20 @@ class CorsMiddleware
     public function __invoke(ServerRequestInterface $request, RequestHandlerInterface $handler): ResponseInterface
     {
         if ($request->getMethod() === 'OPTIONS') {
-            $response = $this->addHeaders(new Response(), $request);
-            return $response->withStatus(204);
+            return $this->preflight($request);
         } else {
             return $this->addHeaders($handler->handle($request), $request);
         }
+    }
+
+    /**
+     * The answer to an OPTIONS request: a 204 with the CORS headers of its path. It needs only the
+     * configuration, so Micro gives it before building the application (preflightShortcut): every
+     * new URL the SPA calls from another origin with Authorization costs the browser a preflight.
+     */
+    public function preflight(ServerRequestInterface $request): ResponseInterface
+    {
+        return $this->addHeaders(new Response(), $request)->withStatus(204);
     }
 
     /**

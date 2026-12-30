@@ -525,6 +525,58 @@ use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
         }
 
         /**
+         * An OPTIONS request is answered from the configuration alone, with the headers of
+         * CorsMiddleware: a 204 that echoes a listed origin.
+         */
+        public function testAPreflightIsAnsweredWithoutBuildingTheApplication(): void
+        {
+            $config = $this->corsSettings(['app.http.cors.origin' => 'https://spa.example']);
+            $request = (new ServerRequestFactory())->createServerRequest('OPTIONS', 'https://api.example/base/api/things?page=2')
+                ->withHeader('Origin', 'https://spa.example')
+                ->withHeader('Access-Control-Request-Method', 'GET');
+
+            $response = Micro::preflightShortcut($request, $config);
+
+            $this->assertNotNull($response);
+            $this->assertSame(204, $response->getStatusCode());
+            $this->assertSame('https://spa.example', $response->getHeaderLine('Access-Control-Allow-Origin'));
+            $this->assertStringContainsString('Authorization', $response->getHeaderLine('Access-Control-Allow-Headers'));
+            $this->assertSame('', (string) $response->getBody());
+        }
+
+        /**
+         * The paths of the provider keep their own policy in the shortcut: none for the login.
+         */
+        public function testAPreflightKeepsThePolicyOfTheProviderPaths(): void
+        {
+            $config = $this->corsSettings(['app.http.cors.origin' => 'https://spa.example']);
+            $request = (new ServerRequestFactory())->createServerRequest('OPTIONS', 'https://api.example/oauth/acme/login')
+                ->withHeader('Origin', 'https://spa.example');
+
+            $response = Micro::preflightShortcut($request, $config);
+
+            $this->assertNotNull($response);
+            $this->assertSame(204, $response->getStatusCode());
+            $this->assertFalse($response->hasHeader('Access-Control-Allow-Origin'));
+        }
+
+        /**
+         * Any other method builds the application, and so does a CORS configuration that does not
+         * start (it then fails with the 500 of the build).
+         */
+        public function testOnlyAnOptionsWithAValidConfigurationTakesTheShortcut(): void
+        {
+            $factory = new ServerRequestFactory();
+            $config = $this->corsSettings(['app.http.cors.origin' => 'https://spa.example']);
+            foreach (['GET', 'POST', 'DELETE'] as $method) {
+                $this->assertNull(Micro::preflightShortcut($factory->createServerRequest($method, 'https://api.example/api/things'), $config));
+            }
+
+            $insecure = $this->corsSettings(['app.profile' => 'prod', 'app.http.cors.allow.credentials' => 'true']);
+            $this->assertNull(Micro::preflightShortcut($factory->createServerRequest('OPTIONS', 'https://api.example/api/things'), $insecure));
+        }
+
+        /**
          * Ensures two installations on different databases do not share the keys of a shared store.
          */
         public function testCacheNamespaceIsScopedByDatabase(): void
@@ -1096,6 +1148,34 @@ use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
          * factories get their parameters by type (and the var folder as varDir). $entries replace
          * or add entries; the AppConfig given goes in with set(), as Micro does.
          */
+        /**
+         * A configuration with CORS on and the given values.
+         *
+         * @param array<string, mixed> $values
+         */
+        private function corsSettings(array $values): AppConfig
+        {
+            return new class ($values) extends AppConfig {
+                /** @param array<string, mixed> $values */
+                public function __construct(private readonly array $values)
+                {
+                    $this->develop = false;
+                    $this->name = 'app';
+                    $this->managementEndpoint = '/management';
+                }
+
+                public function is(string $name, bool $def = false): bool
+                {
+                    return $name === 'app.http.cors.enabled' ? true : $def;
+                }
+
+                public function get(string $name, mixed $def = null): mixed
+                {
+                    return $this->values[$name] ?? $def;
+                }
+            };
+        }
+
         private function resolveDefinition(array $defs, string $id, array $entries = [], ?AppConfig $config = null): mixed
         {
             $builder = new ContainerBuilder();

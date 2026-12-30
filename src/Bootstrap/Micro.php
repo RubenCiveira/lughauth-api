@@ -21,6 +21,8 @@ use Psr\Http\Client\ClientInterface;
 use Slim\App;
 use Slim\Psr7\Response;
 use Slim\Factory\AppFactory;
+use Slim\Psr7\Factory\ServerRequestFactory;
+use Slim\ResponseEmitter;
 use Slim\Middleware\ErrorMiddleware;
 use Prometheus\CollectorRegistry;
 use OpenTelemetry\API\Trace\TracerInterface;
@@ -290,7 +292,8 @@ class Micro
      * Builds, initializes, and runs the microservice application.
      *
      * This method orchestrates the complete application lifecycle:
-     * 1. Creates the var directory if needed.
+     * 1. Creates the var directory if needed; an OPTIONS request is answered there with the
+     *    configuration alone (preflightShortcut).
      * 2. Builds the DI container and Slim application.
      * 3. Registers management endpoints.
      * 4. Executes startup processes (once per deployment, file-locked).
@@ -309,6 +312,9 @@ class Micro
             // Install compiles the container (app.container.compiled) by building the application of
             // public/index.php once: no request is answered and no startup task runs.
             $this->build();
+            return;
+        }
+        if (($_SERVER['REQUEST_METHOD'] ?? '') === 'OPTIONS' && !isset($_ENV['CRON']) && $this->answerPreflight()) {
             return;
         }
         try {
@@ -384,6 +390,49 @@ class Micro
     public function register(MicroPlugin $base): void
     {
         $this->plugins[] = $base;
+    }
+
+    /**
+     * The answer to an OPTIONS request without building the application: the CORS preflight that
+     * the browser sends before each new URL called from another origin with Authorization (a SPA
+     * on another host). CorsMiddleware is the outermost middleware and answers every OPTIONS by
+     * itself, with no route, rate limit, telemetry nor audit behind it, so the answer is the same
+     * with only the configuration: the container, the plugins and the middleware stack are spared.
+     *
+     * Null (build the application) for any other method, and when the CORS configuration does not
+     * start (CorsMiddleware::check): the full build then fails with its 500, as before.
+     */
+    public static function preflightShortcut(ServerRequestInterface $request, AppConfig $config): ?ResponseInterface
+    {
+        if ($request->getMethod() !== 'OPTIONS') {
+            return null;
+        }
+        try {
+            $cors = new CorsMiddleware($config);
+        } catch (\Throwable) {
+            return null;
+        }
+        return $cors->preflight($request);
+    }
+
+    /**
+     * Sends the preflightShortcut answer of the current request; false when there is none, or
+     * when the configuration or the request cannot be read (the normal path reports it).
+     */
+    private function answerPreflight(): bool
+    {
+        try {
+            $config = new AppConfig();
+            $response = self::preflightShortcut(ServerRequestFactory::createFromGlobals(), $config);
+        } catch (\Throwable) {
+            return false;
+        }
+        if ($response === null) {
+            return false;
+        }
+        $this->config = $config;
+        (new ResponseEmitter())->emit($response);
+        return true;
     }
 
     /**
