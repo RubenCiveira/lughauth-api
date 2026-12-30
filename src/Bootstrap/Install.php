@@ -60,12 +60,12 @@ class Install
         echo "==== Borrar cache\n";
         $cacheDir = realpath(__DIR__ . '/../../var/cache/');
         if (is_string($cacheDir) && is_dir($cacheDir)) {
-            exec("rm -rf " . escapeshellarg($cacheDir));
+            self::removeDirectory($cacheDir);
             echo " - Cache directory cleared: $cacheDir\n";
         }
         $compiledDir = realpath(__DIR__ . '/../../var/compiled/');
         if (is_string($compiledDir) && is_dir($compiledDir)) {
-            exec("rm -rf " . escapeshellarg($compiledDir));
+            self::removeDirectory($compiledDir);
             echo " - Cache directory cleared: $compiledDir\n";
         }
         $flag = realpath(__DIR__ . '/../../var/startup.flag');
@@ -78,7 +78,7 @@ class Install
         }
         $assets = realpath(__DIR__ . '/../../public/.assets');
         if (is_string($assets) && is_dir($assets)) {
-            exec("rm -rf " . escapeshellarg($assets));
+            self::removeDirectory($assets);
             echo " - Cache directory cleared: $assets\n";
         }
         self::openApi();
@@ -100,12 +100,38 @@ class Install
             return;
         }
         echo "==== Compiling the DI container\n";
-        if (!defined('MICRO_COMPILE_ONLY')) {
-            define('MICRO_COMPILE_ONLY', true);
+        // In its own PHP process: under composer install the classes of Composer itself are
+        // loaded (its psr/log among them) and the application cannot be built next to them.
+        $index = realpath(__DIR__ . '/../../public/index.php');
+        $script = 'define("MICRO_COMPILE_ONLY", true); $_SERVER["SCRIPT_NAME"] = "/index.php"; require '
+            . var_export($index, true) . ';';
+        passthru(escapeshellarg(PHP_BINARY) . ' -r ' . escapeshellarg($script), $status);
+        if ($status !== 0) {
+            throw new \RuntimeException('The DI container could not be compiled (exit code ' . $status . ')');
         }
-        $_SERVER['SCRIPT_NAME'] = $_SERVER['SCRIPT_NAME'] ?? '/index.php';
-        require __DIR__ . '/../../public/index.php';
         echo " - Compiled container in " . realpath(__DIR__ . '/../../var/compiled') . "\n";
+    }
+
+    /**
+     * Removes a folder with what it holds, in PHP: a deployment shell may have no rm, and a stale
+     * compiled container left behind would be used with code that no longer matches it.
+     */
+    private static function removeDirectory(string $dir): void
+    {
+        $items = new RecursiveIteratorIterator(
+            new RecursiveDirectoryIterator($dir, RecursiveDirectoryIterator::SKIP_DOTS),
+            RecursiveIteratorIterator::CHILD_FIRST
+        );
+        foreach ($items as $item) {
+            $path = $item->getPathname();
+            $ok = $item->isDir() && !$item->isLink() ? rmdir($path) : unlink($path);
+            if (!$ok) {
+                throw new \RuntimeException('Could not remove ' . $path);
+            }
+        }
+        if (!rmdir($dir)) {
+            throw new \RuntimeException('Could not remove ' . $dir);
+        }
     }
 
     private static function openApi(): void
