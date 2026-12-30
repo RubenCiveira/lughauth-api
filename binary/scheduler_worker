@@ -36,6 +36,8 @@ if (function_exists('pcntl_async_signals')) {
     });
 }
 
+require __DIR__ . '/scheduler_lease.php';
+
 // registra PID y arranque
 file_put_contents($PID_FILE, (string)getmypid());
 file_put_contents($LOG_FILE, "[".date('c')."] worker started PID=".getmypid()." url=$url\n", FILE_APPEND);
@@ -85,7 +87,14 @@ function http_call(string $url, int $timeoutSec = 10): array {
 
 //// --- bucle principal: 1 llamada por minuto ---
 while (true) {
-    
+    // Un único worker por instalación: si el pid ya es de otro worker vivo (lo lanzaron sin parar
+    // este) o la aplicación ya no existe, este termina en vez de quedarse para siempre.
+    $stop = scheduler_worker_lease($PID_FILE, getmypid(), 'scheduler_worker_alive');
+    if ($stop !== null) {
+        @file_put_contents($LOG_FILE, "[".date('c')."] worker PID=".getmypid()." stops: $stop\n", FILE_APPEND);
+        exit(0);
+    }
+
     $t0 = microtime(true);
 
     // pequeña aleatoriedad (0–500 ms) para evitar sincronías entre múltiples instancias
