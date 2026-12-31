@@ -10,6 +10,9 @@ use Civi\Lughauth\Features\Access\UserGroupMembership\Domain\UserGroupMembership
 use Civi\Lughauth\Shared\Exception\ConstraintException;
 use Civi\Lughauth\Shared\Value\Validation\ConstraintFail;
 use Civi\Lughauth\Shared\Value\Validation\ConstraintFailList;
+use Civi\Lughauth\Features\Identity\User\Domain\UserRef;
+use Civi\Lughauth\Features\Access\ResourceServer\Domain\ResourceServerRef;
+use Civi\Lughauth\Features\Access\OauthClient\Domain\OauthClientRef;
 use Civi\Lughauth\Features\Access\UserGroupMembership\Domain\ValueObject\UserGroupMembershipGroupsVO;
 
 /**
@@ -20,8 +23,9 @@ final class UserGroupMembershipBulkEditChanges
 {
     /** The operations of each field that can be changed in bulk. */
     public const array OPERATIONS = [
-      'resourceServer' => ['setNull'],
-      'oauthClient' => ['setNull'],
+      'user' => ['set'],
+      'resourceServer' => ['set', 'setNull'],
+      'oauthClient' => ['set', 'setNull'],
       'groups' => ['replace', 'prefix', 'suffix', 'clear'],
     ];
     /** The integer fields: multiply rounds them. */
@@ -73,6 +77,14 @@ final class UserGroupMembershipBulkEditChanges
                 }
                 self::validate($field, $value, $errors);
             }
+            if ('set' === $operation) {
+                // the uid, or {"$ref": uid}
+                $value = is_array($value) ? ($value['$ref'] ?? null) : $value;
+                if (!is_string($value) || '' === trim($value)) {
+                    $errors->add(new ConstraintFail(null === $value ? 'not-null' : 'wrong_type', [$field], [$value], ['reference']));
+                    continue;
+                }
+            }
             $changes[] = ['field' => $field, 'operation' => $operation, 'value' => $value];
         }
         if ($errors->hasErrors()) {
@@ -122,7 +134,7 @@ final class UserGroupMembershipBulkEditChanges
     private static function apply(string $field, string $operation, mixed $current, mixed $value): mixed
     {
         return match ($operation) {
-            'replace' => $value,
+            'replace', 'set' => $value,
             'prefix' => $value . $current,
             'suffix' => $current . $value,
             'add' => $current + $value,
@@ -153,8 +165,9 @@ final class UserGroupMembershipBulkEditChanges
     private static function assign(UserGroupMembershipAttributes $attributes, string $field, mixed $value, ConstraintFailList $errors): void
     {
         match ($field) {
-            'resourceServer' => $attributes->resourceServer($value),
-            'oauthClient' => $attributes->oauthClient($value),
+            'user' => $attributes->user(is_string($value) ? new UserRef($value) : null),
+            'resourceServer' => $attributes->resourceServer(is_string($value) ? new ResourceServerRef($value) : null),
+            'oauthClient' => $attributes->oauthClient(is_string($value) ? new OauthClientRef($value) : null),
             'groups' => $attributes->groups(null === $value ? null : UserGroupMembershipGroupsVO::tryFrom($value, $errors)),
             default => null,
         };

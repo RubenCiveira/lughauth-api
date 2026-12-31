@@ -247,7 +247,7 @@ final class TemplateVersionBatchTasksUnitTest extends TestCase
             contentText: 'other',
             version: 2,
         );
-        $changes = TemplateVersionBulkEditChanges::parse([['field' => 'locale', 'operation' => 'replace', 'value' => $values->getLocale()]]);
+        $changes = TemplateVersionBulkEditChanges::parse([['field' => 'template', 'operation' => 'set', 'value' => $values->getTemplate()->uid()]]);
 
         // @Act
         $processed = $this->runTask(TemplateVersionTaskBulkEdit::class, ['filter' => new TemplateVersionFilter(), 'changes' => $changes]);
@@ -256,7 +256,7 @@ final class TemplateVersionBatchTasksUnitTest extends TestCase
         $this->assertCount(2, $processed);
         foreach ([$one, $other] as $item) {
             $changed = $this->reader->resolve(new TemplateVersionRef($item->uid()));
-            $this->assertEquals($values->getLocale(), $changed->getLocale());
+            $this->assertEquals($values->getTemplate()->uid(), $changed->getTemplate()?->uid());
         }
     }
 

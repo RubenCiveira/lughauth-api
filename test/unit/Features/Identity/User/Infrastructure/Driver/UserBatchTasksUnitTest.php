@@ -503,7 +503,7 @@ final class UserBatchTasksUnitTest extends TestCase
             federatedProvider: 'other',
             version: 2,
         );
-        $changes = UserBulkEditChanges::parse([['field' => 'name', 'operation' => 'replace', 'value' => $values->getName()]]);
+        $changes = UserBulkEditChanges::parse([['field' => 'tenant', 'operation' => 'set', 'value' => $values->getTenant()->uid()]]);
 
         // @Act
         $processed = $this->runTask(UserTaskBulkEdit::class, ['filter' => new UserFilter(), 'changes' => $changes]);
@@ -512,7 +512,7 @@ final class UserBatchTasksUnitTest extends TestCase
         $this->assertCount(2, $processed);
         foreach ([$one, $other] as $item) {
             $changed = $this->reader->resolve(new UserRef($item->uid()));
-            $this->assertEquals($values->getName(), $changed->getName());
+            $this->assertEquals($values->getTenant()->uid(), $changed->getTenant()?->uid());
         }
     }
 

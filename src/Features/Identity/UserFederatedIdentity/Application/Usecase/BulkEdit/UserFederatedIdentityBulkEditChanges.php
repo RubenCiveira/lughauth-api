@@ -10,6 +10,8 @@ use Civi\Lughauth\Features\Identity\UserFederatedIdentity\Domain\UserFederatedId
 use Civi\Lughauth\Shared\Exception\ConstraintException;
 use Civi\Lughauth\Shared\Value\Validation\ConstraintFail;
 use Civi\Lughauth\Shared\Value\Validation\ConstraintFailList;
+use Civi\Lughauth\Features\Identity\User\Domain\UserRef;
+use Civi\Lughauth\Features\Identity\TenantLoginProvider\Domain\TenantLoginProviderRef;
 use Civi\Lughauth\Features\Identity\UserFederatedIdentity\Domain\ValueObject\UserFederatedIdentitySubjectVO;
 
 /**
@@ -20,6 +22,8 @@ final class UserFederatedIdentityBulkEditChanges
 {
     /** The operations of each field that can be changed in bulk. */
     public const array OPERATIONS = [
+      'user' => ['set'],
+      'loginProvider' => ['set'],
       'subject' => ['replace', 'prefix', 'suffix'],
     ];
     /** The integer fields: multiply rounds them. */
@@ -71,6 +75,14 @@ final class UserFederatedIdentityBulkEditChanges
                 }
                 self::validate($field, $value, $errors);
             }
+            if ('set' === $operation) {
+                // the uid, or {"$ref": uid}
+                $value = is_array($value) ? ($value['$ref'] ?? null) : $value;
+                if (!is_string($value) || '' === trim($value)) {
+                    $errors->add(new ConstraintFail(null === $value ? 'not-null' : 'wrong_type', [$field], [$value], ['reference']));
+                    continue;
+                }
+            }
             $changes[] = ['field' => $field, 'operation' => $operation, 'value' => $value];
         }
         if ($errors->hasErrors()) {
@@ -120,7 +132,7 @@ final class UserFederatedIdentityBulkEditChanges
     private static function apply(string $field, string $operation, mixed $current, mixed $value): mixed
     {
         return match ($operation) {
-            'replace' => $value,
+            'replace', 'set' => $value,
             'prefix' => $value . $current,
             'suffix' => $current . $value,
             'add' => $current + $value,
@@ -151,6 +163,8 @@ final class UserFederatedIdentityBulkEditChanges
     private static function assign(UserFederatedIdentityAttributes $attributes, string $field, mixed $value, ConstraintFailList $errors): void
     {
         match ($field) {
+            'user' => $attributes->user(is_string($value) ? new UserRef($value) : null),
+            'loginProvider' => $attributes->loginProvider(is_string($value) ? new TenantLoginProviderRef($value) : null),
             'subject' => $attributes->subject(null === $value ? null : UserFederatedIdentitySubjectVO::tryFrom($value, $errors)),
             default => null,
         };

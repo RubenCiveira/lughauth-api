@@ -34,7 +34,7 @@ class UserBulkEditController
     #[OA\Patch(
         path: "/api/identity/users/~/bulk-edit",
         tags: ["User"],
-        description: "Change some fields (name, email, temporalPassword, useSecondFactors) in the User that match the filter",
+        description: "Change some fields (tenant, name, email, temporalPassword, useSecondFactors) in the User that match the filter",
         requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(type: "object", properties: [
         new OA\Property(property: "changes", type: "array", items: new OA\Items(type: "object", properties: [
           new OA\Property(property: "field", type: "string"),

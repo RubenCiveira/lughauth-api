@@ -241,7 +241,7 @@ final class UserFederatedIdentityBatchTasksUnitTest extends TestCase
             createdAt: (new \DateTimeImmutable('1981-09-06T14:32:45.123Z')),
             version: 2,
         );
-        $changes = UserFederatedIdentityBulkEditChanges::parse([['field' => 'subject', 'operation' => 'replace', 'value' => $values->getSubject()]]);
+        $changes = UserFederatedIdentityBulkEditChanges::parse([['field' => 'user', 'operation' => 'set', 'value' => $values->getUser()->uid()]]);
 
         // @Act
         $processed = $this->runTask(UserFederatedIdentityTaskBulkEdit::class, ['filter' => new UserFederatedIdentityFilter(), 'changes' => $changes]);
@@ -250,7 +250,7 @@ final class UserFederatedIdentityBatchTasksUnitTest extends TestCase
         $this->assertCount(2, $processed);
         foreach ([$one, $other] as $item) {
             $changed = $this->reader->resolve(new UserFederatedIdentityRef($item->uid()));
-            $this->assertEquals($values->getSubject(), $changed->getSubject());
+            $this->assertEquals($values->getUser()->uid(), $changed->getUser()?->uid());
         }
     }
 

@@ -255,7 +255,7 @@ final class ConsentPurposeBatchTasksUnitTest extends TestCase
             activationDate: (new \DateTimeImmutable('1981-09-06T14:32:45.123Z')),
             version: 2,
         );
-        $changes = ConsentPurposeBulkEditChanges::parse([['field' => 'key', 'operation' => 'replace', 'value' => $values->getKey()]]);
+        $changes = ConsentPurposeBulkEditChanges::parse([['field' => 'tenant', 'operation' => 'set', 'value' => $values->getTenant()->uid()]]);
 
         // @Act
         $processed = $this->runTask(ConsentPurposeTaskBulkEdit::class, ['filter' => new ConsentPurposeFilter(), 'changes' => $changes]);
@@ -264,7 +264,7 @@ final class ConsentPurposeBatchTasksUnitTest extends TestCase
         $this->assertCount(2, $processed);
         foreach ([$one, $other] as $item) {
             $changed = $this->reader->resolve(new ConsentPurposeRef($item->uid()));
-            $this->assertEquals($values->getKey(), $changed->getKey());
+            $this->assertEquals($values->getTenant()->uid(), $changed->getTenant()?->uid());
         }
     }
 

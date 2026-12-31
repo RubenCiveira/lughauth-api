@@ -11,6 +11,7 @@ use Civi\Lughauth\Shared\Exception\ConstraintException;
 use Civi\Lughauth\Shared\Value\Validation\ConstraintFail;
 use Civi\Lughauth\Shared\Value\Validation\ConstraintFailList;
 use Civi\Lughauth\Features\Notification\Message\Domain\ValueObject\MessageTargetVO;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
 use Civi\Lughauth\Features\Notification\Message\Domain\ValueObject\MessageContentVO;
 use Civi\Lughauth\Features\Notification\Message\Domain\ValueObject\MessageRetriesVO;
 
@@ -23,7 +24,7 @@ final class MessageBulkEditChanges
     /** The operations of each field that can be changed in bulk. */
     public const array OPERATIONS = [
       'target' => ['replace', 'prefix', 'suffix'],
-      'tenant' => ['setNull'],
+      'tenant' => ['set', 'setNull'],
       'urgent' => ['setTrue', 'setFalse'],
       'content' => ['replace', 'prefix', 'suffix'],
       'retries' => ['replace', 'add', 'multiply'],
@@ -81,6 +82,14 @@ final class MessageBulkEditChanges
                 }
                 self::validate($field, $value, $errors);
             }
+            if ('set' === $operation) {
+                // the uid, or {"$ref": uid}
+                $value = is_array($value) ? ($value['$ref'] ?? null) : $value;
+                if (!is_string($value) || '' === trim($value)) {
+                    $errors->add(new ConstraintFail(null === $value ? 'not-null' : 'wrong_type', [$field], [$value], ['reference']));
+                    continue;
+                }
+            }
             $changes[] = ['field' => $field, 'operation' => $operation, 'value' => $value];
         }
         if ($errors->hasErrors()) {
@@ -130,7 +139,7 @@ final class MessageBulkEditChanges
     private static function apply(string $field, string $operation, mixed $current, mixed $value): mixed
     {
         return match ($operation) {
-            'replace' => $value,
+            'replace', 'set' => $value,
             'prefix' => $value . $current,
             'suffix' => $current . $value,
             'add' => $current + $value,
@@ -166,7 +175,7 @@ final class MessageBulkEditChanges
     {
         match ($field) {
             'target' => $attributes->target(null === $value ? null : MessageTargetVO::tryFrom($value, $errors)),
-            'tenant' => $attributes->tenant($value),
+            'tenant' => $attributes->tenant(is_string($value) ? new TenantRef($value) : null),
             'urgent' => $attributes->urgent($value),
             'content' => $attributes->content(null === $value ? null : MessageContentVO::tryFrom($value, $errors)),
             'retries' => $attributes->retries(null === $value ? null : MessageRetriesVO::tryFrom($value, $errors)),

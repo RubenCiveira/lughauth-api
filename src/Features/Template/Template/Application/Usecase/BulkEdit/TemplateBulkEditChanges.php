@@ -11,6 +11,7 @@ use Civi\Lughauth\Shared\Exception\ConstraintException;
 use Civi\Lughauth\Shared\Value\Validation\ConstraintFail;
 use Civi\Lughauth\Shared\Value\Validation\ConstraintFailList;
 use Civi\Lughauth\Features\Template\Template\Domain\ValueObject\TemplateCodeVO;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
 use Civi\Lughauth\Features\Template\Template\Domain\ValueObject\TemplateThemeVO;
 use Civi\Lughauth\Features\Template\Template\Domain\ValueObject\TemplateChannelVO;
 
@@ -23,7 +24,7 @@ final class TemplateBulkEditChanges
     /** The operations of each field that can be changed in bulk. */
     public const array OPERATIONS = [
       'code' => ['replace', 'prefix', 'suffix'],
-      'tenant' => ['setNull'],
+      'tenant' => ['set', 'setNull'],
       'theme' => ['replace', 'prefix', 'suffix', 'clear'],
       'channel' => ['replace'],
     ];
@@ -76,6 +77,14 @@ final class TemplateBulkEditChanges
                 }
                 self::validate($field, $value, $errors);
             }
+            if ('set' === $operation) {
+                // the uid, or {"$ref": uid}
+                $value = is_array($value) ? ($value['$ref'] ?? null) : $value;
+                if (!is_string($value) || '' === trim($value)) {
+                    $errors->add(new ConstraintFail(null === $value ? 'not-null' : 'wrong_type', [$field], [$value], ['reference']));
+                    continue;
+                }
+            }
             $changes[] = ['field' => $field, 'operation' => $operation, 'value' => $value];
         }
         if ($errors->hasErrors()) {
@@ -125,7 +134,7 @@ final class TemplateBulkEditChanges
     private static function apply(string $field, string $operation, mixed $current, mixed $value): mixed
     {
         return match ($operation) {
-            'replace' => $value,
+            'replace', 'set' => $value,
             'prefix' => $value . $current,
             'suffix' => $current . $value,
             'add' => $current + $value,
@@ -160,7 +169,7 @@ final class TemplateBulkEditChanges
     {
         match ($field) {
             'code' => $attributes->code(null === $value ? null : TemplateCodeVO::tryFrom($value, $errors)),
-            'tenant' => $attributes->tenant($value),
+            'tenant' => $attributes->tenant(is_string($value) ? new TenantRef($value) : null),
             'theme' => $attributes->theme(null === $value ? null : TemplateThemeVO::tryFrom($value, $errors)),
             'channel' => $attributes->channel(null === $value ? null : TemplateChannelVO::tryFrom($value, $errors)),
             default => null,

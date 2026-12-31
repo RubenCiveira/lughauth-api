@@ -35,7 +35,7 @@ class UserFederatedIdentityBulkEditController
     #[OA\Patch(
         path: "/api/identity/user-federated-identities/~/bulk-edit",
         tags: ["User federated identity"],
-        description: "Change some fields (subject) in the User federated identity that match the filter",
+        description: "Change some fields (user, loginProvider, subject) in the User federated identity that match the filter",
         requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(type: "object", properties: [
         new OA\Property(property: "changes", type: "array", items: new OA\Items(type: "object", properties: [
           new OA\Property(property: "field", type: "string"),

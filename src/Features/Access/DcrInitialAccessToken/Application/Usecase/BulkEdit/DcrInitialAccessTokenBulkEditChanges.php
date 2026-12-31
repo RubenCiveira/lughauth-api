@@ -10,6 +10,7 @@ use Civi\Lughauth\Features\Access\DcrInitialAccessToken\Domain\DcrInitialAccessT
 use Civi\Lughauth\Shared\Exception\ConstraintException;
 use Civi\Lughauth\Shared\Value\Validation\ConstraintFail;
 use Civi\Lughauth\Shared\Value\Validation\ConstraintFailList;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
 use Civi\Lughauth\Features\Access\DcrInitialAccessToken\Domain\ValueObject\DcrInitialAccessTokenDescriptionVO;
 use Civi\Lughauth\Features\Access\DcrInitialAccessToken\Domain\ValueObject\DcrInitialAccessTokenMaxUsesVO;
 use Civi\Lughauth\Features\Access\DcrInitialAccessToken\Domain\ValueObject\DcrInitialAccessTokenAllowedGrantTypesVO;
@@ -22,6 +23,7 @@ final class DcrInitialAccessTokenBulkEditChanges
 {
     /** The operations of each field that can be changed in bulk. */
     public const array OPERATIONS = [
+      'tenant' => ['set'],
       'description' => ['replace', 'prefix', 'suffix', 'clear'],
       'maxUses' => ['replace', 'add', 'multiply'],
       'allowedGrantTypes' => ['replace', 'prefix', 'suffix', 'clear'],
@@ -79,6 +81,14 @@ final class DcrInitialAccessTokenBulkEditChanges
                 }
                 self::validate($field, $value, $errors);
             }
+            if ('set' === $operation) {
+                // the uid, or {"$ref": uid}
+                $value = is_array($value) ? ($value['$ref'] ?? null) : $value;
+                if (!is_string($value) || '' === trim($value)) {
+                    $errors->add(new ConstraintFail(null === $value ? 'not-null' : 'wrong_type', [$field], [$value], ['reference']));
+                    continue;
+                }
+            }
             $changes[] = ['field' => $field, 'operation' => $operation, 'value' => $value];
         }
         if ($errors->hasErrors()) {
@@ -128,7 +138,7 @@ final class DcrInitialAccessTokenBulkEditChanges
     private static function apply(string $field, string $operation, mixed $current, mixed $value): mixed
     {
         return match ($operation) {
-            'replace' => $value,
+            'replace', 'set' => $value,
             'prefix' => $value . $current,
             'suffix' => $current . $value,
             'add' => $current + $value,
@@ -163,6 +173,7 @@ final class DcrInitialAccessTokenBulkEditChanges
     private static function assign(DcrInitialAccessTokenAttributes $attributes, string $field, mixed $value, ConstraintFailList $errors): void
     {
         match ($field) {
+            'tenant' => $attributes->tenant(is_string($value) ? new TenantRef($value) : null),
             'description' => $attributes->description(null === $value ? null : DcrInitialAccessTokenDescriptionVO::tryFrom($value, $errors)),
             'maxUses' => $attributes->maxUses(null === $value ? null : DcrInitialAccessTokenMaxUsesVO::tryFrom($value, $errors)),
             'allowedGrantTypes' => $attributes->allowedGrantTypes(null === $value ? null : DcrInitialAccessTokenAllowedGrantTypesVO::tryFrom($value, $errors)),

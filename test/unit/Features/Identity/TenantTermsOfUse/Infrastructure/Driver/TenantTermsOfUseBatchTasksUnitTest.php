@@ -332,7 +332,7 @@ final class TenantTermsOfUseBatchTasksUnitTest extends TestCase
             activationDate: (new \DateTimeImmutable('1981-09-06T14:32:45.123Z')),
             version: 2,
         );
-        $changes = TenantTermsOfUseBulkEditChanges::parse([['field' => 'resourceServer', 'operation' => 'setNull']]);
+        $changes = TenantTermsOfUseBulkEditChanges::parse([['field' => 'tenant', 'operation' => 'set', 'value' => $values->getTenant()->uid()]]);
 
         // @Act
         $processed = $this->runTask(TenantTermsOfUseTaskBulkEdit::class, ['filter' => new TenantTermsOfUseFilter(), 'changes' => $changes]);
@@ -341,7 +341,7 @@ final class TenantTermsOfUseBatchTasksUnitTest extends TestCase
         $this->assertCount(2, $processed);
         foreach ([$one, $other] as $item) {
             $changed = $this->reader->resolve(new TenantTermsOfUseRef($item->uid()));
-            $this->assertEquals(null, $changed->getResourceServer());
+            $this->assertEquals($values->getTenant()->uid(), $changed->getTenant()?->uid());
         }
     }
 

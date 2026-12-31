@@ -320,7 +320,7 @@ final class SnippetAssetBatchTasksUnitTest extends TestCase
             enabled: false,
             version: 2,
         );
-        $changes = SnippetAssetBulkEditChanges::parse([['field' => 'code', 'operation' => 'replace', 'value' => $values->getCode()]]);
+        $changes = SnippetAssetBulkEditChanges::parse([['field' => 'snippet', 'operation' => 'set', 'value' => $values->getSnippet()->uid()]]);
 
         // @Act
         $processed = $this->runTask(SnippetAssetTaskBulkEdit::class, ['filter' => new SnippetAssetFilter(), 'changes' => $changes]);
@@ -329,7 +329,7 @@ final class SnippetAssetBatchTasksUnitTest extends TestCase
         $this->assertCount(2, $processed);
         foreach ([$one, $other] as $item) {
             $changed = $this->reader->resolve(new SnippetAssetRef($item->uid()));
-            $this->assertEquals($values->getCode(), $changed->getCode());
+            $this->assertEquals($values->getSnippet()->uid(), $changed->getSnippet()?->uid());
         }
     }
 

@@ -248,7 +248,7 @@ final class ThemeVersionBatchTasksUnitTest extends TestCase
             contentText: 'other',
             version: 2,
         );
-        $changes = ThemeVersionBulkEditChanges::parse([['field' => 'channel', 'operation' => 'replace', 'value' => $values->getChannel()]]);
+        $changes = ThemeVersionBulkEditChanges::parse([['field' => 'theme', 'operation' => 'set', 'value' => $values->getTheme()->uid()]]);
 
         // @Act
         $processed = $this->runTask(ThemeVersionTaskBulkEdit::class, ['filter' => new ThemeVersionFilter(), 'changes' => $changes]);
@@ -257,7 +257,7 @@ final class ThemeVersionBatchTasksUnitTest extends TestCase
         $this->assertCount(2, $processed);
         foreach ([$one, $other] as $item) {
             $changed = $this->reader->resolve(new ThemeVersionRef($item->uid()));
-            $this->assertEquals($values->getChannel(), $changed->getChannel());
+            $this->assertEquals($values->getTheme()->uid(), $changed->getTheme()?->uid());
         }
     }
 

@@ -36,7 +36,7 @@ class UserGroupMembershipBulkEditController
     #[OA\Patch(
         path: "/api/access/user-group-membership/~/bulk-edit",
         tags: ["User group membership"],
-        description: "Change some fields (resourceServer, oauthClient, groups) in the User group membership that match the filter",
+        description: "Change some fields (user, resourceServer, oauthClient, groups) in the User group membership that match the filter",
         requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(type: "object", properties: [
         new OA\Property(property: "changes", type: "array", items: new OA\Items(type: "object", properties: [
           new OA\Property(property: "field", type: "string"),

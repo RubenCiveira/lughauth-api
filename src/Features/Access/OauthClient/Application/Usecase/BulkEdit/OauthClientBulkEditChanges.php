@@ -11,6 +11,7 @@ use Civi\Lughauth\Shared\Exception\ConstraintException;
 use Civi\Lughauth\Shared\Value\Validation\ConstraintFail;
 use Civi\Lughauth\Shared\Value\Validation\ConstraintFailList;
 use Civi\Lughauth\Features\Access\OauthClient\Domain\ValueObject\OauthClientCodeVO;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
 use Civi\Lughauth\Features\Access\OauthClient\Domain\ValueObject\OauthClientTokenEndpointAuthMethodVO;
 use Civi\Lughauth\Features\Access\OauthClient\Domain\ValueObject\OauthClientTokenEndpointAuthSigningAlgVO;
 use Civi\Lughauth\Features\Access\OauthClient\Domain\ValueObject\OauthClientIdTokenSignedResponseAlgVO;
@@ -52,7 +53,7 @@ final class OauthClientBulkEditChanges
     /** The operations of each field that can be changed in bulk. */
     public const array OPERATIONS = [
       'code' => ['replace', 'prefix', 'suffix'],
-      'tenant' => ['setNull'],
+      'tenant' => ['set', 'setNull'],
       'allowAllScopes' => ['setTrue', 'setFalse'],
       'tokenEndpointAuthMethod' => ['replace'],
       'tokenEndpointAuthSigningAlg' => ['replace', 'prefix', 'suffix', 'clear'],
@@ -147,6 +148,14 @@ final class OauthClientBulkEditChanges
                 }
                 self::validate($field, $value, $errors);
             }
+            if ('set' === $operation) {
+                // the uid, or {"$ref": uid}
+                $value = is_array($value) ? ($value['$ref'] ?? null) : $value;
+                if (!is_string($value) || '' === trim($value)) {
+                    $errors->add(new ConstraintFail(null === $value ? 'not-null' : 'wrong_type', [$field], [$value], ['reference']));
+                    continue;
+                }
+            }
             $changes[] = ['field' => $field, 'operation' => $operation, 'value' => $value];
         }
         if ($errors->hasErrors()) {
@@ -196,7 +205,7 @@ final class OauthClientBulkEditChanges
     private static function apply(string $field, string $operation, mixed $current, mixed $value): mixed
     {
         return match ($operation) {
-            'replace' => $value,
+            'replace', 'set' => $value,
             'prefix' => $value . $current,
             'suffix' => $current . $value,
             'add' => $current + $value,
@@ -286,7 +295,7 @@ final class OauthClientBulkEditChanges
     {
         match ($field) {
             'code' => $attributes->code(null === $value ? null : OauthClientCodeVO::tryFrom($value, $errors)),
-            'tenant' => $attributes->tenant($value),
+            'tenant' => $attributes->tenant(is_string($value) ? new TenantRef($value) : null),
             'allowAllScopes' => $attributes->allowAllScopes($value),
             'tokenEndpointAuthMethod' => $attributes->tokenEndpointAuthMethod(null === $value ? null : OauthClientTokenEndpointAuthMethodVO::tryFrom($value, $errors)),
             'tokenEndpointAuthSigningAlg' => $attributes->tokenEndpointAuthSigningAlg(null === $value ? null : OauthClientTokenEndpointAuthSigningAlgVO::tryFrom($value, $errors)),

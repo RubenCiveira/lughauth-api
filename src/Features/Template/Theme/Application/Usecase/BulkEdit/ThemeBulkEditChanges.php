@@ -10,6 +10,7 @@ use Civi\Lughauth\Features\Template\Theme\Domain\ThemeAttributes;
 use Civi\Lughauth\Shared\Exception\ConstraintException;
 use Civi\Lughauth\Shared\Value\Validation\ConstraintFail;
 use Civi\Lughauth\Shared\Value\Validation\ConstraintFailList;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
 use Civi\Lughauth\Features\Template\Theme\Domain\ValueObject\ThemeNameVO;
 
 /**
@@ -20,7 +21,7 @@ final class ThemeBulkEditChanges
 {
     /** The operations of each field that can be changed in bulk. */
     public const array OPERATIONS = [
-      'tenant' => ['setNull'],
+      'tenant' => ['set', 'setNull'],
       'name' => ['replace', 'prefix', 'suffix'],
       'isDefault' => ['setTrue', 'setFalse'],
       'enabled' => ['setTrue', 'setFalse'],
@@ -74,6 +75,14 @@ final class ThemeBulkEditChanges
                 }
                 self::validate($field, $value, $errors);
             }
+            if ('set' === $operation) {
+                // the uid, or {"$ref": uid}
+                $value = is_array($value) ? ($value['$ref'] ?? null) : $value;
+                if (!is_string($value) || '' === trim($value)) {
+                    $errors->add(new ConstraintFail(null === $value ? 'not-null' : 'wrong_type', [$field], [$value], ['reference']));
+                    continue;
+                }
+            }
             $changes[] = ['field' => $field, 'operation' => $operation, 'value' => $value];
         }
         if ($errors->hasErrors()) {
@@ -123,7 +132,7 @@ final class ThemeBulkEditChanges
     private static function apply(string $field, string $operation, mixed $current, mixed $value): mixed
     {
         return match ($operation) {
-            'replace' => $value,
+            'replace', 'set' => $value,
             'prefix' => $value . $current,
             'suffix' => $current . $value,
             'add' => $current + $value,
@@ -154,7 +163,7 @@ final class ThemeBulkEditChanges
     private static function assign(ThemeAttributes $attributes, string $field, mixed $value, ConstraintFailList $errors): void
     {
         match ($field) {
-            'tenant' => $attributes->tenant($value),
+            'tenant' => $attributes->tenant(is_string($value) ? new TenantRef($value) : null),
             'name' => $attributes->name(null === $value ? null : ThemeNameVO::tryFrom($value, $errors)),
             'isDefault' => $attributes->isDefault($value),
             'enabled' => $attributes->enabled($value),

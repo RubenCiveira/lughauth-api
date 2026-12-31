@@ -34,7 +34,7 @@ class ThemeAssetBulkEditController
     #[OA\Patch(
         path: "/api/document/theme-asset/~/bulk-edit",
         tags: ["Theme asset"],
-        description: "Change some fields (code, type) in the Theme asset that match the filter",
+        description: "Change some fields (theme, code, type) in the Theme asset that match the filter",
         requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(type: "object", properties: [
         new OA\Property(property: "changes", type: "array", items: new OA\Items(type: "object", properties: [
           new OA\Property(property: "field", type: "string"),

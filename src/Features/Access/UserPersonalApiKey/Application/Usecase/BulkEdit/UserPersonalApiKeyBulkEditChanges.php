@@ -10,6 +10,7 @@ use Civi\Lughauth\Features\Access\UserPersonalApiKey\Domain\UserPersonalApiKeyAt
 use Civi\Lughauth\Shared\Exception\ConstraintException;
 use Civi\Lughauth\Shared\Value\Validation\ConstraintFail;
 use Civi\Lughauth\Shared\Value\Validation\ConstraintFailList;
+use Civi\Lughauth\Features\Identity\User\Domain\UserRef;
 use Civi\Lughauth\Features\Access\UserPersonalApiKey\Domain\ValueObject\UserPersonalApiKeyNameVO;
 use Civi\Lughauth\Features\Access\UserPersonalApiKey\Domain\ValueObject\UserPersonalApiKeyScopesVO;
 
@@ -21,6 +22,7 @@ final class UserPersonalApiKeyBulkEditChanges
 {
     /** The operations of each field that can be changed in bulk. */
     public const array OPERATIONS = [
+      'user' => ['set'],
       'name' => ['replace', 'prefix', 'suffix'],
       'scopes' => ['replace', 'prefix', 'suffix'],
     ];
@@ -73,6 +75,14 @@ final class UserPersonalApiKeyBulkEditChanges
                 }
                 self::validate($field, $value, $errors);
             }
+            if ('set' === $operation) {
+                // the uid, or {"$ref": uid}
+                $value = is_array($value) ? ($value['$ref'] ?? null) : $value;
+                if (!is_string($value) || '' === trim($value)) {
+                    $errors->add(new ConstraintFail(null === $value ? 'not-null' : 'wrong_type', [$field], [$value], ['reference']));
+                    continue;
+                }
+            }
             $changes[] = ['field' => $field, 'operation' => $operation, 'value' => $value];
         }
         if ($errors->hasErrors()) {
@@ -122,7 +132,7 @@ final class UserPersonalApiKeyBulkEditChanges
     private static function apply(string $field, string $operation, mixed $current, mixed $value): mixed
     {
         return match ($operation) {
-            'replace' => $value,
+            'replace', 'set' => $value,
             'prefix' => $value . $current,
             'suffix' => $current . $value,
             'add' => $current + $value,
@@ -155,6 +165,7 @@ final class UserPersonalApiKeyBulkEditChanges
     private static function assign(UserPersonalApiKeyAttributes $attributes, string $field, mixed $value, ConstraintFailList $errors): void
     {
         match ($field) {
+            'user' => $attributes->user(is_string($value) ? new UserRef($value) : null),
             'name' => $attributes->name(null === $value ? null : UserPersonalApiKeyNameVO::tryFrom($value, $errors)),
             'scopes' => $attributes->scopes(null === $value ? null : UserPersonalApiKeyScopesVO::tryFrom($value, $errors)),
             default => null,

@@ -11,6 +11,7 @@ use Civi\Lughauth\Shared\Exception\ConstraintException;
 use Civi\Lughauth\Shared\Value\Validation\ConstraintFail;
 use Civi\Lughauth\Shared\Value\Validation\ConstraintFailList;
 use Civi\Lughauth\Features\Access\Role\Domain\ValueObject\RoleNameVO;
+use Civi\Lughauth\Features\Access\ResourceServer\Domain\ResourceServerRef;
 
 /**
  * The changes of a bulk edit of Role: the fields, in the order they are applied, and the
@@ -21,7 +22,7 @@ final class RoleBulkEditChanges
     /** The operations of each field that can be changed in bulk. */
     public const array OPERATIONS = [
       'name' => ['replace', 'prefix', 'suffix'],
-      'resourceServer' => ['setNull'],
+      'resourceServer' => ['set', 'setNull'],
     ];
     /** The integer fields: multiply rounds them. */
     private const array INTEGERS = [];
@@ -72,6 +73,14 @@ final class RoleBulkEditChanges
                 }
                 self::validate($field, $value, $errors);
             }
+            if ('set' === $operation) {
+                // the uid, or {"$ref": uid}
+                $value = is_array($value) ? ($value['$ref'] ?? null) : $value;
+                if (!is_string($value) || '' === trim($value)) {
+                    $errors->add(new ConstraintFail(null === $value ? 'not-null' : 'wrong_type', [$field], [$value], ['reference']));
+                    continue;
+                }
+            }
             $changes[] = ['field' => $field, 'operation' => $operation, 'value' => $value];
         }
         if ($errors->hasErrors()) {
@@ -121,7 +130,7 @@ final class RoleBulkEditChanges
     private static function apply(string $field, string $operation, mixed $current, mixed $value): mixed
     {
         return match ($operation) {
-            'replace' => $value,
+            'replace', 'set' => $value,
             'prefix' => $value . $current,
             'suffix' => $current . $value,
             'add' => $current + $value,
@@ -153,7 +162,7 @@ final class RoleBulkEditChanges
     {
         match ($field) {
             'name' => $attributes->name(null === $value ? null : RoleNameVO::tryFrom($value, $errors)),
-            'resourceServer' => $attributes->resourceServer($value),
+            'resourceServer' => $attributes->resourceServer(is_string($value) ? new ResourceServerRef($value) : null),
             default => null,
         };
     }

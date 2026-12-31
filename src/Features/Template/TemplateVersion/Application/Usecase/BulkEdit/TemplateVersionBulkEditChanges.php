@@ -10,6 +10,7 @@ use Civi\Lughauth\Features\Template\TemplateVersion\Domain\TemplateVersionAttrib
 use Civi\Lughauth\Shared\Exception\ConstraintException;
 use Civi\Lughauth\Shared\Value\Validation\ConstraintFail;
 use Civi\Lughauth\Shared\Value\Validation\ConstraintFailList;
+use Civi\Lughauth\Features\Template\Template\Domain\TemplateRef;
 use Civi\Lughauth\Features\Template\TemplateVersion\Domain\ValueObject\TemplateVersionLocaleVO;
 use Civi\Lughauth\Features\Template\TemplateVersion\Domain\ValueObject\TemplateVersionSubjectVO;
 use Civi\Lughauth\Features\Template\TemplateVersion\Domain\ValueObject\TemplateVersionContentHtmlVO;
@@ -23,6 +24,7 @@ final class TemplateVersionBulkEditChanges
 {
     /** The operations of each field that can be changed in bulk. */
     public const array OPERATIONS = [
+      'template' => ['set'],
       'locale' => ['replace', 'prefix', 'suffix', 'clear'],
       'subject' => ['replace', 'prefix', 'suffix', 'clear'],
       'contentHtml' => ['replace', 'prefix', 'suffix'],
@@ -77,6 +79,14 @@ final class TemplateVersionBulkEditChanges
                 }
                 self::validate($field, $value, $errors);
             }
+            if ('set' === $operation) {
+                // the uid, or {"$ref": uid}
+                $value = is_array($value) ? ($value['$ref'] ?? null) : $value;
+                if (!is_string($value) || '' === trim($value)) {
+                    $errors->add(new ConstraintFail(null === $value ? 'not-null' : 'wrong_type', [$field], [$value], ['reference']));
+                    continue;
+                }
+            }
             $changes[] = ['field' => $field, 'operation' => $operation, 'value' => $value];
         }
         if ($errors->hasErrors()) {
@@ -126,7 +136,7 @@ final class TemplateVersionBulkEditChanges
     private static function apply(string $field, string $operation, mixed $current, mixed $value): mixed
     {
         return match ($operation) {
-            'replace' => $value,
+            'replace', 'set' => $value,
             'prefix' => $value . $current,
             'suffix' => $current . $value,
             'add' => $current + $value,
@@ -163,6 +173,7 @@ final class TemplateVersionBulkEditChanges
     private static function assign(TemplateVersionAttributes $attributes, string $field, mixed $value, ConstraintFailList $errors): void
     {
         match ($field) {
+            'template' => $attributes->template(is_string($value) ? new TemplateRef($value) : null),
             'locale' => $attributes->locale(null === $value ? null : TemplateVersionLocaleVO::tryFrom($value, $errors)),
             'subject' => $attributes->subject(null === $value ? null : TemplateVersionSubjectVO::tryFrom($value, $errors)),
             'contentHtml' => $attributes->contentHtml(null === $value ? null : TemplateVersionContentHtmlVO::tryFrom($value, $errors)),

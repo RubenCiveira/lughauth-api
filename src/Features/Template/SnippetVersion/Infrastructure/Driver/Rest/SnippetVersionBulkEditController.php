@@ -34,7 +34,7 @@ class SnippetVersionBulkEditController
     #[OA\Patch(
         path: "/api/document/snippet-versions/~/bulk-edit",
         tags: ["Snippet version"],
-        description: "Change some fields (locale, subject, contentHtml, contentText) in the Snippet version that match the filter",
+        description: "Change some fields (snippet, locale, subject, contentHtml, contentText) in the Snippet version that match the filter",
         requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(type: "object", properties: [
         new OA\Property(property: "changes", type: "array", items: new OA\Items(type: "object", properties: [
           new OA\Property(property: "field", type: "string"),

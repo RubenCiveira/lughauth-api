@@ -465,7 +465,7 @@ final class TenantLoginProviderBatchTasksUnitTest extends TestCase
             usersEnabledByDefault: false,
             version: 2,
         );
-        $changes = TenantLoginProviderBulkEditChanges::parse([['field' => 'name', 'operation' => 'replace', 'value' => $values->getName()]]);
+        $changes = TenantLoginProviderBulkEditChanges::parse([['field' => 'tenant', 'operation' => 'set', 'value' => $values->getTenant()->uid()]]);
 
         // @Act
         $processed = $this->runTask(TenantLoginProviderTaskBulkEdit::class, ['filter' => new TenantLoginProviderFilter(), 'changes' => $changes]);
@@ -474,7 +474,7 @@ final class TenantLoginProviderBatchTasksUnitTest extends TestCase
         $this->assertCount(2, $processed);
         foreach ([$one, $other] as $item) {
             $changed = $this->reader->resolve(new TenantLoginProviderRef($item->uid()));
-            $this->assertEquals($values->getName(), $changed->getName());
+            $this->assertEquals($values->getTenant()->uid(), $changed->getTenant()?->uid());
         }
     }
 

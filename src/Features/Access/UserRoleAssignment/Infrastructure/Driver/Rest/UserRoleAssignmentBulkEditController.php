@@ -36,7 +36,7 @@ class UserRoleAssignmentBulkEditController
     #[OA\Patch(
         path: "/api/access/user-role-assignment/~/bulk-edit",
         tags: ["User role assignment"],
-        description: "Change some fields (resourceServer, oauthClient) in the User role assignment that match the filter",
+        description: "Change some fields (user, resourceServer, oauthClient) in the User role assignment that match the filter",
         requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(type: "object", properties: [
         new OA\Property(property: "changes", type: "array", items: new OA\Items(type: "object", properties: [
           new OA\Property(property: "field", type: "string"),

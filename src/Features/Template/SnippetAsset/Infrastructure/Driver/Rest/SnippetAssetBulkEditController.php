@@ -34,7 +34,7 @@ class SnippetAssetBulkEditController
     #[OA\Patch(
         path: "/api/document/snippet-asset/~/bulk-edit",
         tags: ["Snippet asset"],
-        description: "Change some fields (code, type) in the Snippet asset that match the filter",
+        description: "Change some fields (snippet, code, type) in the Snippet asset that match the filter",
         requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(type: "object", properties: [
         new OA\Property(property: "changes", type: "array", items: new OA\Items(type: "object", properties: [
           new OA\Property(property: "field", type: "string"),

@@ -10,6 +10,7 @@ use Civi\Lughauth\Features\Template\SnippetVersion\Domain\SnippetVersionAttribut
 use Civi\Lughauth\Shared\Exception\ConstraintException;
 use Civi\Lughauth\Shared\Value\Validation\ConstraintFail;
 use Civi\Lughauth\Shared\Value\Validation\ConstraintFailList;
+use Civi\Lughauth\Features\Template\Snippet\Domain\SnippetRef;
 use Civi\Lughauth\Features\Template\SnippetVersion\Domain\ValueObject\SnippetVersionLocaleVO;
 use Civi\Lughauth\Features\Template\SnippetVersion\Domain\ValueObject\SnippetVersionSubjectVO;
 use Civi\Lughauth\Features\Template\SnippetVersion\Domain\ValueObject\SnippetVersionContentHtmlVO;
@@ -23,6 +24,7 @@ final class SnippetVersionBulkEditChanges
 {
     /** The operations of each field that can be changed in bulk. */
     public const array OPERATIONS = [
+      'snippet' => ['set'],
       'locale' => ['replace', 'prefix', 'suffix', 'clear'],
       'subject' => ['replace', 'prefix', 'suffix', 'clear'],
       'contentHtml' => ['replace', 'prefix', 'suffix'],
@@ -77,6 +79,14 @@ final class SnippetVersionBulkEditChanges
                 }
                 self::validate($field, $value, $errors);
             }
+            if ('set' === $operation) {
+                // the uid, or {"$ref": uid}
+                $value = is_array($value) ? ($value['$ref'] ?? null) : $value;
+                if (!is_string($value) || '' === trim($value)) {
+                    $errors->add(new ConstraintFail(null === $value ? 'not-null' : 'wrong_type', [$field], [$value], ['reference']));
+                    continue;
+                }
+            }
             $changes[] = ['field' => $field, 'operation' => $operation, 'value' => $value];
         }
         if ($errors->hasErrors()) {
@@ -126,7 +136,7 @@ final class SnippetVersionBulkEditChanges
     private static function apply(string $field, string $operation, mixed $current, mixed $value): mixed
     {
         return match ($operation) {
-            'replace' => $value,
+            'replace', 'set' => $value,
             'prefix' => $value . $current,
             'suffix' => $current . $value,
             'add' => $current + $value,
@@ -163,6 +173,7 @@ final class SnippetVersionBulkEditChanges
     private static function assign(SnippetVersionAttributes $attributes, string $field, mixed $value, ConstraintFailList $errors): void
     {
         match ($field) {
+            'snippet' => $attributes->snippet(is_string($value) ? new SnippetRef($value) : null),
             'locale' => $attributes->locale(null === $value ? null : SnippetVersionLocaleVO::tryFrom($value, $errors)),
             'subject' => $attributes->subject(null === $value ? null : SnippetVersionSubjectVO::tryFrom($value, $errors)),
             'contentHtml' => $attributes->contentHtml(null === $value ? null : SnippetVersionContentHtmlVO::tryFrom($value, $errors)),

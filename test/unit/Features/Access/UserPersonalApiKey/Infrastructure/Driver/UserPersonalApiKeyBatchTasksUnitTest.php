@@ -296,7 +296,7 @@ final class UserPersonalApiKeyBatchTasksUnitTest extends TestCase
             enabled: false,
             version: 2,
         );
-        $changes = UserPersonalApiKeyBulkEditChanges::parse([['field' => 'name', 'operation' => 'replace', 'value' => $values->getName()]]);
+        $changes = UserPersonalApiKeyBulkEditChanges::parse([['field' => 'user', 'operation' => 'set', 'value' => $values->getUser()->uid()]]);
 
         // @Act
         $processed = $this->runTask(UserPersonalApiKeyTaskBulkEdit::class, ['filter' => new UserPersonalApiKeyFilter(), 'changes' => $changes]);
@@ -305,7 +305,7 @@ final class UserPersonalApiKeyBatchTasksUnitTest extends TestCase
         $this->assertCount(2, $processed);
         foreach ([$one, $other] as $item) {
             $changed = $this->reader->resolve(new UserPersonalApiKeyRef($item->uid()));
-            $this->assertEquals($values->getName(), $changed->getName());
+            $this->assertEquals($values->getUser()->uid(), $changed->getUser()?->uid());
         }
     }
 

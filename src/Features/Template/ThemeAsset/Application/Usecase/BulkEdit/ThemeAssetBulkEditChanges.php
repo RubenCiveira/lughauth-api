@@ -10,6 +10,7 @@ use Civi\Lughauth\Features\Template\ThemeAsset\Domain\ThemeAssetAttributes;
 use Civi\Lughauth\Shared\Exception\ConstraintException;
 use Civi\Lughauth\Shared\Value\Validation\ConstraintFail;
 use Civi\Lughauth\Shared\Value\Validation\ConstraintFailList;
+use Civi\Lughauth\Features\Template\Theme\Domain\ThemeRef;
 use Civi\Lughauth\Features\Template\ThemeAsset\Domain\ValueObject\ThemeAssetCodeVO;
 use Civi\Lughauth\Features\Template\ThemeAsset\Domain\ValueObject\ThemeAssetTypeVO;
 
@@ -21,6 +22,7 @@ final class ThemeAssetBulkEditChanges
 {
     /** The operations of each field that can be changed in bulk. */
     public const array OPERATIONS = [
+      'theme' => ['set'],
       'code' => ['replace', 'prefix', 'suffix'],
       'type' => ['replace', 'prefix', 'suffix'],
     ];
@@ -73,6 +75,14 @@ final class ThemeAssetBulkEditChanges
                 }
                 self::validate($field, $value, $errors);
             }
+            if ('set' === $operation) {
+                // the uid, or {"$ref": uid}
+                $value = is_array($value) ? ($value['$ref'] ?? null) : $value;
+                if (!is_string($value) || '' === trim($value)) {
+                    $errors->add(new ConstraintFail(null === $value ? 'not-null' : 'wrong_type', [$field], [$value], ['reference']));
+                    continue;
+                }
+            }
             $changes[] = ['field' => $field, 'operation' => $operation, 'value' => $value];
         }
         if ($errors->hasErrors()) {
@@ -122,7 +132,7 @@ final class ThemeAssetBulkEditChanges
     private static function apply(string $field, string $operation, mixed $current, mixed $value): mixed
     {
         return match ($operation) {
-            'replace' => $value,
+            'replace', 'set' => $value,
             'prefix' => $value . $current,
             'suffix' => $current . $value,
             'add' => $current + $value,
@@ -155,6 +165,7 @@ final class ThemeAssetBulkEditChanges
     private static function assign(ThemeAssetAttributes $attributes, string $field, mixed $value, ConstraintFailList $errors): void
     {
         match ($field) {
+            'theme' => $attributes->theme(is_string($value) ? new ThemeRef($value) : null),
             'code' => $attributes->code(null === $value ? null : ThemeAssetCodeVO::tryFrom($value, $errors)),
             'type' => $attributes->type(null === $value ? null : ThemeAssetTypeVO::tryFrom($value, $errors)),
             default => null,

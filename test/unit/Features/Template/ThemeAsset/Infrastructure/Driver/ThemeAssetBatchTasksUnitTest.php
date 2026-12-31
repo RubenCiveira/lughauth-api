@@ -320,7 +320,7 @@ final class ThemeAssetBatchTasksUnitTest extends TestCase
             enabled: false,
             version: 2,
         );
-        $changes = ThemeAssetBulkEditChanges::parse([['field' => 'code', 'operation' => 'replace', 'value' => $values->getCode()]]);
+        $changes = ThemeAssetBulkEditChanges::parse([['field' => 'theme', 'operation' => 'set', 'value' => $values->getTheme()->uid()]]);
 
         // @Act
         $processed = $this->runTask(ThemeAssetTaskBulkEdit::class, ['filter' => new ThemeAssetFilter(), 'changes' => $changes]);
@@ -329,7 +329,7 @@ final class ThemeAssetBatchTasksUnitTest extends TestCase
         $this->assertCount(2, $processed);
         foreach ([$one, $other] as $item) {
             $changed = $this->reader->resolve(new ThemeAssetRef($item->uid()));
-            $this->assertEquals($values->getCode(), $changed->getCode());
+            $this->assertEquals($values->getTheme()->uid(), $changed->getTheme()?->uid());
         }
     }
 

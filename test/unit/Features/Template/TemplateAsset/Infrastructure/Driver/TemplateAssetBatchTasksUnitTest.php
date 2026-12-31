@@ -332,7 +332,7 @@ final class TemplateAssetBatchTasksUnitTest extends TestCase
             enabled: false,
             version: 2,
         );
-        $changes = TemplateAssetBulkEditChanges::parse([['field' => 'tenant', 'operation' => 'setNull']]);
+        $changes = TemplateAssetBulkEditChanges::parse([['field' => 'template', 'operation' => 'set', 'value' => $values->getTemplate()->uid()]]);
 
         // @Act
         $processed = $this->runTask(TemplateAssetTaskBulkEdit::class, ['filter' => new TemplateAssetFilter(), 'changes' => $changes]);
@@ -341,7 +341,7 @@ final class TemplateAssetBatchTasksUnitTest extends TestCase
         $this->assertCount(2, $processed);
         foreach ([$one, $other] as $item) {
             $changed = $this->reader->resolve(new TemplateAssetRef($item->uid()));
-            $this->assertEquals(null, $changed->getTenant());
+            $this->assertEquals($values->getTemplate()->uid(), $changed->getTemplate()?->uid());
         }
     }
 

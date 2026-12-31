@@ -34,7 +34,7 @@ class TenantLoginProviderBulkEditController
     #[OA\Patch(
         path: "/api/identity/login-providers/~/bulk-edit",
         tags: ["Tenant login provider"],
-        description: "Change some fields (name, providerType, directAccess, publicKey, certificate, oidcScopes, oidcClaimMapping, accountLinkPolicy, oidcDiscoveryUrl, samlIdpMetadataUrl, samlIdpEntityId, samlIdpSsoUrl, usersEnabledByDefault) in the Tenant login provider that match the filter",
+        description: "Change some fields (tenant, name, providerType, directAccess, publicKey, certificate, oidcScopes, oidcClaimMapping, accountLinkPolicy, oidcDiscoveryUrl, samlIdpMetadataUrl, samlIdpEntityId, samlIdpSsoUrl, usersEnabledByDefault) in the Tenant login provider that match the filter",
         requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(type: "object", properties: [
         new OA\Property(property: "changes", type: "array", items: new OA\Items(type: "object", properties: [
           new OA\Property(property: "field", type: "string"),

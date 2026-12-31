@@ -10,6 +10,7 @@ use Civi\Lughauth\Features\Template\ThemeVersion\Domain\ThemeVersionAttributes;
 use Civi\Lughauth\Shared\Exception\ConstraintException;
 use Civi\Lughauth\Shared\Value\Validation\ConstraintFail;
 use Civi\Lughauth\Shared\Value\Validation\ConstraintFailList;
+use Civi\Lughauth\Features\Template\Theme\Domain\ThemeRef;
 use Civi\Lughauth\Features\Template\ThemeVersion\Domain\ValueObject\ThemeVersionChannelVO;
 use Civi\Lughauth\Features\Template\ThemeVersion\Domain\ValueObject\ThemeVersionLocaleVO;
 use Civi\Lughauth\Features\Template\ThemeVersion\Domain\ValueObject\ThemeVersionContentHtmlVO;
@@ -23,6 +24,7 @@ final class ThemeVersionBulkEditChanges
 {
     /** The operations of each field that can be changed in bulk. */
     public const array OPERATIONS = [
+      'theme' => ['set'],
       'channel' => ['replace'],
       'locale' => ['replace', 'prefix', 'suffix', 'clear'],
       'contentHtml' => ['replace', 'prefix', 'suffix'],
@@ -77,6 +79,14 @@ final class ThemeVersionBulkEditChanges
                 }
                 self::validate($field, $value, $errors);
             }
+            if ('set' === $operation) {
+                // the uid, or {"$ref": uid}
+                $value = is_array($value) ? ($value['$ref'] ?? null) : $value;
+                if (!is_string($value) || '' === trim($value)) {
+                    $errors->add(new ConstraintFail(null === $value ? 'not-null' : 'wrong_type', [$field], [$value], ['reference']));
+                    continue;
+                }
+            }
             $changes[] = ['field' => $field, 'operation' => $operation, 'value' => $value];
         }
         if ($errors->hasErrors()) {
@@ -126,7 +136,7 @@ final class ThemeVersionBulkEditChanges
     private static function apply(string $field, string $operation, mixed $current, mixed $value): mixed
     {
         return match ($operation) {
-            'replace' => $value,
+            'replace', 'set' => $value,
             'prefix' => $value . $current,
             'suffix' => $current . $value,
             'add' => $current + $value,
@@ -162,6 +172,7 @@ final class ThemeVersionBulkEditChanges
     private static function assign(ThemeVersionAttributes $attributes, string $field, mixed $value, ConstraintFailList $errors): void
     {
         match ($field) {
+            'theme' => $attributes->theme(is_string($value) ? new ThemeRef($value) : null),
             'channel' => $attributes->channel(null === $value ? null : ThemeVersionChannelVO::tryFrom($value, $errors)),
             'locale' => $attributes->locale(null === $value ? null : ThemeVersionLocaleVO::tryFrom($value, $errors)),
             'contentHtml' => $attributes->contentHtml(null === $value ? null : ThemeVersionContentHtmlVO::tryFrom($value, $errors)),

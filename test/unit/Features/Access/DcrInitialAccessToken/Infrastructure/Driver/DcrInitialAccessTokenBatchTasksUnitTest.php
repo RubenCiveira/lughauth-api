@@ -268,7 +268,7 @@ final class DcrInitialAccessTokenBatchTasksUnitTest extends TestCase
             revokedAt: (new \DateTimeImmutable('1981-09-06T14:32:45.123Z')),
             version: 2,
         );
-        $changes = DcrInitialAccessTokenBulkEditChanges::parse([['field' => 'description', 'operation' => 'replace', 'value' => $values->getDescription()]]);
+        $changes = DcrInitialAccessTokenBulkEditChanges::parse([['field' => 'tenant', 'operation' => 'set', 'value' => $values->getTenant()->uid()]]);
 
         // @Act
         $processed = $this->runTask(DcrInitialAccessTokenTaskBulkEdit::class, ['filter' => new DcrInitialAccessTokenFilter(), 'changes' => $changes]);
@@ -277,7 +277,7 @@ final class DcrInitialAccessTokenBatchTasksUnitTest extends TestCase
         $this->assertCount(2, $processed);
         foreach ([$one, $other] as $item) {
             $changed = $this->reader->resolve(new DcrInitialAccessTokenRef($item->uid()));
-            $this->assertEquals($values->getDescription(), $changed->getDescription());
+            $this->assertEquals($values->getTenant()->uid(), $changed->getTenant()?->uid());
         }
     }
 

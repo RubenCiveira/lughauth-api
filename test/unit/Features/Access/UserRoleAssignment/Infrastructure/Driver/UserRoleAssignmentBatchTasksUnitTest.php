@@ -276,7 +276,7 @@ final class UserRoleAssignmentBatchTasksUnitTest extends TestCase
             )),
             version: 2,
         );
-        $changes = UserRoleAssignmentBulkEditChanges::parse([['field' => 'resourceServer', 'operation' => 'setNull']]);
+        $changes = UserRoleAssignmentBulkEditChanges::parse([['field' => 'user', 'operation' => 'set', 'value' => $values->getUser()->uid()]]);
 
         // @Act
         $processed = $this->runTask(UserRoleAssignmentTaskBulkEdit::class, ['filter' => new UserRoleAssignmentFilter(), 'changes' => $changes]);
@@ -285,7 +285,7 @@ final class UserRoleAssignmentBatchTasksUnitTest extends TestCase
         $this->assertCount(2, $processed);
         foreach ([$one, $other] as $item) {
             $changed = $this->reader->resolve(new UserRoleAssignmentRef($item->uid()));
-            $this->assertEquals(null, $changed->getResourceServer());
+            $this->assertEquals($values->getUser()->uid(), $changed->getUser()?->uid());
         }
     }
 

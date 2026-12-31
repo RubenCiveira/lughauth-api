@@ -242,7 +242,7 @@ final class UserGroupMembershipBatchTasksUnitTest extends TestCase
             groups: 'other',
             version: 2,
         );
-        $changes = UserGroupMembershipBulkEditChanges::parse([['field' => 'resourceServer', 'operation' => 'setNull']]);
+        $changes = UserGroupMembershipBulkEditChanges::parse([['field' => 'user', 'operation' => 'set', 'value' => $values->getUser()->uid()]]);
 
         // @Act
         $processed = $this->runTask(UserGroupMembershipTaskBulkEdit::class, ['filter' => new UserGroupMembershipFilter(), 'changes' => $changes]);
@@ -251,7 +251,7 @@ final class UserGroupMembershipBatchTasksUnitTest extends TestCase
         $this->assertCount(2, $processed);
         foreach ([$one, $other] as $item) {
             $changed = $this->reader->resolve(new UserGroupMembershipRef($item->uid()));
-            $this->assertEquals(null, $changed->getResourceServer());
+            $this->assertEquals($values->getUser()->uid(), $changed->getUser()?->uid());
         }
     }
 

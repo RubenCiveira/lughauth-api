@@ -247,7 +247,7 @@ final class SnippetVersionBatchTasksUnitTest extends TestCase
             contentText: 'other',
             version: 2,
         );
-        $changes = SnippetVersionBulkEditChanges::parse([['field' => 'locale', 'operation' => 'replace', 'value' => $values->getLocale()]]);
+        $changes = SnippetVersionBulkEditChanges::parse([['field' => 'snippet', 'operation' => 'set', 'value' => $values->getSnippet()->uid()]]);
 
         // @Act
         $processed = $this->runTask(SnippetVersionTaskBulkEdit::class, ['filter' => new SnippetVersionFilter(), 'changes' => $changes]);
@@ -256,7 +256,7 @@ final class SnippetVersionBatchTasksUnitTest extends TestCase
         $this->assertCount(2, $processed);
         foreach ([$one, $other] as $item) {
             $changed = $this->reader->resolve(new SnippetVersionRef($item->uid()));
-            $this->assertEquals($values->getLocale(), $changed->getLocale());
+            $this->assertEquals($values->getSnippet()->uid(), $changed->getSnippet()?->uid());
         }
     }
 

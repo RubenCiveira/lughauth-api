@@ -10,6 +10,8 @@ use Civi\Lughauth\Features\Identity\TenantTermsOfUse\Domain\TenantTermsOfUseAttr
 use Civi\Lughauth\Shared\Exception\ConstraintException;
 use Civi\Lughauth\Shared\Value\Validation\ConstraintFail;
 use Civi\Lughauth\Shared\Value\Validation\ConstraintFailList;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
+use Civi\Lughauth\Features\Access\ResourceServer\Domain\ResourceServerRef;
 use Civi\Lughauth\Features\Identity\TenantTermsOfUse\Domain\ValueObject\TenantTermsOfUseTextVO;
 
 /**
@@ -20,7 +22,8 @@ final class TenantTermsOfUseBulkEditChanges
 {
     /** The operations of each field that can be changed in bulk. */
     public const array OPERATIONS = [
-      'resourceServer' => ['setNull'],
+      'tenant' => ['set'],
+      'resourceServer' => ['set', 'setNull'],
       'text' => ['replace', 'prefix', 'suffix'],
     ];
     /** The integer fields: multiply rounds them. */
@@ -72,6 +75,14 @@ final class TenantTermsOfUseBulkEditChanges
                 }
                 self::validate($field, $value, $errors);
             }
+            if ('set' === $operation) {
+                // the uid, or {"$ref": uid}
+                $value = is_array($value) ? ($value['$ref'] ?? null) : $value;
+                if (!is_string($value) || '' === trim($value)) {
+                    $errors->add(new ConstraintFail(null === $value ? 'not-null' : 'wrong_type', [$field], [$value], ['reference']));
+                    continue;
+                }
+            }
             $changes[] = ['field' => $field, 'operation' => $operation, 'value' => $value];
         }
         if ($errors->hasErrors()) {
@@ -121,7 +132,7 @@ final class TenantTermsOfUseBulkEditChanges
     private static function apply(string $field, string $operation, mixed $current, mixed $value): mixed
     {
         return match ($operation) {
-            'replace' => $value,
+            'replace', 'set' => $value,
             'prefix' => $value . $current,
             'suffix' => $current . $value,
             'add' => $current + $value,
@@ -152,7 +163,8 @@ final class TenantTermsOfUseBulkEditChanges
     private static function assign(TenantTermsOfUseAttributes $attributes, string $field, mixed $value, ConstraintFailList $errors): void
     {
         match ($field) {
-            'resourceServer' => $attributes->resourceServer($value),
+            'tenant' => $attributes->tenant(is_string($value) ? new TenantRef($value) : null),
+            'resourceServer' => $attributes->resourceServer(is_string($value) ? new ResourceServerRef($value) : null),
             'text' => $attributes->text(null === $value ? null : TenantTermsOfUseTextVO::tryFrom($value, $errors)),
             default => null,
         };

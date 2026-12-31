@@ -34,7 +34,7 @@ class TemplateVersionBulkEditController
     #[OA\Patch(
         path: "/api/document/template-versions/~/bulk-edit",
         tags: ["Template version"],
-        description: "Change some fields (locale, subject, contentHtml, contentText) in the Template version that match the filter",
+        description: "Change some fields (template, locale, subject, contentHtml, contentText) in the Template version that match the filter",
         requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(type: "object", properties: [
         new OA\Property(property: "changes", type: "array", items: new OA\Items(type: "object", properties: [
           new OA\Property(property: "field", type: "string"),

@@ -10,6 +10,7 @@ use Civi\Lughauth\Features\Template\SnippetAsset\Domain\SnippetAssetAttributes;
 use Civi\Lughauth\Shared\Exception\ConstraintException;
 use Civi\Lughauth\Shared\Value\Validation\ConstraintFail;
 use Civi\Lughauth\Shared\Value\Validation\ConstraintFailList;
+use Civi\Lughauth\Features\Template\Snippet\Domain\SnippetRef;
 use Civi\Lughauth\Features\Template\SnippetAsset\Domain\ValueObject\SnippetAssetCodeVO;
 use Civi\Lughauth\Features\Template\SnippetAsset\Domain\ValueObject\SnippetAssetTypeVO;
 
@@ -21,6 +22,7 @@ final class SnippetAssetBulkEditChanges
 {
     /** The operations of each field that can be changed in bulk. */
     public const array OPERATIONS = [
+      'snippet' => ['set'],
       'code' => ['replace', 'prefix', 'suffix'],
       'type' => ['replace', 'prefix', 'suffix'],
     ];
@@ -73,6 +75,14 @@ final class SnippetAssetBulkEditChanges
                 }
                 self::validate($field, $value, $errors);
             }
+            if ('set' === $operation) {
+                // the uid, or {"$ref": uid}
+                $value = is_array($value) ? ($value['$ref'] ?? null) : $value;
+                if (!is_string($value) || '' === trim($value)) {
+                    $errors->add(new ConstraintFail(null === $value ? 'not-null' : 'wrong_type', [$field], [$value], ['reference']));
+                    continue;
+                }
+            }
             $changes[] = ['field' => $field, 'operation' => $operation, 'value' => $value];
         }
         if ($errors->hasErrors()) {
@@ -122,7 +132,7 @@ final class SnippetAssetBulkEditChanges
     private static function apply(string $field, string $operation, mixed $current, mixed $value): mixed
     {
         return match ($operation) {
-            'replace' => $value,
+            'replace', 'set' => $value,
             'prefix' => $value . $current,
             'suffix' => $current . $value,
             'add' => $current + $value,
@@ -155,6 +165,7 @@ final class SnippetAssetBulkEditChanges
     private static function assign(SnippetAssetAttributes $attributes, string $field, mixed $value, ConstraintFailList $errors): void
     {
         match ($field) {
+            'snippet' => $attributes->snippet(is_string($value) ? new SnippetRef($value) : null),
             'code' => $attributes->code(null === $value ? null : SnippetAssetCodeVO::tryFrom($value, $errors)),
             'type' => $attributes->type(null === $value ? null : SnippetAssetTypeVO::tryFrom($value, $errors)),
             default => null,

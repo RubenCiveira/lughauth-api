@@ -34,7 +34,7 @@ class TemplateVariableBulkEditController
     #[OA\Patch(
         path: "/api/document/template-variable/~/bulk-edit",
         tags: ["Template variable"],
-        description: "Change some fields (code, type, value) in the Template variable that match the filter",
+        description: "Change some fields (code, tenant, type, value) in the Template variable that match the filter",
         requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(type: "object", properties: [
         new OA\Property(property: "changes", type: "array", items: new OA\Items(type: "object", properties: [
           new OA\Property(property: "field", type: "string"),

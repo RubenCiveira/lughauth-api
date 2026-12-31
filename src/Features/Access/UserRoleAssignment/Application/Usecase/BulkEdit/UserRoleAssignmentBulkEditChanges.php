@@ -10,6 +10,9 @@ use Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\UserRoleAssignmentAt
 use Civi\Lughauth\Shared\Exception\ConstraintException;
 use Civi\Lughauth\Shared\Value\Validation\ConstraintFail;
 use Civi\Lughauth\Shared\Value\Validation\ConstraintFailList;
+use Civi\Lughauth\Features\Identity\User\Domain\UserRef;
+use Civi\Lughauth\Features\Access\ResourceServer\Domain\ResourceServerRef;
+use Civi\Lughauth\Features\Access\OauthClient\Domain\OauthClientRef;
 
 /**
  * The changes of a bulk edit of UserRoleAssignment: the fields, in the order they are applied, and the
@@ -19,8 +22,9 @@ final class UserRoleAssignmentBulkEditChanges
 {
     /** The operations of each field that can be changed in bulk. */
     public const array OPERATIONS = [
-      'resourceServer' => ['setNull'],
-      'oauthClient' => ['setNull'],
+      'user' => ['set'],
+      'resourceServer' => ['set', 'setNull'],
+      'oauthClient' => ['set', 'setNull'],
     ];
     /** The integer fields: multiply rounds them. */
     private const array INTEGERS = [];
@@ -59,6 +63,14 @@ final class UserRoleAssignmentBulkEditChanges
             if (!in_array($operation, $allowed, true)) {
                 $errors->add(new ConstraintFail('bulk-edit-operation', [$field], [$operation], $allowed));
                 continue;
+            }
+            if ('set' === $operation) {
+                // the uid, or {"$ref": uid}
+                $value = is_array($value) ? ($value['$ref'] ?? null) : $value;
+                if (!is_string($value) || '' === trim($value)) {
+                    $errors->add(new ConstraintFail(null === $value ? 'not-null' : 'wrong_type', [$field], [$value], ['reference']));
+                    continue;
+                }
             }
             $changes[] = ['field' => $field, 'operation' => $operation, 'value' => $value];
         }
@@ -109,7 +121,7 @@ final class UserRoleAssignmentBulkEditChanges
     private static function apply(string $field, string $operation, mixed $current, mixed $value): mixed
     {
         return match ($operation) {
-            'replace' => $value,
+            'replace', 'set' => $value,
             'prefix' => $value . $current,
             'suffix' => $current . $value,
             'add' => $current + $value,
@@ -138,8 +150,9 @@ final class UserRoleAssignmentBulkEditChanges
     private static function assign(UserRoleAssignmentAttributes $attributes, string $field, mixed $value, ConstraintFailList $errors): void
     {
         match ($field) {
-            'resourceServer' => $attributes->resourceServer($value),
-            'oauthClient' => $attributes->oauthClient($value),
+            'user' => $attributes->user(is_string($value) ? new UserRef($value) : null),
+            'resourceServer' => $attributes->resourceServer(is_string($value) ? new ResourceServerRef($value) : null),
+            'oauthClient' => $attributes->oauthClient(is_string($value) ? new OauthClientRef($value) : null),
             default => null,
         };
     }
