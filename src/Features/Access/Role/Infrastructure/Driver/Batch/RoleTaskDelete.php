@@ -10,6 +10,7 @@ use Civi\Lughauth\Shared\Infrastructure\LongTask\TaskContext;
 use Civi\Lughauth\Shared\Infrastructure\LongTask\TaskReaderInterface;
 use Civi\Lughauth\Shared\Infrastructure\LongTask\TaskWriterInterface;
 use Civi\Lughauth\Shared\Infrastructure\LongTask\TaskDescriptorInterface;
+use Civi\Lughauth\Shared\Infrastructure\Sql\SqlTemplate;
 use Civi\Lughauth\Features\Access\Role\Application\Usecase\Delete\RoleDeleteUsecase;
 
 class RoleTaskDelete implements TaskDescriptorInterface
@@ -17,14 +18,23 @@ class RoleTaskDelete implements TaskDescriptorInterface
     public function __construct(
         private readonly RoleTaskReader $reader,
         private readonly RoleDeleteUsecase $usecase,
+        private readonly SqlTemplate $sql,
     ) {
     }
 
     #[Override]
     public function process(TaskContext $context, mixed $item): mixed
     {
-        $this->usecase->delete($item->getUid());
-        return $item;
+        // each item in its transaction, as the delete of a record (its controller): a failure leaves the
+        // item as it was
+        $this->sql->begin();
+        try {
+            $this->usecase->delete($item->getUid());
+            $this->sql->commit();
+            return $item;
+        } finally {
+            $this->sql->close();
+        }
     }
 
     #[Override]

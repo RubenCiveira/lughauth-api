@@ -62,22 +62,7 @@ class ConsentPurposeUpdateUsecase
         $this->logDebug("Run update usecase for Consent purpose");
         $span = $this->startSpan("Run update usecase for Consent purpose");
         try {
-            $ref = new ConsentPurposeRef($uid);
-            $allow = $this->allowUpdate($ref);
-            if (!$allow->allowed) {
-                throw new UnauthorizedException($allow->reason ?? 'Not allowed to update Consent purpose');
-            }
-            if (!$original = $this->visibility->retrieveVisibleForUpdate($ref)) {
-                throw new NotFoundException($uid);
-            }
-            $this->dispatcher->dispatch(new ConsentPurposeUpdateCheck($params, $original));
-            $attributes = $this->visibility->copyWithFixed($params->toAttributes());
-            $enriched = $this->dispatcher->dispatch(new ConsentPurposeUpdateEnrich($params, $original, $attributes));
-            $input = $enriched->getEnrichedAttributes();
-            $modified = $original->update($input);
-            $result = $this->writer->update($original, $modified);
-            $output = $this->visibility->copyWithHidden($this->visibility->prepareVisibleData($result));
-            return new ConsentPurposeUpdateResult($output);
+            return $this->change($uid, fn () => $params);
         } catch (Throwable $ex) {
             $span->recordException($ex);
             throw $ex;
@@ -85,8 +70,34 @@ class ConsentPurposeUpdateUsecase
             $span->end();
         }
     }
+
     /**
-     * Applies the changes of a bulk edit to one item.
+     * The only path of a change: the update and each item of a bulk edit go through it. `$paramsOf` gives the
+     * values to save from the reference and the stored item.
+     *
+     * @param callable(ConsentPurposeRef, mixed): ConsentPurposeUpdateParams $paramsOf
+     */
+    private function change(string $uid, callable $paramsOf): ConsentPurposeUpdateResult
+    {
+        $ref = new ConsentPurposeRef($uid);
+        $allow = $this->allowUpdate($ref);
+        if (!$allow->allowed) {
+            throw new UnauthorizedException($allow->reason ?? 'Not allowed to update Consent purpose');
+        }
+        if (!$original = $this->visibility->retrieveVisibleForUpdate($ref)) {
+            throw new NotFoundException($uid);
+        }
+        $params = $paramsOf($ref, $original);
+        $this->dispatcher->dispatch(new ConsentPurposeUpdateCheck($params, $original));
+        $attributes = $this->visibility->copyWithFixed($params->toAttributes());
+        $enriched = $this->dispatcher->dispatch(new ConsentPurposeUpdateEnrich($params, $original, $attributes));
+        $modified = $original->update($enriched->getEnrichedAttributes());
+        $result = $this->writer->update($original, $modified);
+        $output = $this->visibility->copyWithHidden($this->visibility->prepareVisibleData($result));
+        return new ConsentPurposeUpdateResult($output);
+    }
+    /**
+     * Applies the changes of a bulk edit to one item, on the same path as `update`.
      *
      * @throws ConstraintException `fixed-fields` when a changed field cannot be edited in the item.
      */
@@ -95,27 +106,13 @@ class ConsentPurposeUpdateUsecase
         $this->logDebug("Run bulk update usecase for Consent purpose");
         $span = $this->startSpan("Run bulk update usecase for Consent purpose");
         try {
-            $ref = new ConsentPurposeRef($uid);
-            $allow = $this->allowUpdate($ref);
-            if (!$allow->allowed) {
-                throw new UnauthorizedException($allow->reason ?? 'Not allowed to update Consent purpose');
-            }
-            if (!$original = $this->visibility->retrieveVisibleForUpdate($ref)) {
-                throw new NotFoundException($uid);
-            }
-            $fixed = array_values(array_intersect($changes->fields(), $this->visibility->fieldsToFix($ref)));
-            if ($fixed) {
-                throw ConstraintException::ofError('fixed-fields', $fixed, array_fill(0, count($fixed), ''));
-            }
-            $attributes = $changes->applyTo($original);
-            $params = new ConsentPurposeUpdateParams($attributes);
-            $this->dispatcher->dispatch(new ConsentPurposeUpdateCheck($params, $original));
-            $attributes = $this->visibility->copyWithFixed($attributes);
-            $enriched = $this->dispatcher->dispatch(new ConsentPurposeUpdateEnrich($params, $original, $attributes));
-            $modified = $original->update($enriched->getEnrichedAttributes());
-            $result = $this->writer->update($original, $modified);
-            $output = $this->visibility->copyWithHidden($this->visibility->prepareVisibleData($result));
-            return new ConsentPurposeUpdateResult($output);
+            return $this->change($uid, function (ConsentPurposeRef $ref, $original) use ($changes): ConsentPurposeUpdateParams {
+                $fixed = array_values(array_intersect($changes->fields(), $this->visibility->fieldsToFix($ref)));
+                if ($fixed) {
+                    throw ConstraintException::ofError('fixed-fields', $fixed, array_fill(0, count($fixed), ''));
+                }
+                return new ConsentPurposeUpdateParams($changes->applyTo($original));
+            });
         } catch (Throwable $ex) {
             $span->recordException($ex);
             throw $ex;

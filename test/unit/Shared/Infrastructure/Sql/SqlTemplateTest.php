@@ -783,6 +783,69 @@ namespace {
 
             $this->assertSame('b', $found);
         }
+
+        /**
+         * The SQL each driver prepares for a read for update.
+         */
+        private function preparedForUpdate(string $driver, string $query): string
+        {
+            $stmt = $this->createMock(PDOStatement::class);
+            $stmt->method('execute')->willReturn(true);
+            $stmt->method('fetch')->willReturn(false);
+            $prepared = [];
+            $pdo = $this->createMock(PDO::class);
+            $pdo->method('getAttribute')->willReturn($driver);
+            $pdo->method('prepare')->willReturnCallback(function (string $sql) use (&$prepared, $stmt) {
+                $prepared[] = $sql;
+                return $stmt;
+            });
+            $template = new SqlTemplate($pdo);
+            $template->findOneForUpdate($query, []);
+            $template->queryForUpdate($query, []);
+            $template->existsForUpdate($query, []);
+            $this->assertCount(3, $prepared);
+            $this->assertCount(1, array_unique($prepared), 'the three reads lock the same way');
+            return $prepared[0];
+        }
+
+        /**
+         * MySQL / MariaDB lock the rows they read, also behind a join or a limit.
+         */
+        public function testReadsForUpdateLockTheRowsOnMysql(): void
+        {
+            $this->assertSame(
+                'SELECT `t`.* FROM `t` LEFT JOIN `o` as `o` ON `o`.`uid` = `t`.`owner` WHERE 1=1 LIMIT 10 FOR UPDATE',
+                $this->preparedForUpdate('mysql', 'SELECT "t".* FROM "t" LEFT JOIN "o" as "o" ON "o"."uid" = "t"."owner" WHERE 1=1 LIMIT 10')
+            );
+        }
+
+        /**
+         * PostgreSQL locks only the main table (the nullable side of a LEFT JOIN cannot be locked) and
+         * leaves an aggregate as it is.
+         */
+        public function testReadsForUpdateLockTheMainTableOnPostgres(): void
+        {
+            $this->assertSame(
+                'SELECT "t".* FROM "t" LEFT JOIN "o" as "o" ON "o"."uid" = "t"."owner" WHERE 1=1 FOR UPDATE OF "t"',
+                $this->preparedForUpdate('pgsql', 'SELECT "t".* FROM "t" LEFT JOIN "o" as "o" ON "o"."uid" = "t"."owner" WHERE 1=1')
+            );
+            $this->assertSame(
+                'SELECT  count(*) as count  FROM "t" WHERE 1=1',
+                $this->preparedForUpdate('pgsql', 'SELECT  count(*) as count  FROM "t" WHERE 1=1')
+            );
+        }
+
+        /**
+         * SQLite has no row locks, and a query with its own FOR UPDATE is not changed.
+         */
+        public function testReadsForUpdateKeepTheQueryOnSqliteOrWithItsOwnLock(): void
+        {
+            $this->assertSame('SELECT * FROM t WHERE 1=1', $this->preparedForUpdate('sqlite', 'SELECT * FROM t WHERE 1=1'));
+            $this->assertSame(
+                'SELECT * FROM `t` WHERE id = 1 FOR UPDATE',
+                $this->preparedForUpdate('mysql', 'SELECT * FROM "t" WHERE id = 1 FOR UPDATE')
+            );
+        }
     }
 }
 

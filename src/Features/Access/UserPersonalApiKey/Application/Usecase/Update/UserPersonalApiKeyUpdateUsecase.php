@@ -62,22 +62,7 @@ class UserPersonalApiKeyUpdateUsecase
         $this->logDebug("Run update usecase for User personal api key");
         $span = $this->startSpan("Run update usecase for User personal api key");
         try {
-            $ref = new UserPersonalApiKeyRef($uid);
-            $allow = $this->allowUpdate($ref);
-            if (!$allow->allowed) {
-                throw new UnauthorizedException($allow->reason ?? 'Not allowed to update User personal api key');
-            }
-            if (!$original = $this->visibility->retrieveVisibleForUpdate($ref)) {
-                throw new NotFoundException($uid);
-            }
-            $this->dispatcher->dispatch(new UserPersonalApiKeyUpdateCheck($params, $original));
-            $attributes = $this->visibility->copyWithFixed($params->toAttributes());
-            $enriched = $this->dispatcher->dispatch(new UserPersonalApiKeyUpdateEnrich($params, $original, $attributes));
-            $input = $enriched->getEnrichedAttributes();
-            $modified = $original->update($input);
-            $result = $this->writer->update($original, $modified);
-            $output = $this->visibility->copyWithHidden($this->visibility->prepareVisibleData($result));
-            return new UserPersonalApiKeyUpdateResult($output);
+            return $this->change($uid, fn () => $params);
         } catch (Throwable $ex) {
             $span->recordException($ex);
             throw $ex;
@@ -85,8 +70,34 @@ class UserPersonalApiKeyUpdateUsecase
             $span->end();
         }
     }
+
     /**
-     * Applies the changes of a bulk edit to one item.
+     * The only path of a change: the update and each item of a bulk edit go through it. `$paramsOf` gives the
+     * values to save from the reference and the stored item.
+     *
+     * @param callable(UserPersonalApiKeyRef, mixed): UserPersonalApiKeyUpdateParams $paramsOf
+     */
+    private function change(string $uid, callable $paramsOf): UserPersonalApiKeyUpdateResult
+    {
+        $ref = new UserPersonalApiKeyRef($uid);
+        $allow = $this->allowUpdate($ref);
+        if (!$allow->allowed) {
+            throw new UnauthorizedException($allow->reason ?? 'Not allowed to update User personal api key');
+        }
+        if (!$original = $this->visibility->retrieveVisibleForUpdate($ref)) {
+            throw new NotFoundException($uid);
+        }
+        $params = $paramsOf($ref, $original);
+        $this->dispatcher->dispatch(new UserPersonalApiKeyUpdateCheck($params, $original));
+        $attributes = $this->visibility->copyWithFixed($params->toAttributes());
+        $enriched = $this->dispatcher->dispatch(new UserPersonalApiKeyUpdateEnrich($params, $original, $attributes));
+        $modified = $original->update($enriched->getEnrichedAttributes());
+        $result = $this->writer->update($original, $modified);
+        $output = $this->visibility->copyWithHidden($this->visibility->prepareVisibleData($result));
+        return new UserPersonalApiKeyUpdateResult($output);
+    }
+    /**
+     * Applies the changes of a bulk edit to one item, on the same path as `update`.
      *
      * @throws ConstraintException `fixed-fields` when a changed field cannot be edited in the item.
      */
@@ -95,27 +106,13 @@ class UserPersonalApiKeyUpdateUsecase
         $this->logDebug("Run bulk update usecase for User personal api key");
         $span = $this->startSpan("Run bulk update usecase for User personal api key");
         try {
-            $ref = new UserPersonalApiKeyRef($uid);
-            $allow = $this->allowUpdate($ref);
-            if (!$allow->allowed) {
-                throw new UnauthorizedException($allow->reason ?? 'Not allowed to update User personal api key');
-            }
-            if (!$original = $this->visibility->retrieveVisibleForUpdate($ref)) {
-                throw new NotFoundException($uid);
-            }
-            $fixed = array_values(array_intersect($changes->fields(), $this->visibility->fieldsToFix($ref)));
-            if ($fixed) {
-                throw ConstraintException::ofError('fixed-fields', $fixed, array_fill(0, count($fixed), ''));
-            }
-            $attributes = $changes->applyTo($original);
-            $params = new UserPersonalApiKeyUpdateParams($attributes);
-            $this->dispatcher->dispatch(new UserPersonalApiKeyUpdateCheck($params, $original));
-            $attributes = $this->visibility->copyWithFixed($attributes);
-            $enriched = $this->dispatcher->dispatch(new UserPersonalApiKeyUpdateEnrich($params, $original, $attributes));
-            $modified = $original->update($enriched->getEnrichedAttributes());
-            $result = $this->writer->update($original, $modified);
-            $output = $this->visibility->copyWithHidden($this->visibility->prepareVisibleData($result));
-            return new UserPersonalApiKeyUpdateResult($output);
+            return $this->change($uid, function (UserPersonalApiKeyRef $ref, $original) use ($changes): UserPersonalApiKeyUpdateParams {
+                $fixed = array_values(array_intersect($changes->fields(), $this->visibility->fieldsToFix($ref)));
+                if ($fixed) {
+                    throw ConstraintException::ofError('fixed-fields', $fixed, array_fill(0, count($fixed), ''));
+                }
+                return new UserPersonalApiKeyUpdateParams($changes->applyTo($original));
+            });
         } catch (Throwable $ex) {
             $span->recordException($ex);
             throw $ex;

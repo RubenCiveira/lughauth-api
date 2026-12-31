@@ -28,7 +28,6 @@ namespace {
     use PHPUnit\Framework\TestCase;
     use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
     use Psr\Container\ContainerInterface;
-    use Civi\Lughauth\Shared\Context;
     use Civi\Lughauth\Shared\Infrastructure\LongTask\Runner;
     use Civi\Lughauth\Shared\Infrastructure\LongTask\TaskKey;
     use Civi\Lughauth\Shared\Infrastructure\LongTask\TaskStore;
@@ -69,10 +68,8 @@ namespace {
                 $updates[] = $progress;
             });
 
-            $context = $this->createMock(Context::class);
-            $context->method('detachedContainer')->willReturn($container);
 
-            $runner = new Runner($store, $context);
+            $runner = new Runner($store, $container);
 
             /* Act: run the task and execute the shutdown callback. */
             $key = $runner->run(RunnerTestDescriptor::class, ['tenant' => 'core']);
@@ -108,10 +105,8 @@ namespace {
                 $updates[] = $progress;
             });
 
-            $context = $this->createMock(Context::class);
-            $context->method('detachedContainer')->willReturn($container);
 
-            $runner = new Runner($store, $context);
+            $runner = new Runner($store, $container);
 
             /* Act: run the task and execute the shutdown callback. */
             $runner->run(RunnerTestDescriptor::class, []);
@@ -138,10 +133,8 @@ namespace {
             $store->expects($this->once())->method('save');
             $store->expects($this->never())->method('update');
 
-            $context = $this->createMock(Context::class);
-            $context->method('detachedContainer')->willReturn($container);
 
-            $runner = new Runner($store, $context);
+            $runner = new Runner($store, $container);
 
             /* Act: execute the shutdown callback and capture the exception. */
             $runner->run(RunnerFailingDescriptor::class, []);
@@ -162,8 +155,7 @@ namespace {
             $store = $this->createMock(TaskStore::class);
             $store->method('retrieve')->willReturn($progress);
 
-            $context = $this->createMock(Context::class);
-            $runner = new Runner($store, $context);
+            $runner = new Runner($store, new RunnerTestContainer([]));
 
             /* Act: request the task detail. */
             $result = $runner->detail(new TaskKey('task-10'));
@@ -189,10 +181,8 @@ namespace {
                 $updates[] = $progress;
             });
 
-            $context = $this->createMock(Context::class);
-            $context->method('detachedContainer')->willReturn($container);
 
-            $runner = new Runner($store, $context);
+            $runner = new Runner($store, $container);
 
             /* Act: run the task and execute the shutdown callback. */
             $runner->run(RunnerErrorDescriptor::class, []);

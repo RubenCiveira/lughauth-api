@@ -10,6 +10,7 @@ use Civi\Lughauth\Shared\Infrastructure\LongTask\TaskContext;
 use Civi\Lughauth\Shared\Infrastructure\LongTask\TaskReaderInterface;
 use Civi\Lughauth\Shared\Infrastructure\LongTask\TaskWriterInterface;
 use Civi\Lughauth\Shared\Infrastructure\LongTask\TaskDescriptorInterface;
+use Civi\Lughauth\Shared\Infrastructure\Sql\SqlTemplate;
 use Civi\Lughauth\Features\Identity\TenantTermsOfUse\Application\Usecase\Delete\TenantTermsOfUseDeleteUsecase;
 
 class TenantTermsOfUseTaskDelete implements TaskDescriptorInterface
@@ -17,14 +18,23 @@ class TenantTermsOfUseTaskDelete implements TaskDescriptorInterface
     public function __construct(
         private readonly TenantTermsOfUseTaskReader $reader,
         private readonly TenantTermsOfUseDeleteUsecase $usecase,
+        private readonly SqlTemplate $sql,
     ) {
     }
 
     #[Override]
     public function process(TaskContext $context, mixed $item): mixed
     {
-        $this->usecase->delete($item->getUid());
-        return $item;
+        // each item in its transaction, as the delete of a record (its controller): a failure leaves the
+        // item as it was
+        $this->sql->begin();
+        try {
+            $this->usecase->delete($item->getUid());
+            $this->sql->commit();
+            return $item;
+        } finally {
+            $this->sql->close();
+        }
     }
 
     #[Override]

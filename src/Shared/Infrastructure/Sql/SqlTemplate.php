@@ -117,7 +117,7 @@ class SqlTemplate
      */
     public function queryForUpdate(string $query, ?array $params, ?Closure $clousure = null): array
     {
-        $stmt = $this->prepare($query, $params);
+        $stmt = $this->prepare($this->forUpdate($query), $params);
         if (false !== $stmt) {
             $stmt->execute();
             $keys = [];
@@ -150,7 +150,7 @@ class SqlTemplate
      */
     public function findOneForUpdate(string $query, array $params, ?Closure $clousure = null): mixed
     {
-        $stmt = $this->prepare($query, $params);
+        $stmt = $this->prepare($this->forUpdate($query), $params);
         if (false !== $stmt) {
             $stmt->execute();
             $fila = $stmt->fetch(PDO::FETCH_ASSOC);
@@ -179,13 +179,41 @@ class SqlTemplate
      */
     public function existsForUpdate(string $query, array $params): bool
     {
-        $stmt = $this->prepare($query, $params);
+        $stmt = $this->prepare($this->forUpdate($query), $params);
         if (false !== $stmt) {
             $stmt->execute();
             return !!$stmt->fetch();
         } else {
             return false;
         }
+    }
+
+    /**
+     * Adds the row lock that the *ForUpdate reads promise: the rows read stay locked until the
+     * transaction ends, so a concurrent change waits instead of overwriting from a stale copy.
+     * - MySQL / MariaDB: FOR UPDATE (also valid with joins and count).
+     * - PostgreSQL: FOR UPDATE OF the main table, as the generated LEFT JOINs cannot be locked on their
+     *   nullable side; an aggregate (count) or DISTINCT cannot be locked and is left as it is.
+     * - SQLite and the rest: no clause (SQLite locks the whole database when it writes).
+     * A query that already brings its own FOR UPDATE is not changed.
+     */
+    private function forUpdate(string $query): string
+    {
+        if (preg_match('/\bFOR\s+UPDATE\b/i', $query)) {
+            return $query;
+        }
+        $driver = $this->pdo->getAttribute(PDO::ATTR_DRIVER_NAME);
+        if ('mysql' === $driver) {
+            return rtrim($query) . ' FOR UPDATE';
+        }
+        if ('pgsql' === $driver) {
+            if (preg_match('/^\s*SELECT\s+(DISTINCT\b|count\s*\()/i', $query)
+                || !preg_match('/\bFROM\s+("[^"]+"|[A-Za-z_][A-Za-z0-9_]*)/i', $query, $from)) {
+                return $query;
+            }
+            return rtrim($query) . ' FOR UPDATE OF ' . $from[1];
+        }
+        return $query;
     }
 
     private function prepare(string $query, ?array $params): PDOStatement | false

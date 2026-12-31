@@ -60,27 +60,38 @@ class ResourceServerUpdateUsecase
         $this->logDebug("Run update usecase for Resource server");
         $span = $this->startSpan("Run update usecase for Resource server");
         try {
-            $ref = new ResourceServerRef($uid);
-            $allow = $this->allowUpdate($ref);
-            if (!$allow->allowed) {
-                throw new UnauthorizedException($allow->reason ?? 'Not allowed to update Resource server');
-            }
-            if (!$original = $this->visibility->retrieveVisibleForUpdate($ref)) {
-                throw new NotFoundException($uid);
-            }
-            $this->dispatcher->dispatch(new ResourceServerUpdateCheck($params, $original));
-            $attributes = $this->visibility->copyWithFixed($params->toAttributes());
-            $enriched = $this->dispatcher->dispatch(new ResourceServerUpdateEnrich($params, $original, $attributes));
-            $input = $enriched->getEnrichedAttributes();
-            $modified = $original->update($input);
-            $result = $this->writer->update($original, $modified);
-            $output = $this->visibility->copyWithHidden($this->visibility->prepareVisibleData($result));
-            return new ResourceServerUpdateResult($output);
+            return $this->change($uid, fn () => $params);
         } catch (Throwable $ex) {
             $span->recordException($ex);
             throw $ex;
         } finally {
             $span->end();
         }
+    }
+
+    /**
+     * The only path of a change: the update and each item of a bulk edit go through it. `$paramsOf` gives the
+     * values to save from the reference and the stored item.
+     *
+     * @param callable(ResourceServerRef, mixed): ResourceServerUpdateParams $paramsOf
+     */
+    private function change(string $uid, callable $paramsOf): ResourceServerUpdateResult
+    {
+        $ref = new ResourceServerRef($uid);
+        $allow = $this->allowUpdate($ref);
+        if (!$allow->allowed) {
+            throw new UnauthorizedException($allow->reason ?? 'Not allowed to update Resource server');
+        }
+        if (!$original = $this->visibility->retrieveVisibleForUpdate($ref)) {
+            throw new NotFoundException($uid);
+        }
+        $params = $paramsOf($ref, $original);
+        $this->dispatcher->dispatch(new ResourceServerUpdateCheck($params, $original));
+        $attributes = $this->visibility->copyWithFixed($params->toAttributes());
+        $enriched = $this->dispatcher->dispatch(new ResourceServerUpdateEnrich($params, $original, $attributes));
+        $modified = $original->update($enriched->getEnrichedAttributes());
+        $result = $this->writer->update($original, $modified);
+        $output = $this->visibility->copyWithHidden($this->visibility->prepareVisibleData($result));
+        return new ResourceServerUpdateResult($output);
     }
 }

@@ -62,22 +62,7 @@ class UserRoleAssignmentUpdateUsecase
         $this->logDebug("Run update usecase for User role assignment");
         $span = $this->startSpan("Run update usecase for User role assignment");
         try {
-            $ref = new UserRoleAssignmentRef($uid);
-            $allow = $this->allowUpdate($ref);
-            if (!$allow->allowed) {
-                throw new UnauthorizedException($allow->reason ?? 'Not allowed to update User role assignment');
-            }
-            if (!$original = $this->visibility->retrieveVisibleForUpdate($ref)) {
-                throw new NotFoundException($uid);
-            }
-            $this->dispatcher->dispatch(new UserRoleAssignmentUpdateCheck($params, $original));
-            $attributes = $this->visibility->copyWithFixed($params->toAttributes());
-            $enriched = $this->dispatcher->dispatch(new UserRoleAssignmentUpdateEnrich($params, $original, $attributes));
-            $input = $enriched->getEnrichedAttributes();
-            $modified = $original->update($input);
-            $result = $this->writer->update($original, $modified);
-            $output = $this->visibility->copyWithHidden($this->visibility->prepareVisibleData($result));
-            return new UserRoleAssignmentUpdateResult($output);
+            return $this->change($uid, fn () => $params);
         } catch (Throwable $ex) {
             $span->recordException($ex);
             throw $ex;
@@ -85,8 +70,34 @@ class UserRoleAssignmentUpdateUsecase
             $span->end();
         }
     }
+
     /**
-     * Applies the changes of a bulk edit to one item.
+     * The only path of a change: the update and each item of a bulk edit go through it. `$paramsOf` gives the
+     * values to save from the reference and the stored item.
+     *
+     * @param callable(UserRoleAssignmentRef, mixed): UserRoleAssignmentUpdateParams $paramsOf
+     */
+    private function change(string $uid, callable $paramsOf): UserRoleAssignmentUpdateResult
+    {
+        $ref = new UserRoleAssignmentRef($uid);
+        $allow = $this->allowUpdate($ref);
+        if (!$allow->allowed) {
+            throw new UnauthorizedException($allow->reason ?? 'Not allowed to update User role assignment');
+        }
+        if (!$original = $this->visibility->retrieveVisibleForUpdate($ref)) {
+            throw new NotFoundException($uid);
+        }
+        $params = $paramsOf($ref, $original);
+        $this->dispatcher->dispatch(new UserRoleAssignmentUpdateCheck($params, $original));
+        $attributes = $this->visibility->copyWithFixed($params->toAttributes());
+        $enriched = $this->dispatcher->dispatch(new UserRoleAssignmentUpdateEnrich($params, $original, $attributes));
+        $modified = $original->update($enriched->getEnrichedAttributes());
+        $result = $this->writer->update($original, $modified);
+        $output = $this->visibility->copyWithHidden($this->visibility->prepareVisibleData($result));
+        return new UserRoleAssignmentUpdateResult($output);
+    }
+    /**
+     * Applies the changes of a bulk edit to one item, on the same path as `update`.
      *
      * @throws ConstraintException `fixed-fields` when a changed field cannot be edited in the item.
      */
@@ -95,27 +106,13 @@ class UserRoleAssignmentUpdateUsecase
         $this->logDebug("Run bulk update usecase for User role assignment");
         $span = $this->startSpan("Run bulk update usecase for User role assignment");
         try {
-            $ref = new UserRoleAssignmentRef($uid);
-            $allow = $this->allowUpdate($ref);
-            if (!$allow->allowed) {
-                throw new UnauthorizedException($allow->reason ?? 'Not allowed to update User role assignment');
-            }
-            if (!$original = $this->visibility->retrieveVisibleForUpdate($ref)) {
-                throw new NotFoundException($uid);
-            }
-            $fixed = array_values(array_intersect($changes->fields(), $this->visibility->fieldsToFix($ref)));
-            if ($fixed) {
-                throw ConstraintException::ofError('fixed-fields', $fixed, array_fill(0, count($fixed), ''));
-            }
-            $attributes = $changes->applyTo($original);
-            $params = new UserRoleAssignmentUpdateParams($attributes);
-            $this->dispatcher->dispatch(new UserRoleAssignmentUpdateCheck($params, $original));
-            $attributes = $this->visibility->copyWithFixed($attributes);
-            $enriched = $this->dispatcher->dispatch(new UserRoleAssignmentUpdateEnrich($params, $original, $attributes));
-            $modified = $original->update($enriched->getEnrichedAttributes());
-            $result = $this->writer->update($original, $modified);
-            $output = $this->visibility->copyWithHidden($this->visibility->prepareVisibleData($result));
-            return new UserRoleAssignmentUpdateResult($output);
+            return $this->change($uid, function (UserRoleAssignmentRef $ref, $original) use ($changes): UserRoleAssignmentUpdateParams {
+                $fixed = array_values(array_intersect($changes->fields(), $this->visibility->fieldsToFix($ref)));
+                if ($fixed) {
+                    throw ConstraintException::ofError('fixed-fields', $fixed, array_fill(0, count($fixed), ''));
+                }
+                return new UserRoleAssignmentUpdateParams($changes->applyTo($original));
+            });
         } catch (Throwable $ex) {
             $span->recordException($ex);
             throw $ex;

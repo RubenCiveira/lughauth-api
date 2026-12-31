@@ -10,6 +10,7 @@ use Civi\Lughauth\Shared\Infrastructure\LongTask\TaskContext;
 use Civi\Lughauth\Shared\Infrastructure\LongTask\TaskReaderInterface;
 use Civi\Lughauth\Shared\Infrastructure\LongTask\TaskWriterInterface;
 use Civi\Lughauth\Shared\Infrastructure\LongTask\TaskDescriptorInterface;
+use Civi\Lughauth\Shared\Infrastructure\Sql\SqlTemplate;
 use Civi\Lughauth\Features\Template\Template\Application\Usecase\Disable\TemplateDisableUsecase;
 
 class TemplateTaskDisable implements TaskDescriptorInterface
@@ -17,14 +18,24 @@ class TemplateTaskDisable implements TaskDescriptorInterface
     public function __construct(
         private readonly TemplateTaskReader $reader,
         private readonly TemplateDisableUsecase $usecase,
+        private readonly SqlTemplate $sql,
     ) {
     }
 
     #[Override]
     public function process(TaskContext $context, mixed $item): mixed
     {
-        // the params of the action, as the request sent them
-        return $this->usecase->disable($item->getUid(), ...($context->params['args'] ?? []));
+        // each item in its transaction, as the action on a record (its controller): a failure leaves the
+        // item as it was
+        $this->sql->begin();
+        try {
+            // the params of the action, as the request sent them
+            $result = $this->usecase->disable($item->getUid(), ...($context->params['args'] ?? []));
+            $this->sql->commit();
+            return $result;
+        } finally {
+            $this->sql->close();
+        }
     }
 
     #[Override]

@@ -62,22 +62,7 @@ class UserFederatedIdentityUpdateUsecase
         $this->logDebug("Run update usecase for User federated identity");
         $span = $this->startSpan("Run update usecase for User federated identity");
         try {
-            $ref = new UserFederatedIdentityRef($uid);
-            $allow = $this->allowUpdate($ref);
-            if (!$allow->allowed) {
-                throw new UnauthorizedException($allow->reason ?? 'Not allowed to update User federated identity');
-            }
-            if (!$original = $this->visibility->retrieveVisibleForUpdate($ref)) {
-                throw new NotFoundException($uid);
-            }
-            $this->dispatcher->dispatch(new UserFederatedIdentityUpdateCheck($params, $original));
-            $attributes = $this->visibility->copyWithFixed($params->toAttributes());
-            $enriched = $this->dispatcher->dispatch(new UserFederatedIdentityUpdateEnrich($params, $original, $attributes));
-            $input = $enriched->getEnrichedAttributes();
-            $modified = $original->update($input);
-            $result = $this->writer->update($original, $modified);
-            $output = $this->visibility->copyWithHidden($this->visibility->prepareVisibleData($result));
-            return new UserFederatedIdentityUpdateResult($output);
+            return $this->change($uid, fn () => $params);
         } catch (Throwable $ex) {
             $span->recordException($ex);
             throw $ex;
@@ -85,8 +70,34 @@ class UserFederatedIdentityUpdateUsecase
             $span->end();
         }
     }
+
     /**
-     * Applies the changes of a bulk edit to one item.
+     * The only path of a change: the update and each item of a bulk edit go through it. `$paramsOf` gives the
+     * values to save from the reference and the stored item.
+     *
+     * @param callable(UserFederatedIdentityRef, mixed): UserFederatedIdentityUpdateParams $paramsOf
+     */
+    private function change(string $uid, callable $paramsOf): UserFederatedIdentityUpdateResult
+    {
+        $ref = new UserFederatedIdentityRef($uid);
+        $allow = $this->allowUpdate($ref);
+        if (!$allow->allowed) {
+            throw new UnauthorizedException($allow->reason ?? 'Not allowed to update User federated identity');
+        }
+        if (!$original = $this->visibility->retrieveVisibleForUpdate($ref)) {
+            throw new NotFoundException($uid);
+        }
+        $params = $paramsOf($ref, $original);
+        $this->dispatcher->dispatch(new UserFederatedIdentityUpdateCheck($params, $original));
+        $attributes = $this->visibility->copyWithFixed($params->toAttributes());
+        $enriched = $this->dispatcher->dispatch(new UserFederatedIdentityUpdateEnrich($params, $original, $attributes));
+        $modified = $original->update($enriched->getEnrichedAttributes());
+        $result = $this->writer->update($original, $modified);
+        $output = $this->visibility->copyWithHidden($this->visibility->prepareVisibleData($result));
+        return new UserFederatedIdentityUpdateResult($output);
+    }
+    /**
+     * Applies the changes of a bulk edit to one item, on the same path as `update`.
      *
      * @throws ConstraintException `fixed-fields` when a changed field cannot be edited in the item.
      */
@@ -95,27 +106,13 @@ class UserFederatedIdentityUpdateUsecase
         $this->logDebug("Run bulk update usecase for User federated identity");
         $span = $this->startSpan("Run bulk update usecase for User federated identity");
         try {
-            $ref = new UserFederatedIdentityRef($uid);
-            $allow = $this->allowUpdate($ref);
-            if (!$allow->allowed) {
-                throw new UnauthorizedException($allow->reason ?? 'Not allowed to update User federated identity');
-            }
-            if (!$original = $this->visibility->retrieveVisibleForUpdate($ref)) {
-                throw new NotFoundException($uid);
-            }
-            $fixed = array_values(array_intersect($changes->fields(), $this->visibility->fieldsToFix($ref)));
-            if ($fixed) {
-                throw ConstraintException::ofError('fixed-fields', $fixed, array_fill(0, count($fixed), ''));
-            }
-            $attributes = $changes->applyTo($original);
-            $params = new UserFederatedIdentityUpdateParams($attributes);
-            $this->dispatcher->dispatch(new UserFederatedIdentityUpdateCheck($params, $original));
-            $attributes = $this->visibility->copyWithFixed($attributes);
-            $enriched = $this->dispatcher->dispatch(new UserFederatedIdentityUpdateEnrich($params, $original, $attributes));
-            $modified = $original->update($enriched->getEnrichedAttributes());
-            $result = $this->writer->update($original, $modified);
-            $output = $this->visibility->copyWithHidden($this->visibility->prepareVisibleData($result));
-            return new UserFederatedIdentityUpdateResult($output);
+            return $this->change($uid, function (UserFederatedIdentityRef $ref, $original) use ($changes): UserFederatedIdentityUpdateParams {
+                $fixed = array_values(array_intersect($changes->fields(), $this->visibility->fieldsToFix($ref)));
+                if ($fixed) {
+                    throw ConstraintException::ofError('fixed-fields', $fixed, array_fill(0, count($fixed), ''));
+                }
+                return new UserFederatedIdentityUpdateParams($changes->applyTo($original));
+            });
         } catch (Throwable $ex) {
             $span->recordException($ex);
             throw $ex;

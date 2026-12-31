@@ -9,7 +9,6 @@ use Throwable;
 use DateInterval;
 use DateTimeImmutable;
 use Psr\Container\ContainerInterface;
-use Civi\Lughauth\Shared\Context;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
 use Civi\Lughauth\Shared\Observability\TracerAwareTrait;
 use Civi\Lughauth\Shared\Value\Random;
@@ -25,8 +24,12 @@ class Runner
     public function __construct(
         /** @var TaskStore Storage backend for task progress. */
         private readonly TaskStore $store,
-        /** @var Context Application context used to build containers. */
-        private readonly Context $context
+        /**
+         * @var ContainerInterface The request container: the job runs with its listeners (per-item RBAC,
+         * field access) and with the identity of the user who launched it. A freshly built container
+         * would have neither: no plugin binds its events and its context is anonymous.
+         */
+        private readonly ContainerInterface $container
     ) {
     }
 
@@ -115,7 +118,7 @@ class Runner
                 $span->end();
             }
         };
-        register_shutdown_function($callback, $progress, $step, $this->context->detachedContainer(), $descriptorType, $params);
+        register_shutdown_function($callback, $progress, $step, $this->container, $descriptorType, $params);
         return $key;
     }
 
