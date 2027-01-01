@@ -10,6 +10,7 @@ use Throwable;
 use Civi\Lughauth\Shared\Security\Allow;
 use Civi\Lughauth\Shared\Exception\UnauthorizedException;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\Gateway\TenantAuditGateway;
 use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
 use Civi\Lughauth\Features\Identity\Tenant\Application\Service\Visibility\TenantVisibilityService;
 use Civi\Lughauth\Features\Identity\Tenant\Domain\Gateway\TenantCommandRepositoryGateway;
@@ -25,6 +26,7 @@ class TenantDisableUsecase
         private readonly EventDispatcherInterface $dispatcher,
         private readonly TenantVisibilityService $visibility,
         private readonly TenantCommandRepositoryGateway $writer,
+        private readonly TenantAuditGateway $audit,
     ) {
     }
 
@@ -58,6 +60,7 @@ class TenantDisableUsecase
             $this->dispatcher->dispatch(new TenantDisableCheck($original));
             $modified = $original->disable();
             $result = $this->writer->update($original, $modified);
+            $this->audit->updated('disable', $result, $original);
             $output = $this->visibility->copyWithHidden($this->visibility->prepareVisibleData($result));
             return new TenantDisableResult($output);
         } catch (Throwable $ex) {

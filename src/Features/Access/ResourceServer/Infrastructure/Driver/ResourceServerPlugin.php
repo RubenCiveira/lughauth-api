@@ -16,6 +16,7 @@ use Civi\Lughauth\Features\Access\ResourceServer\Infrastructure\Driver\Rest\Reso
 use Civi\Lughauth\Features\Access\ResourceServer\Infrastructure\Driver\Rest\ResourceServerDeleteController;
 use Civi\Lughauth\Features\Access\ResourceServer\Infrastructure\Driver\Rest\ResourceServerEnableController;
 use Civi\Lughauth\Features\Access\ResourceServer\Infrastructure\Driver\Rest\ResourceServerDisableController;
+use Civi\Lughauth\Features\Access\ResourceServer\Infrastructure\Driver\Rest\ResourceServerHistoryController;
 use Civi\Lughauth\Shared\Security\Rbac\Handler;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
 use Civi\Lughauth\Shared\Security\SecurityPlugin;
@@ -34,6 +35,10 @@ use Civi\Lughauth\Features\Access\ResourceServer\Infrastructure\Driven\ResourceS
 use Civi\Lughauth\Features\Access\ResourceServer\Infrastructure\Driven\ResourceServerCommandRepositoryAdapter;
 use Civi\Lughauth\Features\Access\ResourceServer\Domain\Gateway\ResourceServerQueryRepositoryGateway;
 use Civi\Lughauth\Features\Access\ResourceServer\Domain\Gateway\ResourceServerCommandRepositoryGateway;
+use Civi\Lughauth\Features\Access\ResourceServer\Domain\Gateway\ResourceServerAuditGateway;
+use Civi\Lughauth\Features\Access\ResourceServer\Infrastructure\Driven\ResourceServerAuditAdapter;
+use Civi\Lughauth\Features\Access\ResourceServer\Infrastructure\Driven\ResourceServerAuditStore;
+use Civi\Lughauth\Shared\Infrastructure\Audit\AuditStores;
 
 class ResourceServerPlugin extends MicroPlugin
 {
@@ -44,6 +49,8 @@ class ResourceServerPlugin extends MicroPlugin
         $def[ResourceServerCommandRepositoryGateway::class] = \DI\autowire(ResourceServerCommandRepositoryAdapter::class);
         // Its manage acl joins the summary of GET /api/me/acl/manage
         $def[ManageAclController::CONTRIBUTORS] = [...($def[ManageAclController::CONTRIBUTORS] ?? []), 'access/resource-servers' => ResourceServerAllowController::class];
+        $def[ResourceServerAuditGateway::class] = \DI\autowire(ResourceServerAuditAdapter::class);
+        $def[AuditStores::STORES] = [...($def[AuditStores::STORES] ?? []), ResourceServerAuditStore::class];
         return $def;
     }
     #[Override]
@@ -72,6 +79,7 @@ class ResourceServerPlugin extends MicroPlugin
             $handler->registerResourceAction("resource-server", "manage", "READ");
             $handler->registerResourceAction("resource-server", "create", "WRITE");
             $handler->registerResourceAction("resource-server", "retrieve", "READ");
+            $handler->registerResourceAction("resource-server", "history", "READ");
             $handler->registerResourceAction("resource-server", "update", "WRITE");
             $handler->registerResourceAction("resource-server", "delete", "WRITE");
             $handler->registerResourceAction("resource-server", "enable", "WRITE");
@@ -91,8 +99,12 @@ class ResourceServerPlugin extends MicroPlugin
     public function setRoutesForResourceServer(RouteCollectorProxy $resourceServerGroup): void
     {
         $resourceServerGroup->get('', [ResourceServerListController::class, 'list']);
+        $resourceServerGroup->get('/~/count', [ResourceServerListController::class, 'count']);
         $resourceServerGroup->post('', [ResourceServerCreateController::class, 'create']);
         $resourceServerGroup->get('/{uid}', [ResourceServerRetrieveController::class, 'retrieve']);
+        $resourceServerGroup->get('/{uid}/history', [ResourceServerHistoryController::class, 'history']);
+        $resourceServerGroup->get('/{uid}/history/{entryId}/preview', [ResourceServerHistoryController::class, 'preview']);
+        $resourceServerGroup->post('/{uid}/history/{entryId}/restore', [ResourceServerHistoryController::class, 'restore']);
         $resourceServerGroup->put('/{uid}', [ResourceServerUpdateController::class, 'update']);
         $resourceServerGroup->delete('/{uid}', [ResourceServerDeleteController::class, 'delete']);
         $resourceServerGroup->delete('', [ResourceServerDeleteController::class, 'deleteAllForQuery']);

@@ -15,6 +15,7 @@ use Civi\Lughauth\Features\Access\UserPersonalApiKey\Application\Usecase\List\Us
 use Civi\Lughauth\Features\Access\UserPersonalApiKey\Application\Usecase\Update\UserPersonalApiKeyUpdateUsecase;
 use Civi\Lughauth\Features\Access\UserPersonalApiKey\Application\Usecase\Delete\UserPersonalApiKeyDeleteUsecase;
 use Civi\Lughauth\Features\Access\UserPersonalApiKey\Application\Usecase\Retrieve\UserPersonalApiKeyRetrieveUsecase;
+use Civi\Lughauth\Features\Access\UserPersonalApiKey\Application\Usecase\History\UserPersonalApiKeyHistoryUsecase;
 use Civi\Lughauth\Features\Access\UserPersonalApiKey\Application\Usecase\Revoke\UserPersonalApiKeyRevokeUsecase;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
 use Civi\Lughauth\Shared\Security\Allow;
@@ -32,6 +33,7 @@ class UserPersonalApiKeyAllowController
         private readonly UserPersonalApiKeyUpdateUsecase $updateUsecase,
         private readonly UserPersonalApiKeyDeleteUsecase $deleteUsecase,
         private readonly UserPersonalApiKeyRetrieveUsecase $retrieveUsecase,
+        private readonly UserPersonalApiKeyHistoryUsecase $historyUsecase,
         private readonly UserPersonalApiKeyRevokeUsecase $revokeUsecase,
     ) {
     }
@@ -108,6 +110,7 @@ class UserPersonalApiKeyAllowController
                 $this->updateUsecase->allowUpdate($ref),
               $this->deleteUsecase->allowDelete($ref),
               $this->retrieveUsecase->allowRetrieve($ref),
+              $this->historyUsecase->allowHistory($ref),
               $this->revokeUsecase->allowRevoke($ref),
               ],
               'fields' => [

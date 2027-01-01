@@ -13,6 +13,7 @@ use Civi\Lughauth\Shared\Exception\NotFoundException;
 use Civi\Lughauth\Shared\Context;
 use Civi\Lughauth\Shared\Exception\ConstraintException;
 use Civi\Lughauth\Features\Identity\User\Domain\UserApprovalStatusOptions;
+use Civi\Lughauth\Features\Identity\User\Domain\Gateway\UserAuditGateway;
 use Civi\Lughauth\Features\Identity\User\Domain\UserRef;
 use Civi\Lughauth\Features\Identity\User\Application\Service\Visibility\UserVisibilityService;
 use Civi\Lughauth\Features\Identity\User\Domain\Gateway\UserCommandRepositoryGateway;
@@ -28,6 +29,7 @@ class UserAcceptUsecase
         private readonly EventDispatcherInterface $dispatcher,
         private readonly UserVisibilityService $visibility,
         private readonly UserCommandRepositoryGateway $writer,
+        private readonly UserAuditGateway $audit,
         private readonly Context $context,
     ) {
     }
@@ -66,6 +68,7 @@ class UserAcceptUsecase
             $this->dispatcher->dispatch(new UserAcceptCheck($original));
             $modified = $original->accept();
             $result = $this->writer->update($original, $modified);
+            $this->audit->updated('accept', $result, $original);
             $output = $this->visibility->copyWithHidden($this->visibility->prepareVisibleData($result));
             return new UserAcceptResult($output);
         } catch (Throwable $ex) {

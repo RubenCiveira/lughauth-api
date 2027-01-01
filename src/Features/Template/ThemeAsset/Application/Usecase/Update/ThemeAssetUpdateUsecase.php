@@ -11,6 +11,7 @@ use Civi\Lughauth\Shared\Security\Allow;
 use Civi\Lughauth\Shared\Exception\UnauthorizedException;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
 use Civi\Lughauth\Features\Template\ThemeAsset\Domain\ThemeAssetRef;
+use Civi\Lughauth\Features\Template\ThemeAsset\Domain\Gateway\ThemeAssetAuditGateway;
 use Civi\Lughauth\Features\Template\ThemeAsset\Application\Service\Visibility\ThemeAssetVisibilityService;
 use Civi\Lughauth\Features\Template\ThemeAsset\Domain\Gateway\ThemeAssetCommandRepositoryGateway;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
@@ -27,6 +28,7 @@ class ThemeAssetUpdateUsecase
         private readonly EventDispatcherInterface $dispatcher,
         private readonly ThemeAssetVisibilityService $visibility,
         private readonly ThemeAssetCommandRepositoryGateway $writer,
+        private readonly ThemeAssetAuditGateway $audit,
     ) {
     }
 
@@ -72,12 +74,30 @@ class ThemeAssetUpdateUsecase
     }
 
     /**
+     * Go back to a version of the history: an update (permission, visibility, check, enrich, field rules and
+     * optimistic lock) that the history records as the usecase restore-version.
+     */
+    public function restore(string $uid, ThemeAssetUpdateParams $params): ThemeAssetUpdateResult
+    {
+        $this->logDebug("Run restore of a version for Theme asset");
+        $span = $this->startSpan("Run restore of a version for Theme asset");
+        try {
+            return $this->change($uid, fn () => $params, 'restore-version');
+        } catch (Throwable $ex) {
+            $span->recordException($ex);
+            throw $ex;
+        } finally {
+            $span->end();
+        }
+    }
+
+    /**
      * The only path of a change: the update and each item of a bulk edit go through it. `$paramsOf` gives the
      * values to save from the reference and the stored item.
      *
      * @param callable(ThemeAssetRef, mixed): ThemeAssetUpdateParams $paramsOf
      */
-    private function change(string $uid, callable $paramsOf): ThemeAssetUpdateResult
+    private function change(string $uid, callable $paramsOf, string $usecase = 'update'): ThemeAssetUpdateResult
     {
         $ref = new ThemeAssetRef($uid);
         $allow = $this->allowUpdate($ref);
@@ -93,6 +113,7 @@ class ThemeAssetUpdateUsecase
         $enriched = $this->dispatcher->dispatch(new ThemeAssetUpdateEnrich($params, $original, $attributes));
         $modified = $original->update($enriched->getEnrichedAttributes());
         $result = $this->writer->update($original, $modified);
+        $this->audit->updated($usecase, $result, $original);
         $output = $this->visibility->copyWithHidden($this->visibility->prepareVisibleData($result));
         return new ThemeAssetUpdateResult($output);
     }

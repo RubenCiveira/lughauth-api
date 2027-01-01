@@ -13,6 +13,10 @@ use Civi\Lughauth\Shared\Value\Validation\ConstraintFailList;
 use Civi\Lughauth\Features\Identity\User\Domain\UserRef;
 use Civi\Lughauth\Features\Access\ResourceServer\Domain\ResourceServerRef;
 use Civi\Lughauth\Features\Access\OauthClient\Domain\OauthClientRef;
+use Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\ValueObject\UserRoleAssignmentRolesItem;
+use Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\ValueObject\UserRoleAssignmentRolesListRef;
+use Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\ValueObject\UserRoleAssignmentRolesRoleVO;
+use Civi\Lughauth\Features\Access\Role\Domain\RoleRef;
 
 /**
  * The changes of a bulk edit of UserRoleAssignment: the fields, in the order they are applied, and the
@@ -25,11 +29,14 @@ final class UserRoleAssignmentBulkEditChanges
       'user' => ['set'],
       'resourceServer' => ['set', 'setNull'],
       'oauthClient' => ['set', 'setNull'],
+      'roles' => ['replace', 'addItems', 'removeItems'],
     ];
     /** The integer fields: multiply rounds them. */
     private const array INTEGERS = [];
     /** The operations computed with the value of the item. */
     private const array COMPUTED = ['prefix', 'suffix', 'add', 'multiply'];
+    /** The many to many lists: their value is a list of references. */
+    private const array LISTS = ['roles'];
 
     /**
      * @param array<int, array{field: string, operation: string, value: mixed}> $changes
@@ -63,6 +70,21 @@ final class UserRoleAssignmentBulkEditChanges
             if (!in_array($operation, $allowed, true)) {
                 $errors->add(new ConstraintFail('bulk-edit-operation', [$field], [$operation], $allowed));
                 continue;
+            }
+            if (in_array($field, self::LISTS, true)) {
+                $value = self::references($field, $value, $errors);
+                if (null === $value) {
+                    continue;
+                }
+                $changes[] = ['field' => $field, 'operation' => $operation, 'value' => $value];
+                continue;
+            }
+            if ('replace' === $operation) {
+                if (null === $value) {
+                    $errors->add(new ConstraintFail('not-null', [$field], [null], []));
+                    continue;
+                }
+                self::validate($field, $value, $errors);
             }
             if ('set' === $operation) {
                 // the uid, or {"$ref": uid}
@@ -100,6 +122,14 @@ final class UserRoleAssignmentBulkEditChanges
         $values = [];
         foreach ($this->changes as $change) {
             $field = $change['field'];
+            if (in_array($field, self::LISTS, true)) {
+                /** @var array<int, string> $uids */
+                $uids = $change['value'];
+                /** @var array<int, object>|null $previous */
+                $previous = $values[$field] ?? null;
+                $values[$field] = self::items($original, $field, $change['operation'], $previous, $uids);
+                continue;
+            }
             $current = array_key_exists($field, $values) ? $values[$field] : self::current($original, $field);
             if (null === $current && in_array($change['operation'], self::COMPUTED, true)) {
                 // nothing to compute on an empty value: it stays as it is
@@ -140,6 +170,87 @@ final class UserRoleAssignmentBulkEditChanges
         };
     }
 
+    /**
+     * The uids of a list of references (the uid, or {"$ref": uid}), without repeating them.
+     *
+     * @return array<int, string>|null
+     */
+    private static function references(string $field, mixed $value, ConstraintFailList $errors): ?array
+    {
+        if (!is_array($value) || !array_is_list($value)) {
+            $errors->add(new ConstraintFail('wrong_type', [$field], [is_scalar($value) ? $value : null], ['a list of references']));
+            return null;
+        }
+        $uids = [];
+        foreach ($value as $item) {
+            $uid = is_array($item) ? ($item['$ref'] ?? null) : $item;
+            if (!is_string($uid) || '' === trim($uid)) {
+                $errors->add(new ConstraintFail('wrong_type', [$field], [is_scalar($item) ? $item : null], ['reference']));
+                return null;
+            }
+            $uids[$uid] = $uid;
+        }
+        return array_values($uids);
+    }
+
+    /**
+     * The items of a list after a change: the previous change of the field, or the items of the entity.
+     *
+     * @param array<int, object>|null $previous
+     * @param array<int, string> $uids
+     * @return array<int, object>
+     */
+    private static function items(UserRoleAssignment $original, string $field, string $operation, ?array $previous, array $uids): array
+    {
+        return match ($field) {
+            'roles' => self::merge(
+                $operation,
+                $previous ?? array_values(array_filter(iterator_to_array($original->getRoles() ?? new UserRoleAssignmentRolesListRef(), false))),
+                $uids,
+                static fn (UserRoleAssignmentRolesItem $item): ?string => $item->getRole()?->uid(),
+                static fn (string $uid): UserRoleAssignmentRolesItem => new UserRoleAssignmentRolesItem(uid: null, role: UserRoleAssignmentRolesRoleVO::from(new RoleRef($uid)), version: null)
+            ),
+            default => [],
+        };
+    }
+
+    /**
+     * addItems adds the missing uids, removeItems takes them out and replace leaves exactly them, in their order:
+     * an item that stays is the same one (with its uid).
+     *
+     * @template T of object
+     * @param array<int, T> $current
+     * @param array<int, string> $uids
+     * @param callable(T): ?string $uidOf
+     * @param callable(string): T $create
+     * @return array<int, T>
+     */
+    private static function merge(string $operation, array $current, array $uids, callable $uidOf, callable $create): array
+    {
+        if ('removeItems' === $operation) {
+            $kept = [];
+            foreach ($current as $item) {
+                if (!in_array($uidOf($item), $uids, true)) {
+                    $kept[] = $item;
+                }
+            }
+            return $kept;
+        }
+        $byUid = [];
+        foreach ($current as $item) {
+            $byUid[$uidOf($item) ?? ''] ??= $item;
+        }
+        if ('addItems' === $operation) {
+            foreach ($uids as $uid) {
+                if (!isset($byUid[$uid])) {
+                    $current[] = $byUid[$uid] = $create($uid);
+                }
+            }
+            return $current;
+        }
+        return array_map(static fn (string $uid) => $byUid[$uid] ?? $create($uid), $uids);
+    }
+
     private static function validate(string $field, mixed $value, ConstraintFailList $errors): void
     {
         match ($field) {
@@ -153,6 +264,7 @@ final class UserRoleAssignmentBulkEditChanges
             'user' => $attributes->user(is_string($value) ? new UserRef($value) : null),
             'resourceServer' => $attributes->resourceServer(is_string($value) ? new ResourceServerRef($value) : null),
             'oauthClient' => $attributes->oauthClient(is_string($value) ? new OauthClientRef($value) : null),
+            'roles' => $attributes->roles(UserRoleAssignmentRolesListRef::fromArray($value)),
             default => null,
         };
     }

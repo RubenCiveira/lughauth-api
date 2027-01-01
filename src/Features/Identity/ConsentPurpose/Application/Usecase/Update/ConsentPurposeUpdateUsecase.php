@@ -11,6 +11,7 @@ use Civi\Lughauth\Shared\Security\Allow;
 use Civi\Lughauth\Shared\Exception\UnauthorizedException;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
 use Civi\Lughauth\Features\Identity\ConsentPurpose\Domain\ConsentPurposeRef;
+use Civi\Lughauth\Features\Identity\ConsentPurpose\Domain\Gateway\ConsentPurposeAuditGateway;
 use Civi\Lughauth\Features\Identity\ConsentPurpose\Application\Service\Visibility\ConsentPurposeVisibilityService;
 use Civi\Lughauth\Features\Identity\ConsentPurpose\Domain\Gateway\ConsentPurposeCommandRepositoryGateway;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
@@ -27,6 +28,7 @@ class ConsentPurposeUpdateUsecase
         private readonly EventDispatcherInterface $dispatcher,
         private readonly ConsentPurposeVisibilityService $visibility,
         private readonly ConsentPurposeCommandRepositoryGateway $writer,
+        private readonly ConsentPurposeAuditGateway $audit,
     ) {
     }
 
@@ -72,12 +74,30 @@ class ConsentPurposeUpdateUsecase
     }
 
     /**
+     * Go back to a version of the history: an update (permission, visibility, check, enrich, field rules and
+     * optimistic lock) that the history records as the usecase restore-version.
+     */
+    public function restore(string $uid, ConsentPurposeUpdateParams $params): ConsentPurposeUpdateResult
+    {
+        $this->logDebug("Run restore of a version for Consent purpose");
+        $span = $this->startSpan("Run restore of a version for Consent purpose");
+        try {
+            return $this->change($uid, fn () => $params, 'restore-version');
+        } catch (Throwable $ex) {
+            $span->recordException($ex);
+            throw $ex;
+        } finally {
+            $span->end();
+        }
+    }
+
+    /**
      * The only path of a change: the update and each item of a bulk edit go through it. `$paramsOf` gives the
      * values to save from the reference and the stored item.
      *
      * @param callable(ConsentPurposeRef, mixed): ConsentPurposeUpdateParams $paramsOf
      */
-    private function change(string $uid, callable $paramsOf): ConsentPurposeUpdateResult
+    private function change(string $uid, callable $paramsOf, string $usecase = 'update'): ConsentPurposeUpdateResult
     {
         $ref = new ConsentPurposeRef($uid);
         $allow = $this->allowUpdate($ref);
@@ -93,6 +113,7 @@ class ConsentPurposeUpdateUsecase
         $enriched = $this->dispatcher->dispatch(new ConsentPurposeUpdateEnrich($params, $original, $attributes));
         $modified = $original->update($enriched->getEnrichedAttributes());
         $result = $this->writer->update($original, $modified);
+        $this->audit->updated($usecase, $result, $original);
         $output = $this->visibility->copyWithHidden($this->visibility->prepareVisibleData($result));
         return new ConsentPurposeUpdateResult($output);
     }

@@ -11,6 +11,10 @@ use Civi\Lughauth\Features\Access\UserMfaRecoveryCode\Infrastructure\Driven\User
 use Civi\Lughauth\Features\Access\UserMfaRecoveryCode\Infrastructure\Driven\UserMfaRecoveryCodeCommandRepositoryAdapter;
 use Civi\Lughauth\Features\Access\UserMfaRecoveryCode\Domain\Gateway\UserMfaRecoveryCodeQueryRepositoryGateway;
 use Civi\Lughauth\Features\Access\UserMfaRecoveryCode\Domain\Gateway\UserMfaRecoveryCodeCommandRepositoryGateway;
+use Civi\Lughauth\Features\Access\UserMfaRecoveryCode\Domain\Gateway\UserMfaRecoveryCodeAuditGateway;
+use Civi\Lughauth\Features\Access\UserMfaRecoveryCode\Infrastructure\Driven\UserMfaRecoveryCodeAuditAdapter;
+use Civi\Lughauth\Features\Access\UserMfaRecoveryCode\Infrastructure\Driven\UserMfaRecoveryCodeAuditStore;
+use Civi\Lughauth\Shared\Infrastructure\Audit\AuditStores;
 
 class UserMfaRecoveryCodePlugin extends MicroPlugin
 {
@@ -19,6 +23,8 @@ class UserMfaRecoveryCodePlugin extends MicroPlugin
     {
         $def[UserMfaRecoveryCodeQueryRepositoryGateway::class] = \DI\autowire(UserMfaRecoveryCodeQueryRepositoryAdapter::class);
         $def[UserMfaRecoveryCodeCommandRepositoryGateway::class] = \DI\autowire(UserMfaRecoveryCodeCommandRepositoryAdapter::class);
+        $def[UserMfaRecoveryCodeAuditGateway::class] = \DI\autowire(UserMfaRecoveryCodeAuditAdapter::class);
+        $def[AuditStores::STORES] = [...($def[AuditStores::STORES] ?? []), UserMfaRecoveryCodeAuditStore::class];
         return $def;
     }
 }

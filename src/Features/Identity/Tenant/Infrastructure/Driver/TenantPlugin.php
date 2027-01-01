@@ -17,6 +17,7 @@ use Civi\Lughauth\Features\Identity\Tenant\Infrastructure\Driver\Rest\TenantDele
 use Civi\Lughauth\Features\Identity\Tenant\Infrastructure\Driver\Rest\TenantEnableController;
 use Civi\Lughauth\Features\Identity\Tenant\Infrastructure\Driver\Rest\TenantDisableController;
 use Civi\Lughauth\Features\Identity\Tenant\Infrastructure\Driver\Rest\TenantBulkEditController;
+use Civi\Lughauth\Features\Identity\Tenant\Infrastructure\Driver\Rest\TenantHistoryController;
 use Civi\Lughauth\Shared\Security\Rbac\Handler;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
 use Civi\Lughauth\Shared\Security\SecurityPlugin;
@@ -38,6 +39,10 @@ use Civi\Lughauth\Features\Identity\Tenant\Domain\Gateway\TenantCommandRepositor
 use Civi\Lughauth\Features\Identity\Tenant\Application\Policy\Allow\AuthenticatedAllow;
 use Civi\Lughauth\Features\Identity\Tenant\Application\Usecase\List\TenantListAllowDecision;
 use Civi\Lughauth\Features\Identity\Tenant\Application\Usecase\Retrieve\TenantRetrieveAllowDecision;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\Gateway\TenantAuditGateway;
+use Civi\Lughauth\Features\Identity\Tenant\Infrastructure\Driven\TenantAuditAdapter;
+use Civi\Lughauth\Features\Identity\Tenant\Infrastructure\Driven\TenantAuditStore;
+use Civi\Lughauth\Shared\Infrastructure\Audit\AuditStores;
 
 class TenantPlugin extends MicroPlugin
 {
@@ -48,6 +53,8 @@ class TenantPlugin extends MicroPlugin
         $def[TenantCommandRepositoryGateway::class] = \DI\autowire(TenantCommandRepositoryAdapter::class);
         // Its manage acl joins the summary of GET /api/me/acl/manage
         $def[ManageAclController::CONTRIBUTORS] = [...($def[ManageAclController::CONTRIBUTORS] ?? []), 'identity/tenants' => TenantAllowController::class];
+        $def[TenantAuditGateway::class] = \DI\autowire(TenantAuditAdapter::class);
+        $def[AuditStores::STORES] = [...($def[AuditStores::STORES] ?? []), TenantAuditStore::class];
         return $def;
     }
     #[Override]
@@ -77,6 +84,7 @@ class TenantPlugin extends MicroPlugin
             $handler->registerResourceAction("tenant", "manage", "READ");
             $handler->registerResourceAction("tenant", "create", "WRITE");
             $handler->registerResourceAction("tenant", "retrieve", "READ");
+            $handler->registerResourceAction("tenant", "history", "READ");
             $handler->registerResourceAction("tenant", "update", "WRITE");
             $handler->registerResourceAction("tenant", "delete", "WRITE");
             $handler->registerResourceAction("tenant", "enable", "WRITE");
@@ -99,8 +107,12 @@ class TenantPlugin extends MicroPlugin
     public function setRoutesForTenant(RouteCollectorProxy $tenantGroup): void
     {
         $tenantGroup->get('', [TenantListController::class, 'list']);
+        $tenantGroup->get('/~/count', [TenantListController::class, 'count']);
         $tenantGroup->post('', [TenantCreateController::class, 'create']);
         $tenantGroup->get('/{uid}', [TenantRetrieveController::class, 'retrieve']);
+        $tenantGroup->get('/{uid}/history', [TenantHistoryController::class, 'history']);
+        $tenantGroup->get('/{uid}/history/{entryId}/preview', [TenantHistoryController::class, 'preview']);
+        $tenantGroup->post('/{uid}/history/{entryId}/restore', [TenantHistoryController::class, 'restore']);
         $tenantGroup->put('/{uid}', [TenantUpdateController::class, 'update']);
         $tenantGroup->patch('/~/bulk-edit', [TenantBulkEditController::class, 'bulkEditAllForQuery']);
         $tenantGroup->get('/~/bulk-edit-status/{uid}', [TenantBulkEditController::class, 'checkBulkEditAllForQueryStatus']);

@@ -1082,10 +1082,9 @@ namespace {
             $this->assertInstanceOf(EventDispatcherInterface::class, $dispatcher);
             $this->assertSame($eventBus, $registrar);
 
-            $directPdo = $this->resolveDefinition($defs, 'DIRECT_PDO', [], $config);
-            $auditablePdo = $this->resolveDefinition($defs, \PDO::class, [AuditContext::class => new AuditContext()], $config);
-            $this->assertInstanceOf(\PDO::class, $directPdo);
-            $this->assertInstanceOf(\PDO::class, $auditablePdo);
+            $pdo = $this->resolveDefinition($defs, \PDO::class, [], $config);
+            $this->assertInstanceOf(\PDO::class, $pdo);
+            $this->assertInstanceOf(AuditContext::class, $this->resolveDefinition($defs, AuditContext::class, [], $config));
 
             /*
              * Arrange: prepare a Micro instance with audit disabled.

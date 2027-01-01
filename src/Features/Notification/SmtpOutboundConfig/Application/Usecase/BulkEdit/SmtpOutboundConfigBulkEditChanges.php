@@ -43,6 +43,8 @@ final class SmtpOutboundConfigBulkEditChanges
     private const array INTEGERS = ['port', 'timeout', 'maxRetries', 'retryDelay', 'rateLimit'];
     /** The operations computed with the value of the item. */
     private const array COMPUTED = ['prefix', 'suffix', 'add', 'multiply'];
+    /** The many to many lists: their value is a list of references. */
+    private const array LISTS = [];
 
     /**
      * @param array<int, array{field: string, operation: string, value: mixed}> $changes

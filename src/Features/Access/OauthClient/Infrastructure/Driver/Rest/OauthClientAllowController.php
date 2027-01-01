@@ -15,6 +15,7 @@ use Civi\Lughauth\Features\Access\OauthClient\Application\Usecase\List\OauthClie
 use Civi\Lughauth\Features\Access\OauthClient\Application\Usecase\Update\OauthClientUpdateUsecase;
 use Civi\Lughauth\Features\Access\OauthClient\Application\Usecase\Delete\OauthClientDeleteUsecase;
 use Civi\Lughauth\Features\Access\OauthClient\Application\Usecase\Retrieve\OauthClientRetrieveUsecase;
+use Civi\Lughauth\Features\Access\OauthClient\Application\Usecase\History\OauthClientHistoryUsecase;
 use Civi\Lughauth\Features\Access\OauthClient\Application\Usecase\Enable\OauthClientEnableUsecase;
 use Civi\Lughauth\Features\Access\OauthClient\Application\Usecase\Disable\OauthClientDisableUsecase;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
@@ -33,6 +34,7 @@ class OauthClientAllowController
         private readonly OauthClientUpdateUsecase $updateUsecase,
         private readonly OauthClientDeleteUsecase $deleteUsecase,
         private readonly OauthClientRetrieveUsecase $retrieveUsecase,
+        private readonly OauthClientHistoryUsecase $historyUsecase,
         private readonly OauthClientEnableUsecase $enableUsecase,
         private readonly OauthClientDisableUsecase $disableUsecase,
     ) {
@@ -111,6 +113,7 @@ class OauthClientAllowController
                 $this->updateUsecase->allowUpdate($ref),
               $this->deleteUsecase->allowDelete($ref),
               $this->retrieveUsecase->allowRetrieve($ref),
+              $this->historyUsecase->allowHistory($ref),
               $this->enableUsecase->allowEnable($ref),
               $this->disableUsecase->allowDisable($ref),
               ],

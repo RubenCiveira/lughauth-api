@@ -8,7 +8,7 @@ namespace Civi\Lughauth\Shared\Value;
 /**
  * Utility class for generating secure random identifiers and strings.
  *
- * This class provides static methods for generating random UUIDs, timestamp-based UUIDs (COMB),
+ * This class provides static methods for generating random UUIDs, time-ordered UUIDs (v7),
  * API secrets, and passwords. It ensures cryptographic randomness when required.
  *
  * @api
@@ -28,27 +28,40 @@ class Random
     }
 
     /**
-     * Generates a "COMB" UUID by appending a timestamp to the beginning of a UUID.
+     * Generates a UUID version 7 (RFC 9562), the key of the entities.
      *
-     * This is useful for making UUIDs more sequential and database-index friendly.
+     * It starts with the Unix time in milliseconds, so the keys generated later sort after the earlier ones
+     * and new rows go to the end of the primary key index. Kept with this name for the code that already calls it.
      *
-     * Format: [first 20 chars of UUID] + [12-digit hex timestamp in milliseconds]
-     *
-     * @return string A 32-character string combining UUID and timestamp.
+     * @return string A 36-character UUID v7.
      */
     public static function comb(): string
     {
-        // Genera un UUID aleatorio (v4)
-        $uuid = \Ramsey\Uuid\Uuid::uuid4();
-        // Obtener el timestamp actual en milisegundos
-        $timestamp = (int) microtime(true) * 1000;
-        // Convierte el timestamp a un formato hexadecimal
-        $timestampHex = dechex($timestamp);
-        // Asegúrate de que el timestamp tenga 12 caracteres
-        $timestampHex = str_pad($timestampHex, 12, '0', STR_PAD_LEFT);
-        // Toma los primeros 20 caracteres del UUID y concatena el timestamp
-        $combUuid = substr($uuid->toString(), 0, 20) . $timestampHex;
-        return $combUuid;
+        return self::uuid7();
+    }
+
+    /**
+     * Generates a UUID version 7 (RFC 9562): ordered by its creation time.
+     *
+     * @return string A 36-character UUID v7.
+     */
+    public static function uuid7(): string
+    {
+        return \Ramsey\Uuid\Uuid::uuid7()->toString();
+    }
+
+    /**
+     * Whether the text is a well formed UUID v7: canonical form, version 7 and the RFC variant.
+     *
+     * It does not look at the time it carries: a client that syncs days later still sends valid keys.
+     *
+     * @param string|null $value The text to check.
+     * @return bool True if it is a UUID v7.
+     */
+    public static function isUuid7(?string $value): bool
+    {
+        return null !== $value
+            && 1 === preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i', $value);
     }
 
     /**

@@ -17,6 +17,7 @@ use Civi\Lughauth\Features\Access\OauthClient\Infrastructure\Driver\Rest\OauthCl
 use Civi\Lughauth\Features\Access\OauthClient\Infrastructure\Driver\Rest\OauthClientEnableController;
 use Civi\Lughauth\Features\Access\OauthClient\Infrastructure\Driver\Rest\OauthClientDisableController;
 use Civi\Lughauth\Features\Access\OauthClient\Infrastructure\Driver\Rest\OauthClientBulkEditController;
+use Civi\Lughauth\Features\Access\OauthClient\Infrastructure\Driver\Rest\OauthClientHistoryController;
 use Civi\Lughauth\Shared\Security\Rbac\Handler;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
 use Civi\Lughauth\Shared\Security\SecurityPlugin;
@@ -41,6 +42,10 @@ use Civi\Lughauth\Features\Access\OauthClient\Infrastructure\Driven\OauthClientQ
 use Civi\Lughauth\Features\Access\OauthClient\Infrastructure\Driven\OauthClientCommandRepositoryAdapter;
 use Civi\Lughauth\Features\Access\OauthClient\Domain\Gateway\OauthClientQueryRepositoryGateway;
 use Civi\Lughauth\Features\Access\OauthClient\Domain\Gateway\OauthClientCommandRepositoryGateway;
+use Civi\Lughauth\Features\Access\OauthClient\Domain\Gateway\OauthClientAuditGateway;
+use Civi\Lughauth\Features\Access\OauthClient\Infrastructure\Driven\OauthClientAuditAdapter;
+use Civi\Lughauth\Features\Access\OauthClient\Infrastructure\Driven\OauthClientAuditStore;
+use Civi\Lughauth\Shared\Infrastructure\Audit\AuditStores;
 
 class OauthClientPlugin extends MicroPlugin
 {
@@ -51,6 +56,8 @@ class OauthClientPlugin extends MicroPlugin
         $def[OauthClientCommandRepositoryGateway::class] = \DI\autowire(OauthClientCommandRepositoryAdapter::class);
         // Its manage acl joins the summary of GET /api/me/acl/manage
         $def[ManageAclController::CONTRIBUTORS] = [...($def[ManageAclController::CONTRIBUTORS] ?? []), 'access/oauth-clients' => OauthClientAllowController::class];
+        $def[OauthClientAuditGateway::class] = \DI\autowire(OauthClientAuditAdapter::class);
+        $def[AuditStores::STORES] = [...($def[AuditStores::STORES] ?? []), OauthClientAuditStore::class];
         return $def;
     }
     #[Override]
@@ -82,6 +89,7 @@ class OauthClientPlugin extends MicroPlugin
             $handler->registerResourceAction("oauth-client", "manage", "READ");
             $handler->registerResourceAction("oauth-client", "create", "WRITE");
             $handler->registerResourceAction("oauth-client", "retrieve", "READ");
+            $handler->registerResourceAction("oauth-client", "history", "READ");
             $handler->registerResourceAction("oauth-client", "update", "WRITE");
             $handler->registerResourceAction("oauth-client", "delete", "WRITE");
             $handler->registerResourceAction("oauth-client", "enable", "WRITE");
@@ -147,8 +155,12 @@ class OauthClientPlugin extends MicroPlugin
     public function setRoutesForOauthClient(RouteCollectorProxy $oauthClientGroup): void
     {
         $oauthClientGroup->get('', [OauthClientListController::class, 'list']);
+        $oauthClientGroup->get('/~/count', [OauthClientListController::class, 'count']);
         $oauthClientGroup->post('', [OauthClientCreateController::class, 'create']);
         $oauthClientGroup->get('/{uid}', [OauthClientRetrieveController::class, 'retrieve']);
+        $oauthClientGroup->get('/{uid}/history', [OauthClientHistoryController::class, 'history']);
+        $oauthClientGroup->get('/{uid}/history/{entryId}/preview', [OauthClientHistoryController::class, 'preview']);
+        $oauthClientGroup->post('/{uid}/history/{entryId}/restore', [OauthClientHistoryController::class, 'restore']);
         $oauthClientGroup->put('/{uid}', [OauthClientUpdateController::class, 'update']);
         $oauthClientGroup->patch('/~/bulk-edit', [OauthClientBulkEditController::class, 'bulkEditAllForQuery']);
         $oauthClientGroup->get('/~/bulk-edit-status/{uid}', [OauthClientBulkEditController::class, 'checkBulkEditAllForQueryStatus']);

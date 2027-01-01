@@ -10,8 +10,11 @@ use Throwable;
 use Civi\Lughauth\Shared\Security\Allow;
 use Civi\Lughauth\Shared\Exception\UnauthorizedException;
 use Civi\Lughauth\Features\Access\OauthClient\Application\Service\Visibility\OauthClientVisibilityService;
+use Civi\Lughauth\Features\Access\OauthClient\Domain\Gateway\OauthClientAuditGateway;
 use Civi\Lughauth\Features\Access\OauthClient\Domain\OauthClient;
 use Civi\Lughauth\Features\Access\OauthClient\Domain\Gateway\OauthClientCommandRepositoryGateway;
+use Civi\Lughauth\Shared\Exception\ConstraintException;
+use Civi\Lughauth\Shared\Value\Random;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
 use Civi\Lughauth\Shared\Observability\TracerAwareTrait;
 
@@ -24,6 +27,7 @@ class OauthClientCreateUsecase
         private readonly EventDispatcherInterface $dispatcher,
         private readonly OauthClientVisibilityService $visibility,
         private readonly OauthClientCommandRepositoryGateway $writer,
+        private readonly OauthClientAuditGateway $audit,
     ) {
     }
 
@@ -54,12 +58,18 @@ class OauthClientCreateUsecase
             $attributes = $this->visibility->copyWithFixed($params->toAttributes());
             $enriched = $this->dispatcher->dispatch(new OauthClientCreateEnrich($params, $attributes));
             $input = $enriched->getEnrichedAttributes();
+            // The key sent by the client must be a UUID v7, whatever time it carries
+            $key = $input->getUid();
+            if (null !== $key && !Random::isUuid7($key)) {
+                throw ConstraintException::ofError('uuid-v7', ['uid'], [$key]);
+            }
             $entity = OauthClient::create($input);
             $result = $this->writer->create(
                 $entity,
                 fn (OauthClient $created) =>
                             $this->visibility->checkVisibility($created)
             );
+            $this->audit->created('create', $result);
             $output = $this->visibility->copyWithHidden($this->visibility->prepareVisibleData($result));
             return new OauthClientCreateResult($output);
         } catch (Throwable $ex) {

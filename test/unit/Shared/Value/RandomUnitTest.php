@@ -36,26 +36,56 @@ final class RandomUnitTest extends TestCase
     }
 
     /**
-     * Ensures COMB UUIDs keep the expected structure.
+     * Ensures the entity keys are UUID v7.
      */
-    public function testCombReturnsUuidPrefixWithTimestamp(): void
+    public function testCombIsAUuidV7(): void
     {
         /*
-         * Arrange: generate a COMB UUID with the Random helper.
+         * Arrange: generate a key with the Random helper.
          */
         $comb = Random::comb();
 
         /*
-         * Act: evaluate the COMB UUID format and length.
+         * Act: evaluate its format and length.
          */
-        $matches = preg_match('/^[0-9a-f\-]{20}[0-9a-f]{12}$/', $comb) === 1;
+        $matches = preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/', $comb) === 1;
         $length = strlen($comb);
 
         /*
-         * Assert: confirm the COMB UUID matches the expected structure.
+         * Assert: confirm it is a canonical UUID v7.
          */
         $this->assertTrue($matches);
-        $this->assertEquals(32, $length);
+        $this->assertEquals(36, $length);
+        $this->assertTrue(Random::isUuid7($comb));
+    }
+
+    /**
+     * Ensures successive keys keep their order.
+     */
+    public function testCombKeysAreOrdered(): void
+    {
+        $keys = [];
+        for ($i = 0; $i < 200; $i++) {
+            $keys[] = Random::comb();
+        }
+        $sorted = $keys;
+        sort($sorted, SORT_STRING);
+        $this->assertSame($sorted, $keys);
+    }
+
+    /**
+     * The check looks only at the format, not at the time of the key.
+     */
+    public function testIsUuid7LooksOnlyAtTheFormat(): void
+    {
+        $this->assertTrue(Random::isUuid7('01890a5d-ac96-774b-bcce-b302099a8057'));
+        $this->assertTrue(Random::isUuid7('01890A5D-AC96-774B-BCCE-B302099A8057'));
+        $this->assertTrue(Random::isUuid7('00000000-0000-7000-8000-000000000000'));
+        $this->assertFalse(Random::isUuid7('550e8400-e29b-41d4-a716-446655440000'));
+        $this->assertFalse(Random::isUuid7('01890a5d-ac96-774b-ccce-b302099a8057'));
+        $this->assertFalse(Random::isUuid7('01890a5dac96774bbcceb302099a8057'));
+        $this->assertFalse(Random::isUuid7('one'));
+        $this->assertFalse(Random::isUuid7(null));
     }
 
     /**
@@ -103,26 +133,26 @@ final class RandomUnitTest extends TestCase
     }
 
     /**
-     * Ensures COMB timestamp is recent.
+     * Ensures the key starts with the current time in milliseconds.
      */
     public function testCombTimestampIsRecent(): void
     {
         /*
-         * Arrange: generate a COMB UUID to extract its timestamp.
+         * Arrange: generate a key to extract its timestamp.
          */
+        $before = (int) (microtime(true) * 1000);
         $comb = Random::comb();
+        $after = (int) (microtime(true) * 1000);
 
         /*
-         * Act: extract the timestamp from the COMB UUID and compare to now.
+         * Act: the first 48 bits are the Unix time in milliseconds.
          */
-        $timestampHex = substr($comb, -12);
-        $timestamp = hexdec($timestampHex);
-        $now = (int) (microtime(true) * 1000);
+        $timestamp = hexdec(substr(str_replace('-', '', $comb), 0, 12));
 
         /*
-         * Assert: verify the timestamp is recent and not in the future.
+         * Assert: verify the timestamp is the time it was generated.
          */
-        $this->assertLessThanOrEqual($now, $timestamp);
-        $this->assertGreaterThan($now - 60000, $timestamp);
+        $this->assertGreaterThanOrEqual($before, $timestamp);
+        $this->assertLessThanOrEqual($after, $timestamp);
     }
 }

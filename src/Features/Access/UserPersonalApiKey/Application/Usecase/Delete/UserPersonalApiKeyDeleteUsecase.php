@@ -10,6 +10,7 @@ use Throwable;
 use Civi\Lughauth\Shared\Security\Allow;
 use Civi\Lughauth\Shared\Exception\UnauthorizedException;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
+use Civi\Lughauth\Features\Access\UserPersonalApiKey\Domain\Gateway\UserPersonalApiKeyAuditGateway;
 use Civi\Lughauth\Features\Access\UserPersonalApiKey\Domain\UserPersonalApiKeyRef;
 use Civi\Lughauth\Features\Access\UserPersonalApiKey\Application\Service\Visibility\UserPersonalApiKeyVisibilityService;
 use Civi\Lughauth\Features\Access\UserPersonalApiKey\Domain\Gateway\UserPersonalApiKeyCommandRepositoryGateway;
@@ -25,6 +26,7 @@ class UserPersonalApiKeyDeleteUsecase
         private readonly EventDispatcherInterface $dispatcher,
         private readonly UserPersonalApiKeyVisibilityService $visibility,
         private readonly UserPersonalApiKeyCommandRepositoryGateway $writer,
+        private readonly UserPersonalApiKeyAuditGateway $audit,
     ) {
     }
 
@@ -58,6 +60,7 @@ class UserPersonalApiKeyDeleteUsecase
             $this->dispatcher->dispatch(new UserPersonalApiKeyDeleteCheck($original));
             $deleted = $original->delete();
             $this->writer->delete($deleted);
+            $this->audit->deleted('delete', $original);
         } catch (Throwable $ex) {
             $span->recordException($ex);
             throw $ex;

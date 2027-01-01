@@ -15,6 +15,7 @@ use Civi\Lughauth\Features\Template\ThemeVersion\Application\Usecase\List\ThemeV
 use Civi\Lughauth\Features\Template\ThemeVersion\Application\Usecase\Update\ThemeVersionUpdateUsecase;
 use Civi\Lughauth\Features\Template\ThemeVersion\Application\Usecase\Delete\ThemeVersionDeleteUsecase;
 use Civi\Lughauth\Features\Template\ThemeVersion\Application\Usecase\Retrieve\ThemeVersionRetrieveUsecase;
+use Civi\Lughauth\Features\Template\ThemeVersion\Application\Usecase\History\ThemeVersionHistoryUsecase;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
 use Civi\Lughauth\Shared\Security\Allow;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
@@ -31,6 +32,7 @@ class ThemeVersionAllowController
         private readonly ThemeVersionUpdateUsecase $updateUsecase,
         private readonly ThemeVersionDeleteUsecase $deleteUsecase,
         private readonly ThemeVersionRetrieveUsecase $retrieveUsecase,
+        private readonly ThemeVersionHistoryUsecase $historyUsecase,
     ) {
     }
     /**
@@ -105,6 +107,7 @@ class ThemeVersionAllowController
                 $this->updateUsecase->allowUpdate($ref),
               $this->deleteUsecase->allowDelete($ref),
               $this->retrieveUsecase->allowRetrieve($ref),
+              $this->historyUsecase->allowHistory($ref),
               ],
               'fields' => [
                 'noEditables' => $this->updateUsecase->fixedFields($ref),

@@ -136,7 +136,7 @@ class ErrorsPlugin extends MicroPlugin
                 'message' => $exception->getMessage(),
                 'path' => $request->getUri()->getPath(),
             ]);
-            return $this->messageResponse(404, 'Not found');
+            return self::messageResponse(404, 'Not found');
         });
         $errorHandler->setErrorHandler(OptimistLockException::class, function (ServerRequestInterface $request, OptimistLockException $exception) use ($logger): ResponseInterface {
             $logger->info('412 OptimistLockException', [
@@ -144,7 +144,7 @@ class ErrorsPlugin extends MicroPlugin
                 'lock' => $exception->lock,
                 'path' => $request->getUri()->getPath(),
             ]);
-            return $this->messageResponse(412, 'The record was modified since it was read');
+            return self::messageResponse(412, 'The record was modified since it was read');
         });
         // Both wrap the database error: its text stays in the log, never in the response.
         $errorHandler->setErrorHandler(NotUniqueException::class, function (ServerRequestInterface $request, NotUniqueException $exception) use ($logger): ResponseInterface {
@@ -152,21 +152,22 @@ class ErrorsPlugin extends MicroPlugin
                 'message' => $exception->getMessage(),
                 'path' => $request->getUri()->getPath(),
             ]);
-            return $this->messageResponse(422, 'Duplicated value', 'not-unique');
+            return self::messageResponse(422, 'Duplicated value', 'not-unique');
         });
         $errorHandler->setErrorHandler(NotEmptyChildsException::class, function (ServerRequestInterface $request, NotEmptyChildsException $exception) use ($logger): ResponseInterface {
             $logger->info('422 NotEmptyChildsException', [
                 'message' => $exception->getMessage(),
                 'path' => $request->getUri()->getPath(),
             ]);
-            return $this->messageResponse(422, 'The record has dependent records', 'not-empty-childs');
+            return self::messageResponse(422, 'The record has dependent records', 'not-empty-childs');
         });
     }
 
     /**
-     * JSON response with a fixed message and, optionally, a stable error code.
+     * JSON response with a fixed message and, optionally, a stable error code. Static: Slim binds the handlers to
+     * the container, so $this inside them is not this plugin.
      */
-    private function messageResponse(int $status, string $message, ?string $code = null): ResponseInterface
+    private static function messageResponse(int $status, string $message, ?string $code = null): ResponseInterface
     {
         $data = null === $code ? ['message' => $message] : ['code' => $code, 'message' => $message];
         $json = json_encode($data);

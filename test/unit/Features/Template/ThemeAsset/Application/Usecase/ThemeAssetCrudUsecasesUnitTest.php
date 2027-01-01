@@ -18,6 +18,10 @@ use Civi\Lughauth\Shared\Security\Identity;
 use Civi\Lughauth\Shared\Security\SecretDigester;
 use Civi\Lughauth\Shared\Security\PasswordHasher;
 use Civi\Lughauth\Shared\Security\KeyRingSecretStorage;
+use Civi\Lughauth\Shared\Infrastructure\Audit\AuditReadService;
+use Civi\Lughauth\Shared\Infrastructure\Audit\AuditWriteService;
+use Civi\Lughauth\Shared\Infrastructure\Audit\AuditContext;
+use Civi\Lughauth\Features\Template\ThemeAsset\Infrastructure\Driven\ThemeAssetAuditAdapter;
 use Civi\Lughauth\Shared\Infrastructure\Connector\FileStorage\PdoFileStorage;
 use PHPUnit\Framework\TestCase;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
@@ -26,6 +30,7 @@ use Civi\Lughauth\Features\Template\ThemeAsset\Domain\Gateway\ThemeAssetFilter;
 use Civi\Lughauth\Features\Template\ThemeAsset\Domain\Gateway\ThemeAssetCursor;
 use Civi\Lughauth\Shared\Exception\UnauthorizedException;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
+use Civi\Lughauth\Shared\Exception\ConstraintException;
 use Civi\Lughauth\Features\Template\Theme\Domain\ThemeRef;
 use Civi\Lughauth\Features\Template\ThemeAsset\Domain\ValueObject\ThemeAssetContentVO;
 use Civi\Lughauth\Features\Template\ThemeAsset\Application\Usecase\Create\ThemeAssetCreateUsecase;
@@ -35,6 +40,11 @@ use Civi\Lughauth\Features\Template\ThemeAsset\Application\Usecase\Update\ThemeA
 use Civi\Lughauth\Features\Template\ThemeAsset\Application\Usecase\Update\ThemeAssetUpdateParams;
 use Civi\Lughauth\Features\Template\ThemeAsset\Application\Usecase\Delete\ThemeAssetDeleteUsecase;
 use Civi\Lughauth\Features\Template\ThemeAsset\Application\Usecase\List\ThemeAssetListUsecase;
+use Civi\Lughauth\Features\Template\ThemeAsset\Application\Usecase\History\ThemeAssetHistoryUsecase;
+use Civi\Lughauth\Features\Template\ThemeAsset\Domain\Gateway\ThemeAssetAuditGateway;
+use Civi\Lughauth\Shared\Audit\HistoryQuery;
+use Civi\Lughauth\Features\Template\ThemeAsset\Application\Usecase\Create\ThemeAssetRecoverUsecase;
+use Civi\Lughauth\Shared\Audit\RecoverRequest;
 use Civi\Lughauth\Features\Template\ThemeAsset\Application\Usecase\Enable\ThemeAssetEnableUsecase;
 use Civi\Lughauth\Features\Template\ThemeAsset\Application\Usecase\Disable\ThemeAssetDisableUsecase;
 
@@ -45,6 +55,8 @@ final class ThemeAssetCrudUsecasesUnitTest extends TestCase
     private PdoFileStorage $store;
     private ThemeAssetQueryRepositoryAdapter $reader;
     private ThemeAssetCommandRepositoryAdapter $writer;
+    /** @var list<object> The events that the writer dispatched */
+    private array $dispatched = [];
 
     protected function setUp(): void
     {
@@ -58,13 +70,24 @@ final class ThemeAssetCrudUsecasesUnitTest extends TestCase
         $this->writer = new ThemeAssetCommandRepositoryAdapter(
             store: $this->store,
             conn: $conn,
-            dispatcher: $this->passing(),
+            dispatcher: $this->recording(),
             changelog: $this->createStub(EntityChangelogService::class),
         );
         foreach ([$conn, $this->reader, $this->writer] as $observable) {
             $observable->setLogger(new NullLogger());
             $observable->setTracer(new NoopTracer());
         }
+    }
+
+    /** A dispatcher without listeners that keeps what it dispatches. */
+    private function recording(): EventDispatcherInterface
+    {
+        $dispatcher = $this->createStub(EventDispatcherInterface::class);
+        $dispatcher->method('dispatch')->willReturnCallback(function (object $event): object {
+            $this->dispatched[] = $event;
+            return $event;
+        });
+        return $dispatcher;
     }
 
     /** A dispatcher without listeners: returns every event as it is. */
@@ -104,7 +127,7 @@ final class ThemeAssetCrudUsecasesUnitTest extends TestCase
             $args[] = $this->createConfiguredStub((string) $parent->getType(), ['checkVisibility' => true]);
         }
         $visibility = new ThemeAssetVisibilityService(...$args);
-        $gateway = str_ends_with($type, 'ListUsecase') || str_ends_with($type, 'RetrieveUsecase') ? $this->reader : $this->writer;
+        $gateway = str_ends_with($type, 'ListUsecase') || str_ends_with($type, 'RetrieveUsecase') || str_ends_with($type, 'HistoryUsecase') ? $this->reader : $this->writer;
         $args = [$dispatcher, $visibility, $gateway];
         foreach (array_slice((new \ReflectionMethod($type, '__construct'))->getParameters(), 3) as $extra) {
             $args[] = $this->dependency((string) $extra->getType());
@@ -123,6 +146,11 @@ final class ThemeAssetCrudUsecasesUnitTest extends TestCase
             str_ends_with($type, '\\PasswordHasher') => new PasswordHasher(),
             str_ends_with($type, '\\ReversibleSecretStorage') => new KeyRingSecretStorage(['k1' => 'key-of-the-tests'], 'k1'),
             str_ends_with($type, '\\Context') => $this->createConfiguredStub($type, ['getIdentity' => $this->createConfiguredStub(Identity::class, ['getUid' => 'tester', 'getTenant' => 'tenant-of-the-tests'])]),
+            // the usecases a usecase builds on (the retrieve of the history) run on the same stack
+            str_ends_with($type, 'Usecase') => $this->usecase($type),
+            str_ends_with($type, '\\AuditReadService') => new AuditReadService($this->pdo),
+            // the audit of the entity writes for real in the history of the same database
+            str_ends_with($type, 'AuditGateway') => new ThemeAssetAuditAdapter(new AuditWriteService($this->pdo, new AuditContext(), null)),
             default => $this->createStub($type),
         };
     }
@@ -139,7 +167,7 @@ final class ThemeAssetCrudUsecasesUnitTest extends TestCase
             content: 'store://bin',
             enabled: true,
             version: 1,
-        ))->toAttributes()))->content(ThemeAssetContentVO::from('store://bin'));
+        ))->toAttributes()))->content(ThemeAssetContentVO::from('store://bin'))->uid('01890a5d-ac96-774b-bcce-b302099a8057');
 
         // @Act
         $result = $usecase->create($params);
@@ -148,6 +176,31 @@ final class ThemeAssetCrudUsecasesUnitTest extends TestCase
         $this->assertNotNull($result->getUid());
         $this->assertSame(1, $this->writer->count());
         $this->assertNotNull($this->writer->retrieveForUpdate(new ThemeAssetFilter(uids: [$result->getUid()])));
+    }
+
+    public function test_create_rejects_a_key_that_is_not_v7(): void
+    {
+        // @Arrange
+        $usecase = $this->usecase(ThemeAssetCreateUsecase::class);
+        $params = (new ThemeAssetCreateParams((new ThemeAsset(
+            uid: 'one',
+            theme: new ThemeRef('one'),
+            code: 'one',
+            type: 'one',
+            content: 'store://bin',
+            enabled: true,
+            version: 1,
+        ))->toAttributes()))->content(ThemeAssetContentVO::from('store://bin'))->uid('550e8400-e29b-41d4-a716-446655440000');
+
+        // @Act
+        try {
+            $usecase->create($params);
+            $this->fail('A key that is not a UUID v7 must be rejected');
+        } catch (ConstraintException $ex) {
+            // @Assert
+            $this->assertTrue($ex->includeViolationCode('uuid-v7'));
+        }
+        $this->assertSame(0, $this->writer->count());
     }
 
     public function test_create_not_allowed_is_rejected(): void
@@ -412,6 +465,177 @@ final class ThemeAssetCrudUsecasesUnitTest extends TestCase
 
         // @Act
         $usecase->list(new ThemeAssetFilter());
+    }
+
+    public function test_history_reads_the_changes_of_the_entity(): void
+    {
+        // @Arrange
+        $stored = $this->writer->create(new ThemeAsset(
+            uid: 'one',
+            theme: new ThemeRef('one'),
+            code: 'one',
+            type: 'one',
+            content: 'store://bin',
+            enabled: true,
+            version: 1,
+        ));
+        $this->dependency(ThemeAssetAuditGateway::class)->created('create', $stored);
+        $usecase = $this->usecase(ThemeAssetHistoryUsecase::class);
+
+        // @Act
+        $page = $usecase->history($stored->uid(), new HistoryQuery());
+
+        // @Assert
+        $this->assertCount(1, $page->content);
+        $this->assertSame('create', $page->content[0]->operation);
+        $this->assertFalse($page->content[0]->restorable);
+        $this->assertFalse($page->hasNext());
+    }
+
+    public function test_history_of_a_missing_entity_is_not_found(): void
+    {
+        // @Arrange
+        $usecase = $this->usecase(ThemeAssetHistoryUsecase::class);
+
+        // @Assert
+        $this->expectException(NotFoundException::class);
+
+        // @Act
+        $usecase->history('missing', new HistoryQuery());
+    }
+
+    public function test_history_not_allowed_is_rejected(): void
+    {
+        // @Arrange
+        $stored = $this->writer->create(new ThemeAsset(
+            uid: 'one',
+            theme: new ThemeRef('one'),
+            code: 'one',
+            type: 'one',
+            content: 'store://bin',
+            enabled: true,
+            version: 1,
+        ));
+        $usecase = $this->usecase(ThemeAssetHistoryUsecase::class, $this->denying());
+
+        // @Assert
+        $this->expectException(UnauthorizedException::class);
+
+        // @Act
+        $usecase->history($stored->uid(), new HistoryQuery());
+    }
+
+    public function test_history_restores_a_version_as_an_update(): void
+    {
+        // @Arrange
+        $stored = $this->writer->create(new ThemeAsset(
+            uid: 'one',
+            theme: new ThemeRef('one'),
+            code: 'one',
+            type: 'one',
+            content: 'store://bin',
+            enabled: true,
+            version: 1,
+        ));
+        $update = $this->usecase(ThemeAssetUpdateUsecase::class);
+        $update->update($stored->uid(), (new ThemeAssetUpdateParams((new ThemeAsset(
+            uid: 'other',
+            theme: new ThemeRef('other'),
+            code: 'other',
+            type: 'other',
+            content: 'store://obin',
+            enabled: false,
+            version: 2,
+        ))->toAttributes()))->unsetUid()->content(ThemeAssetContentVO::from('store://obin'))->unsetVersion());
+        $update->update($stored->uid(), (new ThemeAssetUpdateParams((new ThemeAsset(
+            uid: 'one',
+            theme: new ThemeRef('one'),
+            code: 'one',
+            type: 'one',
+            content: 'store://bin',
+            enabled: true,
+            version: 1,
+        ))->toAttributes()))->unsetUid()->content(ThemeAssetContentVO::from('store://bin'))->unsetVersion());
+        $usecase = $this->usecase(ThemeAssetHistoryUsecase::class);
+        $entries = $usecase->history($stored->uid(), new HistoryQuery())->content;
+        $first = $entries[count($entries) - 1];
+
+        // @Act
+        $preview = $usecase->preview($stored->uid(), $first->id);
+        $restored = $usecase->restore($stored->uid(), $first->id, $preview->version);
+
+        // @Assert
+        $this->assertTrue($preview->restorable);
+        $this->assertEquals($preview, $restored);
+        $latest = $usecase->history($stored->uid(), new HistoryQuery(limit: 1))->content;
+        $this->assertSame($preview->changes ? 'restore-version' : 'update', $latest[0]->usecase);
+        $again = $usecase->preview($stored->uid(), $first->id);
+        $this->assertSame([], $again->changes);
+    }
+
+    public function test_history_restore_of_an_entry_of_other_record_is_not_found(): void
+    {
+        // @Arrange
+        $stored = $this->writer->create(new ThemeAsset(
+            uid: 'one',
+            theme: new ThemeRef('one'),
+            code: 'one',
+            type: 'one',
+            content: 'store://bin',
+            enabled: true,
+            version: 1,
+        ));
+        $usecase = $this->usecase(ThemeAssetHistoryUsecase::class);
+
+        // @Act
+        $preview = $usecase->preview($stored->uid(), 'missing');
+
+        // @Assert
+        $this->assertFalse($preview->restorable);
+        $this->expectException(NotFoundException::class);
+        $usecase->restore($stored->uid(), 'missing', $preview->version);
+    }
+
+    private function recoverUsecase(): ThemeAssetRecoverUsecase
+    {
+        $args = [$this->passing(), $this->writer];
+        foreach (array_slice((new \ReflectionMethod(ThemeAssetRecoverUsecase::class, '__construct'))->getParameters(), 2) as $extra) {
+            $args[] = $this->dependency((string) $extra->getType());
+        }
+        $usecase = new ThemeAssetRecoverUsecase(...$args);
+        $usecase->setLogger(new NullLogger());
+        $usecase->setTracer(new NoopTracer());
+        return $usecase;
+    }
+
+    public function test_recover_fails_without_the_required_fields_the_history_does_not_keep(): void
+    {
+        // @Arrange: content can not come back from the history
+        $stored = $this->writer->create(new ThemeAsset(
+            uid: 'one',
+            theme: new ThemeRef('one'),
+            code: 'one',
+            type: 'one',
+            content: 'store://bin',
+            enabled: true,
+            version: 1,
+        ));
+        $snapshot = $this->dependency(ThemeAssetAuditGateway::class)->current($stored);
+        $this->writer->delete($stored);
+        $request = new RecoverRequest('theme-asset', $stored->uid(), 'entry-of-the-delete', $snapshot, 4, []);
+        $usecase = $this->recoverUsecase();
+        $this->dispatched = [];
+
+        // @Act
+        try {
+            $usecase->recover($request);
+            $this->fail('A record without its required fields is not recovered');
+        } catch (ConstraintException $invalid) {
+            // @Assert
+            $this->assertGreaterThan(0, iterator_count($invalid), 'The create says which fields fail');
+        }
+        $this->assertNull($this->writer->retrieveForUpdate(new ThemeAssetFilter(uids: [$stored->uid()])));
+        $this->assertSame([], $this->dispatched, 'Nothing was created: nobody hears of it');
     }
 
     public function test_enable_modifies_the_entity(): void

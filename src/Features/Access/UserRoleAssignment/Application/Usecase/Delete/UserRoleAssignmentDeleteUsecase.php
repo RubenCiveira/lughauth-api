@@ -10,6 +10,7 @@ use Throwable;
 use Civi\Lughauth\Shared\Security\Allow;
 use Civi\Lughauth\Shared\Exception\UnauthorizedException;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
+use Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\Gateway\UserRoleAssignmentAuditGateway;
 use Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\UserRoleAssignmentRef;
 use Civi\Lughauth\Features\Access\UserRoleAssignment\Application\Service\Visibility\UserRoleAssignmentVisibilityService;
 use Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\Gateway\UserRoleAssignmentCommandRepositoryGateway;
@@ -25,6 +26,7 @@ class UserRoleAssignmentDeleteUsecase
         private readonly EventDispatcherInterface $dispatcher,
         private readonly UserRoleAssignmentVisibilityService $visibility,
         private readonly UserRoleAssignmentCommandRepositoryGateway $writer,
+        private readonly UserRoleAssignmentAuditGateway $audit,
     ) {
     }
 
@@ -58,6 +60,7 @@ class UserRoleAssignmentDeleteUsecase
             $this->dispatcher->dispatch(new UserRoleAssignmentDeleteCheck($original));
             $deleted = $original->delete();
             $this->writer->delete($deleted);
+            $this->audit->deleted('delete', $original);
         } catch (Throwable $ex) {
             $span->recordException($ex);
             throw $ex;

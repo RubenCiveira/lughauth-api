@@ -10,6 +10,7 @@ use Throwable;
 use Civi\Lughauth\Shared\Security\Allow;
 use Civi\Lughauth\Shared\Exception\UnauthorizedException;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
+use Civi\Lughauth\Features\Access\ApiKeyClient\Domain\Gateway\ApiKeyClientAuditGateway;
 use Civi\Lughauth\Features\Access\ApiKeyClient\Domain\ApiKeyClientRef;
 use Civi\Lughauth\Features\Access\ApiKeyClient\Application\Service\Visibility\ApiKeyClientVisibilityService;
 use Civi\Lughauth\Features\Access\ApiKeyClient\Domain\Gateway\ApiKeyClientCommandRepositoryGateway;
@@ -25,6 +26,7 @@ class ApiKeyClientEnableUsecase
         private readonly EventDispatcherInterface $dispatcher,
         private readonly ApiKeyClientVisibilityService $visibility,
         private readonly ApiKeyClientCommandRepositoryGateway $writer,
+        private readonly ApiKeyClientAuditGateway $audit,
     ) {
     }
 
@@ -58,6 +60,7 @@ class ApiKeyClientEnableUsecase
             $this->dispatcher->dispatch(new ApiKeyClientEnableCheck($original));
             $modified = $original->enable();
             $result = $this->writer->update($original, $modified);
+            $this->audit->updated('enable', $result, $original);
             $output = $this->visibility->copyWithHidden($this->visibility->prepareVisibleData($result));
             return new ApiKeyClientEnableResult($output);
         } catch (Throwable $ex) {

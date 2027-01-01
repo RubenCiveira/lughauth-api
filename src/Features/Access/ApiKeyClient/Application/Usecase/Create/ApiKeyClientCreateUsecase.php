@@ -10,8 +10,11 @@ use Throwable;
 use Civi\Lughauth\Shared\Security\Allow;
 use Civi\Lughauth\Shared\Exception\UnauthorizedException;
 use Civi\Lughauth\Features\Access\ApiKeyClient\Application\Service\Visibility\ApiKeyClientVisibilityService;
+use Civi\Lughauth\Features\Access\ApiKeyClient\Domain\Gateway\ApiKeyClientAuditGateway;
 use Civi\Lughauth\Features\Access\ApiKeyClient\Domain\ApiKeyClient;
 use Civi\Lughauth\Features\Access\ApiKeyClient\Domain\Gateway\ApiKeyClientCommandRepositoryGateway;
+use Civi\Lughauth\Shared\Exception\ConstraintException;
+use Civi\Lughauth\Shared\Value\Random;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
 use Civi\Lughauth\Shared\Observability\TracerAwareTrait;
 
@@ -24,6 +27,7 @@ class ApiKeyClientCreateUsecase
         private readonly EventDispatcherInterface $dispatcher,
         private readonly ApiKeyClientVisibilityService $visibility,
         private readonly ApiKeyClientCommandRepositoryGateway $writer,
+        private readonly ApiKeyClientAuditGateway $audit,
     ) {
     }
 
@@ -54,12 +58,18 @@ class ApiKeyClientCreateUsecase
             $attributes = $this->visibility->copyWithFixed($params->toAttributes());
             $enriched = $this->dispatcher->dispatch(new ApiKeyClientCreateEnrich($params, $attributes));
             $input = $enriched->getEnrichedAttributes();
+            // The key sent by the client must be a UUID v7, whatever time it carries
+            $key = $input->getUid();
+            if (null !== $key && !Random::isUuid7($key)) {
+                throw ConstraintException::ofError('uuid-v7', ['uid'], [$key]);
+            }
             $entity = ApiKeyClient::create($input);
             $result = $this->writer->create(
                 $entity,
                 fn (ApiKeyClient $created) =>
                             $this->visibility->checkVisibility($created)
             );
+            $this->audit->created('create', $result);
             $output = $this->visibility->copyWithHidden($this->visibility->prepareVisibleData($result));
             return new ApiKeyClientCreateResult($output);
         } catch (Throwable $ex) {

@@ -34,7 +34,7 @@ class UserPersonalApiKeyBulkEditController
     #[OA\Patch(
         path: "/api/access/me/api-keys/~/bulk-edit",
         tags: ["User personal api key"],
-        description: "Change some fields (user, name, scopes) in the User personal api key that match the filter",
+        description: "Change some fields (user, name, scopes, expiresAt) in the User personal api key that match the filter",
         requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(type: "object", properties: [
         new OA\Property(property: "changes", type: "array", items: new OA\Items(type: "object", properties: [
           new OA\Property(property: "field", type: "string"),

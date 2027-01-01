@@ -15,6 +15,7 @@ use Civi\Lughauth\Features\Access\UserGroupMembership\Infrastructure\Driver\Rest
 use Civi\Lughauth\Features\Access\UserGroupMembership\Infrastructure\Driver\Rest\UserGroupMembershipUpdateController;
 use Civi\Lughauth\Features\Access\UserGroupMembership\Infrastructure\Driver\Rest\UserGroupMembershipDeleteController;
 use Civi\Lughauth\Features\Access\UserGroupMembership\Infrastructure\Driver\Rest\UserGroupMembershipBulkEditController;
+use Civi\Lughauth\Features\Access\UserGroupMembership\Infrastructure\Driver\Rest\UserGroupMembershipHistoryController;
 use Civi\Lughauth\Shared\Security\Rbac\Handler;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
 use Civi\Lughauth\Shared\Security\SecurityPlugin;
@@ -33,6 +34,10 @@ use Civi\Lughauth\Features\Access\UserGroupMembership\Application\Usecase\Update
 use Civi\Lughauth\Features\Access\UserGroupMembership\Application\Usecase\List\UserGroupMembershipListAllowDecision;
 use Civi\Lughauth\Features\Access\UserGroupMembership\Application\Usecase\Retrieve\UserGroupMembershipRetrieveAllowDecision;
 use Civi\Lughauth\Features\Access\UserGroupMembership\Application\Usecase\Delete\UserGroupMembershipDeleteAllowDecision;
+use Civi\Lughauth\Features\Access\UserGroupMembership\Domain\Gateway\UserGroupMembershipAuditGateway;
+use Civi\Lughauth\Features\Access\UserGroupMembership\Infrastructure\Driven\UserGroupMembershipAuditAdapter;
+use Civi\Lughauth\Features\Access\UserGroupMembership\Infrastructure\Driven\UserGroupMembershipAuditStore;
+use Civi\Lughauth\Shared\Infrastructure\Audit\AuditStores;
 
 class UserGroupMembershipPlugin extends MicroPlugin
 {
@@ -43,6 +48,8 @@ class UserGroupMembershipPlugin extends MicroPlugin
         $def[UserGroupMembershipCommandRepositoryGateway::class] = \DI\autowire(UserGroupMembershipCommandRepositoryAdapter::class);
         // Its manage acl joins the summary of GET /api/me/acl/manage
         $def[ManageAclController::CONTRIBUTORS] = [...($def[ManageAclController::CONTRIBUTORS] ?? []), 'access/user-group-membership' => UserGroupMembershipAllowController::class];
+        $def[UserGroupMembershipAuditGateway::class] = \DI\autowire(UserGroupMembershipAuditAdapter::class);
+        $def[AuditStores::STORES] = [...($def[AuditStores::STORES] ?? []), UserGroupMembershipAuditStore::class];
         return $def;
     }
     #[Override]
@@ -70,6 +77,7 @@ class UserGroupMembershipPlugin extends MicroPlugin
             $handler->registerResourceAction("user-group-membership", "manage", "READ");
             $handler->registerResourceAction("user-group-membership", "create", "WRITE");
             $handler->registerResourceAction("user-group-membership", "retrieve", "READ");
+            $handler->registerResourceAction("user-group-membership", "history", "READ");
             $handler->registerResourceAction("user-group-membership", "update", "WRITE");
             $handler->registerResourceAction("user-group-membership", "delete", "WRITE");
 
@@ -88,8 +96,12 @@ class UserGroupMembershipPlugin extends MicroPlugin
     public function setRoutesForUserGroupMembership(RouteCollectorProxy $userGroupMembershipGroup): void
     {
         $userGroupMembershipGroup->get('', [UserGroupMembershipListController::class, 'list']);
+        $userGroupMembershipGroup->get('/~/count', [UserGroupMembershipListController::class, 'count']);
         $userGroupMembershipGroup->post('', [UserGroupMembershipCreateController::class, 'create']);
         $userGroupMembershipGroup->get('/{uid}', [UserGroupMembershipRetrieveController::class, 'retrieve']);
+        $userGroupMembershipGroup->get('/{uid}/history', [UserGroupMembershipHistoryController::class, 'history']);
+        $userGroupMembershipGroup->get('/{uid}/history/{entryId}/preview', [UserGroupMembershipHistoryController::class, 'preview']);
+        $userGroupMembershipGroup->post('/{uid}/history/{entryId}/restore', [UserGroupMembershipHistoryController::class, 'restore']);
         $userGroupMembershipGroup->put('/{uid}', [UserGroupMembershipUpdateController::class, 'update']);
         $userGroupMembershipGroup->patch('/~/bulk-edit', [UserGroupMembershipBulkEditController::class, 'bulkEditAllForQuery']);
         $userGroupMembershipGroup->get('/~/bulk-edit-status/{uid}', [UserGroupMembershipBulkEditController::class, 'checkBulkEditAllForQueryStatus']);

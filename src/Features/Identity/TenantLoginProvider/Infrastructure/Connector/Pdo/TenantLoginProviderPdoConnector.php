@@ -160,13 +160,13 @@ class TenantLoginProviderPdoConnector
                      new SqlParam(name: 'samlIdpSsoUrl', value: $entity->getSamlIdpSsoUrl(), type: SqlParam::STR),
                      new SqlParam(name: 'samlIdpCert', value: $entity->getSamlIdpCert(), type: SqlParam::STR),
                      new SqlParam(name: 'usersEnabledByDefault', value: $entity->isUsersEnabledByDefault(), type: SqlParam::BOOL),
-                     new SqlParam(name: 'version', value: 0, type: SqlParam::INT)
+                     new SqlParam(name: 'version', value: $entity->getVersion() ?? 0, type: SqlParam::INT)
                 ]);
             } catch (NotUniqueException $ex) {
                 $this->checkDuplicates($entity, true);
                 throw $ex;
             }
-            $created = $entity->withVersion(0);
+            $created = $entity->withVersion($entity->getVersion() ?? 0);
             if ($verify && !$verify($created)) {
                 $this->db->execute('DELETE FROM "identity_tenant_login_provider" where "uid" = :uid', [
                   new SqlParam(name: 'uid', value: $entity->uid(), type: SqlParam::STR)

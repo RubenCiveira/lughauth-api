@@ -14,6 +14,7 @@ use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
 use Civi\Lughauth\Features\Identity\ConsentPurpose\Domain\ValueObject\ConsentPurposeKeyVO;
 use Civi\Lughauth\Features\Identity\ConsentPurpose\Domain\ValueObject\ConsentPurposeTitleVO;
 use Civi\Lughauth\Features\Identity\ConsentPurpose\Domain\ValueObject\ConsentPurposeDescriptionVO;
+use Civi\Lughauth\Features\Identity\ConsentPurpose\Domain\ValueObject\ConsentPurposeActivationDateVO;
 
 /**
  * The changes of a bulk edit of ConsentPurpose: the fields, in the order they are applied, and the
@@ -28,11 +29,14 @@ final class ConsentPurposeBulkEditChanges
       'title' => ['replace', 'prefix', 'suffix'],
       'description' => ['replace', 'prefix', 'suffix'],
       'required' => ['setTrue', 'setFalse'],
+      'activationDate' => ['replace'],
     ];
     /** The integer fields: multiply rounds them. */
     private const array INTEGERS = [];
     /** The operations computed with the value of the item. */
     private const array COMPUTED = ['prefix', 'suffix', 'add', 'multiply'];
+    /** The many to many lists: their value is a list of references. */
+    private const array LISTS = [];
 
     /**
      * @param array<int, array{field: string, operation: string, value: mixed}> $changes
@@ -162,6 +166,7 @@ final class ConsentPurposeBulkEditChanges
             'key' => ConsentPurposeKeyVO::tryFrom($value, $errors),
             'title' => ConsentPurposeTitleVO::tryFrom($value, $errors),
             'description' => ConsentPurposeDescriptionVO::tryFrom($value, $errors),
+            'activationDate' => ConsentPurposeActivationDateVO::tryFrom($value, $errors),
             default => null,
         };
     }
@@ -174,6 +179,7 @@ final class ConsentPurposeBulkEditChanges
             'title' => $attributes->title(null === $value ? null : ConsentPurposeTitleVO::tryFrom($value, $errors)),
             'description' => $attributes->description(null === $value ? null : ConsentPurposeDescriptionVO::tryFrom($value, $errors)),
             'required' => $attributes->required($value),
+            'activationDate' => $attributes->activationDate(null === $value ? null : ConsentPurposeActivationDateVO::tryFrom($value, $errors)),
             default => null,
         };
     }

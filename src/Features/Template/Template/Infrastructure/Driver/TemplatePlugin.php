@@ -17,6 +17,7 @@ use Civi\Lughauth\Features\Template\Template\Infrastructure\Driver\Rest\Template
 use Civi\Lughauth\Features\Template\Template\Infrastructure\Driver\Rest\TemplateEnableController;
 use Civi\Lughauth\Features\Template\Template\Infrastructure\Driver\Rest\TemplateDisableController;
 use Civi\Lughauth\Features\Template\Template\Infrastructure\Driver\Rest\TemplateBulkEditController;
+use Civi\Lughauth\Features\Template\Template\Infrastructure\Driver\Rest\TemplateHistoryController;
 use Civi\Lughauth\Shared\Security\Rbac\Handler;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
 use Civi\Lughauth\Shared\Security\SecurityPlugin;
@@ -41,6 +42,10 @@ use Civi\Lughauth\Features\Template\Template\Application\Usecase\Retrieve\Templa
 use Civi\Lughauth\Features\Template\Template\Application\Usecase\Delete\TemplateDeleteAllowDecision;
 use Civi\Lughauth\Features\Template\Template\Application\Usecase\Enable\TemplateEnableAllowDecision;
 use Civi\Lughauth\Features\Template\Template\Application\Usecase\Disable\TemplateDisableAllowDecision;
+use Civi\Lughauth\Features\Template\Template\Domain\Gateway\TemplateAuditGateway;
+use Civi\Lughauth\Features\Template\Template\Infrastructure\Driven\TemplateAuditAdapter;
+use Civi\Lughauth\Features\Template\Template\Infrastructure\Driven\TemplateAuditStore;
+use Civi\Lughauth\Shared\Infrastructure\Audit\AuditStores;
 
 class TemplatePlugin extends MicroPlugin
 {
@@ -51,6 +56,8 @@ class TemplatePlugin extends MicroPlugin
         $def[TemplateCommandRepositoryGateway::class] = \DI\autowire(TemplateCommandRepositoryAdapter::class);
         // Its manage acl joins the summary of GET /api/me/acl/manage
         $def[ManageAclController::CONTRIBUTORS] = [...($def[ManageAclController::CONTRIBUTORS] ?? []), 'document/template' => TemplateAllowController::class];
+        $def[TemplateAuditGateway::class] = \DI\autowire(TemplateAuditAdapter::class);
+        $def[AuditStores::STORES] = [...($def[AuditStores::STORES] ?? []), TemplateAuditStore::class];
         return $def;
     }
     #[Override]
@@ -82,6 +89,7 @@ class TemplatePlugin extends MicroPlugin
             $handler->registerResourceAction("template", "manage", "READ");
             $handler->registerResourceAction("template", "create", "WRITE");
             $handler->registerResourceAction("template", "retrieve", "READ");
+            $handler->registerResourceAction("template", "history", "READ");
             $handler->registerResourceAction("template", "update", "WRITE");
             $handler->registerResourceAction("template", "delete", "WRITE");
             $handler->registerResourceAction("template", "enable", "WRITE");
@@ -103,8 +111,12 @@ class TemplatePlugin extends MicroPlugin
     public function setRoutesForTemplate(RouteCollectorProxy $templateGroup): void
     {
         $templateGroup->get('', [TemplateListController::class, 'list']);
+        $templateGroup->get('/~/count', [TemplateListController::class, 'count']);
         $templateGroup->post('', [TemplateCreateController::class, 'create']);
         $templateGroup->get('/{uid}', [TemplateRetrieveController::class, 'retrieve']);
+        $templateGroup->get('/{uid}/history', [TemplateHistoryController::class, 'history']);
+        $templateGroup->get('/{uid}/history/{entryId}/preview', [TemplateHistoryController::class, 'preview']);
+        $templateGroup->post('/{uid}/history/{entryId}/restore', [TemplateHistoryController::class, 'restore']);
         $templateGroup->put('/{uid}', [TemplateUpdateController::class, 'update']);
         $templateGroup->patch('/~/bulk-edit', [TemplateBulkEditController::class, 'bulkEditAllForQuery']);
         $templateGroup->get('/~/bulk-edit-status/{uid}', [TemplateBulkEditController::class, 'checkBulkEditAllForQueryStatus']);

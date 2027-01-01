@@ -15,6 +15,7 @@ use Civi\Lughauth\Features\Identity\User\Application\Usecase\List\UserListUsecas
 use Civi\Lughauth\Features\Identity\User\Application\Usecase\Update\UserUpdateUsecase;
 use Civi\Lughauth\Features\Identity\User\Application\Usecase\Delete\UserDeleteUsecase;
 use Civi\Lughauth\Features\Identity\User\Application\Usecase\Retrieve\UserRetrieveUsecase;
+use Civi\Lughauth\Features\Identity\User\Application\Usecase\History\UserHistoryUsecase;
 use Civi\Lughauth\Features\Identity\User\Application\Usecase\Disable\UserDisableUsecase;
 use Civi\Lughauth\Features\Identity\User\Application\Usecase\Enable\UserEnableUsecase;
 use Civi\Lughauth\Features\Identity\User\Application\Usecase\Unlock\UserUnlockUsecase;
@@ -36,6 +37,7 @@ class UserAllowController
         private readonly UserUpdateUsecase $updateUsecase,
         private readonly UserDeleteUsecase $deleteUsecase,
         private readonly UserRetrieveUsecase $retrieveUsecase,
+        private readonly UserHistoryUsecase $historyUsecase,
         private readonly UserDisableUsecase $disableUsecase,
         private readonly UserEnableUsecase $enableUsecase,
         private readonly UserUnlockUsecase $unlockUsecase,
@@ -120,6 +122,7 @@ class UserAllowController
                 $this->updateUsecase->allowUpdate($ref),
               $this->deleteUsecase->allowDelete($ref),
               $this->retrieveUsecase->allowRetrieve($ref),
+              $this->historyUsecase->allowHistory($ref),
               $this->disableUsecase->allowDisable($ref),
               $this->enableUsecase->allowEnable($ref),
               $this->unlockUsecase->allowUnlock($ref),

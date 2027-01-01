@@ -11,6 +11,7 @@ use Civi\Lughauth\Shared\Security\Allow;
 use Civi\Lughauth\Shared\Exception\UnauthorizedException;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
 use Civi\Lughauth\Features\Access\ApiKeyClient\Domain\ApiKeyClientRef;
+use Civi\Lughauth\Features\Access\ApiKeyClient\Domain\Gateway\ApiKeyClientAuditGateway;
 use Civi\Lughauth\Features\Access\ApiKeyClient\Application\Service\Visibility\ApiKeyClientVisibilityService;
 use Civi\Lughauth\Features\Access\ApiKeyClient\Domain\Gateway\ApiKeyClientCommandRepositoryGateway;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
@@ -27,6 +28,7 @@ class ApiKeyClientUpdateUsecase
         private readonly EventDispatcherInterface $dispatcher,
         private readonly ApiKeyClientVisibilityService $visibility,
         private readonly ApiKeyClientCommandRepositoryGateway $writer,
+        private readonly ApiKeyClientAuditGateway $audit,
     ) {
     }
 
@@ -72,12 +74,30 @@ class ApiKeyClientUpdateUsecase
     }
 
     /**
+     * Go back to a version of the history: an update (permission, visibility, check, enrich, field rules and
+     * optimistic lock) that the history records as the usecase restore-version.
+     */
+    public function restore(string $uid, ApiKeyClientUpdateParams $params): ApiKeyClientUpdateResult
+    {
+        $this->logDebug("Run restore of a version for Api key client");
+        $span = $this->startSpan("Run restore of a version for Api key client");
+        try {
+            return $this->change($uid, fn () => $params, 'restore-version');
+        } catch (Throwable $ex) {
+            $span->recordException($ex);
+            throw $ex;
+        } finally {
+            $span->end();
+        }
+    }
+
+    /**
      * The only path of a change: the update and each item of a bulk edit go through it. `$paramsOf` gives the
      * values to save from the reference and the stored item.
      *
      * @param callable(ApiKeyClientRef, mixed): ApiKeyClientUpdateParams $paramsOf
      */
-    private function change(string $uid, callable $paramsOf): ApiKeyClientUpdateResult
+    private function change(string $uid, callable $paramsOf, string $usecase = 'update'): ApiKeyClientUpdateResult
     {
         $ref = new ApiKeyClientRef($uid);
         $allow = $this->allowUpdate($ref);
@@ -93,6 +113,7 @@ class ApiKeyClientUpdateUsecase
         $enriched = $this->dispatcher->dispatch(new ApiKeyClientUpdateEnrich($params, $original, $attributes));
         $modified = $original->update($enriched->getEnrichedAttributes());
         $result = $this->writer->update($original, $modified);
+        $this->audit->updated($usecase, $result, $original);
         $output = $this->visibility->copyWithHidden($this->visibility->prepareVisibleData($result));
         return new ApiKeyClientUpdateResult($output);
     }

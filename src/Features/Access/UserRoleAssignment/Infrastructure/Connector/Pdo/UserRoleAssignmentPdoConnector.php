@@ -150,14 +150,14 @@ class UserRoleAssignmentPdoConnector
                      new SqlParam(name: 'user', value: $entity->getUser()->uid(), type: SqlParam::STR),
                      new SqlParam(name: 'resourceServer', value: $entity->getResourceServer()?->uid(), type: SqlParam::STR),
                      new SqlParam(name: 'oauthClient', value: $entity->getOauthClient()?->uid(), type: SqlParam::STR),
-                     new SqlParam(name: 'version', value: 0, type: SqlParam::INT)
+                     new SqlParam(name: 'version', value: $entity->getVersion() ?? 0, type: SqlParam::INT)
                 ]);
                 $entity = $this->saveChilds($entity);
             } catch (NotUniqueException $ex) {
                 $this->checkDuplicates($entity, true);
                 throw $ex;
             }
-            $created = $entity->withVersion(0);
+            $created = $entity->withVersion($entity->getVersion() ?? 0);
             if ($verify && !$verify($created)) {
                 $this->db->execute('DELETE FROM "access_user_role_assignment" where "uid" = :uid', [
                   new SqlParam(name: 'uid', value: $entity->uid(), type: SqlParam::STR)

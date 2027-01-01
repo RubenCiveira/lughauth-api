@@ -11,6 +11,10 @@ use Civi\Lughauth\Features\Identity\UserAcceptedTermsOfUse\Infrastructure\Driven
 use Civi\Lughauth\Features\Identity\UserAcceptedTermsOfUse\Infrastructure\Driven\UserAcceptedTermsOfUseCommandRepositoryAdapter;
 use Civi\Lughauth\Features\Identity\UserAcceptedTermsOfUse\Domain\Gateway\UserAcceptedTermsOfUseQueryRepositoryGateway;
 use Civi\Lughauth\Features\Identity\UserAcceptedTermsOfUse\Domain\Gateway\UserAcceptedTermsOfUseCommandRepositoryGateway;
+use Civi\Lughauth\Features\Identity\UserAcceptedTermsOfUse\Domain\Gateway\UserAcceptedTermsOfUseAuditGateway;
+use Civi\Lughauth\Features\Identity\UserAcceptedTermsOfUse\Infrastructure\Driven\UserAcceptedTermsOfUseAuditAdapter;
+use Civi\Lughauth\Features\Identity\UserAcceptedTermsOfUse\Infrastructure\Driven\UserAcceptedTermsOfUseAuditStore;
+use Civi\Lughauth\Shared\Infrastructure\Audit\AuditStores;
 
 class UserAcceptedTermsOfUsePlugin extends MicroPlugin
 {
@@ -19,6 +23,8 @@ class UserAcceptedTermsOfUsePlugin extends MicroPlugin
     {
         $def[UserAcceptedTermsOfUseQueryRepositoryGateway::class] = \DI\autowire(UserAcceptedTermsOfUseQueryRepositoryAdapter::class);
         $def[UserAcceptedTermsOfUseCommandRepositoryGateway::class] = \DI\autowire(UserAcceptedTermsOfUseCommandRepositoryAdapter::class);
+        $def[UserAcceptedTermsOfUseAuditGateway::class] = \DI\autowire(UserAcceptedTermsOfUseAuditAdapter::class);
+        $def[AuditStores::STORES] = [...($def[AuditStores::STORES] ?? []), UserAcceptedTermsOfUseAuditStore::class];
         return $def;
     }
 }

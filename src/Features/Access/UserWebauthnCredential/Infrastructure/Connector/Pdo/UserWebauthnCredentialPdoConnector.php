@@ -148,13 +148,13 @@ class UserWebauthnCredentialPdoConnector
                      new SqlParam(name: 'createdAt', value: $entity->getCreatedAt(), type: SqlParam::STR),
                      new SqlParam(name: 'lastUsedAt', value: $entity->getLastUsedAt(), type: SqlParam::STR),
                      new SqlParam(name: 'enabled', value: $entity->isEnabled(), type: SqlParam::BOOL),
-                     new SqlParam(name: 'version', value: 0, type: SqlParam::INT)
+                     new SqlParam(name: 'version', value: $entity->getVersion() ?? 0, type: SqlParam::INT)
                 ]);
             } catch (NotUniqueException $ex) {
                 $this->checkDuplicates($entity, true);
                 throw $ex;
             }
-            $created = $entity->withVersion(0);
+            $created = $entity->withVersion($entity->getVersion() ?? 0);
             if ($verify && !$verify($created)) {
                 $this->db->execute('DELETE FROM "access_user_webauthn_credential" where "uid" = :uid', [
                   new SqlParam(name: 'uid', value: $entity->uid(), type: SqlParam::STR)

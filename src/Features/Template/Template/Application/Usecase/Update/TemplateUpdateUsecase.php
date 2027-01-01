@@ -11,6 +11,7 @@ use Civi\Lughauth\Shared\Security\Allow;
 use Civi\Lughauth\Shared\Exception\UnauthorizedException;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
 use Civi\Lughauth\Features\Template\Template\Domain\TemplateRef;
+use Civi\Lughauth\Features\Template\Template\Domain\Gateway\TemplateAuditGateway;
 use Civi\Lughauth\Features\Template\Template\Application\Service\Visibility\TemplateVisibilityService;
 use Civi\Lughauth\Features\Template\Template\Domain\Gateway\TemplateCommandRepositoryGateway;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
@@ -27,6 +28,7 @@ class TemplateUpdateUsecase
         private readonly EventDispatcherInterface $dispatcher,
         private readonly TemplateVisibilityService $visibility,
         private readonly TemplateCommandRepositoryGateway $writer,
+        private readonly TemplateAuditGateway $audit,
     ) {
     }
 
@@ -72,12 +74,30 @@ class TemplateUpdateUsecase
     }
 
     /**
+     * Go back to a version of the history: an update (permission, visibility, check, enrich, field rules and
+     * optimistic lock) that the history records as the usecase restore-version.
+     */
+    public function restore(string $uid, TemplateUpdateParams $params): TemplateUpdateResult
+    {
+        $this->logDebug("Run restore of a version for Template");
+        $span = $this->startSpan("Run restore of a version for Template");
+        try {
+            return $this->change($uid, fn () => $params, 'restore-version');
+        } catch (Throwable $ex) {
+            $span->recordException($ex);
+            throw $ex;
+        } finally {
+            $span->end();
+        }
+    }
+
+    /**
      * The only path of a change: the update and each item of a bulk edit go through it. `$paramsOf` gives the
      * values to save from the reference and the stored item.
      *
      * @param callable(TemplateRef, mixed): TemplateUpdateParams $paramsOf
      */
-    private function change(string $uid, callable $paramsOf): TemplateUpdateResult
+    private function change(string $uid, callable $paramsOf, string $usecase = 'update'): TemplateUpdateResult
     {
         $ref = new TemplateRef($uid);
         $allow = $this->allowUpdate($ref);
@@ -93,6 +113,7 @@ class TemplateUpdateUsecase
         $enriched = $this->dispatcher->dispatch(new TemplateUpdateEnrich($params, $original, $attributes));
         $modified = $original->update($enriched->getEnrichedAttributes());
         $result = $this->writer->update($original, $modified);
+        $this->audit->updated($usecase, $result, $original);
         $output = $this->visibility->copyWithHidden($this->visibility->prepareVisibleData($result));
         return new TemplateUpdateResult($output);
     }

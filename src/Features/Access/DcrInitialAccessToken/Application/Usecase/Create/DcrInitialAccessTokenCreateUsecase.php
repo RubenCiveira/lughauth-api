@@ -10,8 +10,11 @@ use Throwable;
 use Civi\Lughauth\Shared\Security\Allow;
 use Civi\Lughauth\Shared\Exception\UnauthorizedException;
 use Civi\Lughauth\Features\Access\DcrInitialAccessToken\Application\Service\Visibility\DcrInitialAccessTokenVisibilityService;
+use Civi\Lughauth\Features\Access\DcrInitialAccessToken\Domain\Gateway\DcrInitialAccessTokenAuditGateway;
 use Civi\Lughauth\Features\Access\DcrInitialAccessToken\Domain\DcrInitialAccessToken;
 use Civi\Lughauth\Features\Access\DcrInitialAccessToken\Domain\Gateway\DcrInitialAccessTokenCommandRepositoryGateway;
+use Civi\Lughauth\Shared\Exception\ConstraintException;
+use Civi\Lughauth\Shared\Value\Random;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
 use Civi\Lughauth\Shared\Observability\TracerAwareTrait;
 
@@ -24,6 +27,7 @@ class DcrInitialAccessTokenCreateUsecase
         private readonly EventDispatcherInterface $dispatcher,
         private readonly DcrInitialAccessTokenVisibilityService $visibility,
         private readonly DcrInitialAccessTokenCommandRepositoryGateway $writer,
+        private readonly DcrInitialAccessTokenAuditGateway $audit,
     ) {
     }
 
@@ -54,12 +58,18 @@ class DcrInitialAccessTokenCreateUsecase
             $attributes = $this->visibility->copyWithFixed($params->toAttributes());
             $enriched = $this->dispatcher->dispatch(new DcrInitialAccessTokenCreateEnrich($params, $attributes));
             $input = $enriched->getEnrichedAttributes();
+            // The key sent by the client must be a UUID v7, whatever time it carries
+            $key = $input->getUid();
+            if (null !== $key && !Random::isUuid7($key)) {
+                throw ConstraintException::ofError('uuid-v7', ['uid'], [$key]);
+            }
             $entity = DcrInitialAccessToken::create($input);
             $result = $this->writer->create(
                 $entity,
                 fn (DcrInitialAccessToken $created) =>
                             $this->visibility->checkVisibility($created)
             );
+            $this->audit->created('create', $result);
             $output = $this->visibility->copyWithHidden($this->visibility->prepareVisibleData($result));
             return new DcrInitialAccessTokenCreateResult($output);
         } catch (Throwable $ex) {

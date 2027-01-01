@@ -33,7 +33,12 @@ use Civi\Lughauth\Shared\AppConfig;
 use Civi\Lughauth\Shared\Event\EventListenersRegistrarInterface;
 use Civi\Lughauth\Shared\Infrastructure\Audit\AuditContext;
 use Civi\Lughauth\Shared\Infrastructure\Audit\AuditMiddleware;
-use Civi\Lughauth\Shared\Infrastructure\Audit\AuditQueryService;
+use Civi\Lughauth\Shared\Infrastructure\Audit\AuditManagementService;
+use Civi\Lughauth\Shared\Infrastructure\Audit\AuditPurger;
+use Civi\Lughauth\Shared\Infrastructure\Audit\AuditStores;
+use Civi\Lughauth\Shared\Infrastructure\Audit\AuditWriteService;
+use Civi\Lughauth\Shared\Infrastructure\Audit\AuditReadService;
+use Civi\Lughauth\Bootstrap\Management\ManagementPathsInterface;
 use Civi\Lughauth\Bootstrap\Middleware\JwtVerifierMiddleware;
 use Civi\Lughauth\Bootstrap\Middleware\CorsMiddleware;
 use Civi\Lughauth\Shared\Infrastructure\Event\EventBus;
@@ -147,9 +152,8 @@ class Micro
         $defs[self::VAR_DIR] = $this->storeDir('');
         // acr values agreed with other identity providers and relying parties (task 067).
         $defs[AcrValues::class] = \DI\factory([AcrValues::class, 'fromConfig']);
-        if ($this->definition->withAudit) {
-            $this->withAudit($defs);
-        }
+        // The generated audit adapters always need the writer: with the audit off it writes nothing
+        $this->withAudit($defs);
         $this->withRedis($defs);
         $this->withCache($defs);
         $this->withLock($defs);
@@ -506,9 +510,16 @@ class Micro
 
     private function withAudit(array &$def): void
     {
-        $def[AuditContext::class] = \DI\autowire(AuditContext::class);
+        // The use cases record their changes through the audit adapter of their entity, with this writer
+        $def[AuditContext::class] = \DI\factory([MicroFactories::class, 'auditContext']);
         $def[AuditMiddleware::class] = \DI\factory([MicroFactories::class, 'auditMiddleware']);
-        $def[AuditQueryService::class] = \DI\factory([MicroFactories::class, 'auditQueryService']);
+        $def[AuditWriteService::class] = \DI\factory([MicroFactories::class, 'auditWriteService']);
+        $def[AuditReadService::class] = \DI\factory([MicroFactories::class, 'auditReadService']);
+        // Management reads the history tables of the audited entities: each entity plugin adds its store
+        $def[AuditStores::class] = \DI\factory([MicroFactories::class, 'auditStores']);
+        $def[AuditManagementService::class] = \DI\factory([MicroFactories::class, 'auditManagementService']);
+        // The daily purge by retention (ManagementPlugin schedules it)
+        $def[AuditPurger::class] = \DI\factory([MicroFactories::class, 'auditPurger']);
     }
 
     private function withCache(array &$def): void
@@ -518,13 +529,8 @@ class Micro
 
     private function withDatabase(array &$def): void
     {
-        $definition = $this->definition ?? new MicroConfig();
-        if ($definition->withAudit) {
-            $def['DIRECT_PDO'] = \DI\factory([MicroFactories::class, 'directPdo']);
-            $def[PDO::class] = \DI\factory([MicroFactories::class, 'auditedPdo']);
-        } else {
-            $def[PDO::class] = \DI\factory([MicroFactories::class, 'pdo']);
-        }
+        // The audit writes on this same connection, in the transaction of the use case
+        $def[PDO::class] = \DI\factory([MicroFactories::class, 'pdo']);
     }
 
     /**
@@ -629,9 +635,11 @@ class Micro
         });
         foreach ($interfaces as $interface) {
             $name = $interface->name();
+            $paths = $interface instanceof ManagementPathsInterface;
             $get = $interface->get();
             if ($get !== null) {
-                $app->get("{$base}/{$name}", function (ServerRequestInterface $request, ResponseInterface $response) use ($get): ResponseInterface {
+                $app->get("{$base}/{$name}" . ($paths ? '[/{path:.+}]' : ''), function (ServerRequestInterface $request, ResponseInterface $response, array $args = []) use ($get): ResponseInterface {
+                    $request = $request->withAttribute(ManagementPathsInterface::PATH, (string) ($args['path'] ?? ''));
                     $value = $get($request, $response);
                     $contentType = $response->getHeaderLine('Content-Type');
                     if ($value instanceof ResponseInterface) {
@@ -656,10 +664,13 @@ class Micro
             }
             $set = $interface->set();
             if ($set !== null) {
-                $app->post("{$base}/{$name}", function (ServerRequestInterface $request, ResponseInterface $response) use ($set): ResponseInterface {
+                $app->post("{$base}/{$name}" . ($paths ? '[/{path:.+}]' : ''), function (ServerRequestInterface $request, ResponseInterface $response, array $args = []) use ($set): ResponseInterface {
+                    $request = $request->withAttribute(ManagementPathsInterface::PATH, (string) ($args['path'] ?? ''));
                     $data = $request->getParsedBody();
-                    $value = $set($request, $data);
-                    if (is_string($value)) {
+                    $value = $set($request, $data, $response);
+                    if ($value instanceof ResponseInterface) {
+                        return $value;
+                    } elseif (is_string($value)) {
                         $response->getBody()->write($value);
                         return $response->withHeader('Content-Type', 'text/plain');
                     } else {

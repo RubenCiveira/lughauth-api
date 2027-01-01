@@ -13,6 +13,7 @@ use Civi\Lughauth\Shared\Value\Validation\ConstraintFailList;
 use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
 use Civi\Lughauth\Features\Access\ResourceServer\Domain\ResourceServerRef;
 use Civi\Lughauth\Features\Identity\TenantTermsOfUse\Domain\ValueObject\TenantTermsOfUseTextVO;
+use Civi\Lughauth\Features\Identity\TenantTermsOfUse\Domain\ValueObject\TenantTermsOfUseActivationDateVO;
 
 /**
  * The changes of a bulk edit of TenantTermsOfUse: the fields, in the order they are applied, and the
@@ -25,11 +26,14 @@ final class TenantTermsOfUseBulkEditChanges
       'tenant' => ['set'],
       'resourceServer' => ['set', 'setNull'],
       'text' => ['replace', 'prefix', 'suffix'],
+      'activationDate' => ['replace', 'clear'],
     ];
     /** The integer fields: multiply rounds them. */
     private const array INTEGERS = [];
     /** The operations computed with the value of the item. */
     private const array COMPUTED = ['prefix', 'suffix', 'add', 'multiply'];
+    /** The many to many lists: their value is a list of references. */
+    private const array LISTS = [];
 
     /**
      * @param array<int, array{field: string, operation: string, value: mixed}> $changes
@@ -156,6 +160,7 @@ final class TenantTermsOfUseBulkEditChanges
     {
         match ($field) {
             'text' => TenantTermsOfUseTextVO::tryFrom($value, $errors),
+            'activationDate' => TenantTermsOfUseActivationDateVO::tryFrom($value, $errors),
             default => null,
         };
     }
@@ -166,6 +171,7 @@ final class TenantTermsOfUseBulkEditChanges
             'tenant' => $attributes->tenant(is_string($value) ? new TenantRef($value) : null),
             'resourceServer' => $attributes->resourceServer(is_string($value) ? new ResourceServerRef($value) : null),
             'text' => $attributes->text(null === $value ? null : TenantTermsOfUseTextVO::tryFrom($value, $errors)),
+            'activationDate' => $attributes->activationDate(null === $value ? null : TenantTermsOfUseActivationDateVO::tryFrom($value, $errors)),
             default => null,
         };
     }

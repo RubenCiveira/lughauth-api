@@ -15,6 +15,7 @@ use Civi\Lughauth\Features\Template\SnippetAsset\Application\Usecase\List\Snippe
 use Civi\Lughauth\Features\Template\SnippetAsset\Application\Usecase\Update\SnippetAssetUpdateUsecase;
 use Civi\Lughauth\Features\Template\SnippetAsset\Application\Usecase\Delete\SnippetAssetDeleteUsecase;
 use Civi\Lughauth\Features\Template\SnippetAsset\Application\Usecase\Retrieve\SnippetAssetRetrieveUsecase;
+use Civi\Lughauth\Features\Template\SnippetAsset\Application\Usecase\History\SnippetAssetHistoryUsecase;
 use Civi\Lughauth\Features\Template\SnippetAsset\Application\Usecase\Enable\SnippetAssetEnableUsecase;
 use Civi\Lughauth\Features\Template\SnippetAsset\Application\Usecase\Disable\SnippetAssetDisableUsecase;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
@@ -33,6 +34,7 @@ class SnippetAssetAllowController
         private readonly SnippetAssetUpdateUsecase $updateUsecase,
         private readonly SnippetAssetDeleteUsecase $deleteUsecase,
         private readonly SnippetAssetRetrieveUsecase $retrieveUsecase,
+        private readonly SnippetAssetHistoryUsecase $historyUsecase,
         private readonly SnippetAssetEnableUsecase $enableUsecase,
         private readonly SnippetAssetDisableUsecase $disableUsecase,
     ) {
@@ -111,6 +113,7 @@ class SnippetAssetAllowController
                 $this->updateUsecase->allowUpdate($ref),
               $this->deleteUsecase->allowDelete($ref),
               $this->retrieveUsecase->allowRetrieve($ref),
+              $this->historyUsecase->allowHistory($ref),
               $this->enableUsecase->allowEnable($ref),
               $this->disableUsecase->allowDisable($ref),
               ],

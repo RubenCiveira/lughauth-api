@@ -38,6 +38,7 @@ use Civi\Lughauth\Features\Access\OauthClient\Domain\ValueObject\OauthClientClie
 use Civi\Lughauth\Features\Access\OauthClient\Domain\ValueObject\OauthClientPolicyUriVO;
 use Civi\Lughauth\Features\Access\OauthClient\Domain\ValueObject\OauthClientTosUriVO;
 use Civi\Lughauth\Features\Access\OauthClient\Domain\ValueObject\OauthClientResponseTypesJsonVO;
+use Civi\Lughauth\Features\Access\OauthClient\Domain\ValueObject\OauthClientRegisteredAtVO;
 use Civi\Lughauth\Features\Access\OauthClient\Domain\ValueObject\OauthClientClientCredentialsScopesVO;
 use Civi\Lughauth\Features\Access\OauthClient\Domain\ValueObject\OauthClientClientCredentialsTokenTtlSecondsVO;
 use Civi\Lughauth\Features\Access\OauthClient\Domain\ValueObject\OauthClientRequestObjectSigningAlgVO;
@@ -89,6 +90,7 @@ final class OauthClientBulkEditChanges
       'tosUri' => ['replace', 'prefix', 'suffix', 'clear'],
       'responseTypesJson' => ['replace', 'prefix', 'suffix', 'clear'],
       'dynamicallyRegistered' => ['setTrue', 'setFalse'],
+      'registeredAt' => ['replace', 'clear'],
       'clientCredentialsScopes' => ['replace', 'prefix', 'suffix', 'clear'],
       'clientCredentialsTokenTtlSeconds' => ['replace', 'add', 'multiply'],
       'requestObjectSigningAlg' => ['replace', 'prefix', 'suffix', 'clear'],
@@ -99,6 +101,8 @@ final class OauthClientBulkEditChanges
     private const array INTEGERS = ['defaultMaxAge', 'clientCredentialsTokenTtlSeconds'];
     /** The operations computed with the value of the item. */
     private const array COMPUTED = ['prefix', 'suffix', 'add', 'multiply'];
+    /** The many to many lists: their value is a list of references. */
+    private const array LISTS = [];
 
     /**
      * @param array<int, array{field: string, operation: string, value: mixed}> $changes
@@ -282,6 +286,7 @@ final class OauthClientBulkEditChanges
             'policyUri' => OauthClientPolicyUriVO::tryFrom($value, $errors),
             'tosUri' => OauthClientTosUriVO::tryFrom($value, $errors),
             'responseTypesJson' => OauthClientResponseTypesJsonVO::tryFrom($value, $errors),
+            'registeredAt' => OauthClientRegisteredAtVO::tryFrom($value, $errors),
             'clientCredentialsScopes' => OauthClientClientCredentialsScopesVO::tryFrom($value, $errors),
             'clientCredentialsTokenTtlSeconds' => OauthClientClientCredentialsTokenTtlSecondsVO::tryFrom($value, $errors),
             'requestObjectSigningAlg' => OauthClientRequestObjectSigningAlgVO::tryFrom($value, $errors),
@@ -331,6 +336,7 @@ final class OauthClientBulkEditChanges
             'tosUri' => $attributes->tosUri(null === $value ? null : OauthClientTosUriVO::tryFrom($value, $errors)),
             'responseTypesJson' => $attributes->responseTypesJson(null === $value ? null : OauthClientResponseTypesJsonVO::tryFrom($value, $errors)),
             'dynamicallyRegistered' => $attributes->dynamicallyRegistered($value),
+            'registeredAt' => $attributes->registeredAt(null === $value ? null : OauthClientRegisteredAtVO::tryFrom($value, $errors)),
             'clientCredentialsScopes' => $attributes->clientCredentialsScopes(null === $value ? null : OauthClientClientCredentialsScopesVO::tryFrom($value, $errors)),
             'clientCredentialsTokenTtlSeconds' => $attributes->clientCredentialsTokenTtlSeconds(null === $value ? null : OauthClientClientCredentialsTokenTtlSecondsVO::tryFrom($value, $errors)),
             'requestObjectSigningAlg' => $attributes->requestObjectSigningAlg(null === $value ? null : OauthClientRequestObjectSigningAlgVO::tryFrom($value, $errors)),

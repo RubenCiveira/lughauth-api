@@ -10,6 +10,7 @@ use Throwable;
 use Civi\Lughauth\Shared\Security\Allow;
 use Civi\Lughauth\Shared\Exception\UnauthorizedException;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
+use Civi\Lughauth\Features\Identity\ConsentPurpose\Domain\Gateway\ConsentPurposeAuditGateway;
 use Civi\Lughauth\Features\Identity\ConsentPurpose\Domain\ConsentPurposeRef;
 use Civi\Lughauth\Features\Identity\ConsentPurpose\Application\Service\Visibility\ConsentPurposeVisibilityService;
 use Civi\Lughauth\Features\Identity\ConsentPurpose\Domain\Gateway\ConsentPurposeCommandRepositoryGateway;
@@ -25,6 +26,7 @@ class ConsentPurposeDeleteUsecase
         private readonly EventDispatcherInterface $dispatcher,
         private readonly ConsentPurposeVisibilityService $visibility,
         private readonly ConsentPurposeCommandRepositoryGateway $writer,
+        private readonly ConsentPurposeAuditGateway $audit,
     ) {
     }
 
@@ -58,6 +60,7 @@ class ConsentPurposeDeleteUsecase
             $this->dispatcher->dispatch(new ConsentPurposeDeleteCheck($original));
             $deleted = $original->delete();
             $this->writer->delete($deleted);
+            $this->audit->deleted('delete', $original);
         } catch (Throwable $ex) {
             $span->recordException($ex);
             throw $ex;

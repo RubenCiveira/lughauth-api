@@ -15,6 +15,7 @@ use Civi\Lughauth\Features\Access\UserRoleAssignment\Infrastructure\Driver\Rest\
 use Civi\Lughauth\Features\Access\UserRoleAssignment\Infrastructure\Driver\Rest\UserRoleAssignmentUpdateController;
 use Civi\Lughauth\Features\Access\UserRoleAssignment\Infrastructure\Driver\Rest\UserRoleAssignmentDeleteController;
 use Civi\Lughauth\Features\Access\UserRoleAssignment\Infrastructure\Driver\Rest\UserRoleAssignmentBulkEditController;
+use Civi\Lughauth\Features\Access\UserRoleAssignment\Infrastructure\Driver\Rest\UserRoleAssignmentHistoryController;
 use Civi\Lughauth\Shared\Security\Rbac\Handler;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
 use Civi\Lughauth\Shared\Security\SecurityPlugin;
@@ -33,6 +34,10 @@ use Civi\Lughauth\Features\Access\UserRoleAssignment\Application\Usecase\Update\
 use Civi\Lughauth\Features\Access\UserRoleAssignment\Application\Usecase\List\UserRoleAssignmentListAllowDecision;
 use Civi\Lughauth\Features\Access\UserRoleAssignment\Application\Usecase\Retrieve\UserRoleAssignmentRetrieveAllowDecision;
 use Civi\Lughauth\Features\Access\UserRoleAssignment\Application\Usecase\Delete\UserRoleAssignmentDeleteAllowDecision;
+use Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\Gateway\UserRoleAssignmentAuditGateway;
+use Civi\Lughauth\Features\Access\UserRoleAssignment\Infrastructure\Driven\UserRoleAssignmentAuditAdapter;
+use Civi\Lughauth\Features\Access\UserRoleAssignment\Infrastructure\Driven\UserRoleAssignmentAuditStore;
+use Civi\Lughauth\Shared\Infrastructure\Audit\AuditStores;
 
 class UserRoleAssignmentPlugin extends MicroPlugin
 {
@@ -43,6 +48,8 @@ class UserRoleAssignmentPlugin extends MicroPlugin
         $def[UserRoleAssignmentCommandRepositoryGateway::class] = \DI\autowire(UserRoleAssignmentCommandRepositoryAdapter::class);
         // Its manage acl joins the summary of GET /api/me/acl/manage
         $def[ManageAclController::CONTRIBUTORS] = [...($def[ManageAclController::CONTRIBUTORS] ?? []), 'access/user-role-assignment' => UserRoleAssignmentAllowController::class];
+        $def[UserRoleAssignmentAuditGateway::class] = \DI\autowire(UserRoleAssignmentAuditAdapter::class);
+        $def[AuditStores::STORES] = [...($def[AuditStores::STORES] ?? []), UserRoleAssignmentAuditStore::class];
         return $def;
     }
     #[Override]
@@ -70,6 +77,7 @@ class UserRoleAssignmentPlugin extends MicroPlugin
             $handler->registerResourceAction("user-role-assignment", "manage", "READ");
             $handler->registerResourceAction("user-role-assignment", "create", "WRITE");
             $handler->registerResourceAction("user-role-assignment", "retrieve", "READ");
+            $handler->registerResourceAction("user-role-assignment", "history", "READ");
             $handler->registerResourceAction("user-role-assignment", "update", "WRITE");
             $handler->registerResourceAction("user-role-assignment", "delete", "WRITE");
 
@@ -88,8 +96,12 @@ class UserRoleAssignmentPlugin extends MicroPlugin
     public function setRoutesForUserRoleAssignment(RouteCollectorProxy $userRoleAssignmentGroup): void
     {
         $userRoleAssignmentGroup->get('', [UserRoleAssignmentListController::class, 'list']);
+        $userRoleAssignmentGroup->get('/~/count', [UserRoleAssignmentListController::class, 'count']);
         $userRoleAssignmentGroup->post('', [UserRoleAssignmentCreateController::class, 'create']);
         $userRoleAssignmentGroup->get('/{uid}', [UserRoleAssignmentRetrieveController::class, 'retrieve']);
+        $userRoleAssignmentGroup->get('/{uid}/history', [UserRoleAssignmentHistoryController::class, 'history']);
+        $userRoleAssignmentGroup->get('/{uid}/history/{entryId}/preview', [UserRoleAssignmentHistoryController::class, 'preview']);
+        $userRoleAssignmentGroup->post('/{uid}/history/{entryId}/restore', [UserRoleAssignmentHistoryController::class, 'restore']);
         $userRoleAssignmentGroup->put('/{uid}', [UserRoleAssignmentUpdateController::class, 'update']);
         $userRoleAssignmentGroup->patch('/~/bulk-edit', [UserRoleAssignmentBulkEditController::class, 'bulkEditAllForQuery']);
         $userRoleAssignmentGroup->get('/~/bulk-edit-status/{uid}', [UserRoleAssignmentBulkEditController::class, 'checkBulkEditAllForQueryStatus']);

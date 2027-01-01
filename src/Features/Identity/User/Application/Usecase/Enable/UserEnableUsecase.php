@@ -10,6 +10,7 @@ use Throwable;
 use Civi\Lughauth\Shared\Security\Allow;
 use Civi\Lughauth\Shared\Exception\UnauthorizedException;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
+use Civi\Lughauth\Features\Identity\User\Domain\Gateway\UserAuditGateway;
 use Civi\Lughauth\Features\Identity\User\Domain\UserRef;
 use Civi\Lughauth\Features\Identity\User\Application\Service\Visibility\UserVisibilityService;
 use Civi\Lughauth\Features\Identity\User\Domain\Gateway\UserCommandRepositoryGateway;
@@ -25,6 +26,7 @@ class UserEnableUsecase
         private readonly EventDispatcherInterface $dispatcher,
         private readonly UserVisibilityService $visibility,
         private readonly UserCommandRepositoryGateway $writer,
+        private readonly UserAuditGateway $audit,
     ) {
     }
 
@@ -58,6 +60,7 @@ class UserEnableUsecase
             $this->dispatcher->dispatch(new UserEnableCheck($original));
             $modified = $original->enable();
             $result = $this->writer->update($original, $modified);
+            $this->audit->updated('enable', $result, $original);
             $output = $this->visibility->copyWithHidden($this->visibility->prepareVisibleData($result));
             return new UserEnableResult($output);
         } catch (Throwable $ex) {

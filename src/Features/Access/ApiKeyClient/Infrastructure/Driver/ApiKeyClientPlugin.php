@@ -17,6 +17,7 @@ use Civi\Lughauth\Features\Access\ApiKeyClient\Infrastructure\Driver\Rest\ApiKey
 use Civi\Lughauth\Features\Access\ApiKeyClient\Infrastructure\Driver\Rest\ApiKeyClientEnableController;
 use Civi\Lughauth\Features\Access\ApiKeyClient\Infrastructure\Driver\Rest\ApiKeyClientDisableController;
 use Civi\Lughauth\Features\Access\ApiKeyClient\Infrastructure\Driver\Rest\ApiKeyClientBulkEditController;
+use Civi\Lughauth\Features\Access\ApiKeyClient\Infrastructure\Driver\Rest\ApiKeyClientHistoryController;
 use Civi\Lughauth\Shared\Security\Rbac\Handler;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
 use Civi\Lughauth\Shared\Security\SecurityPlugin;
@@ -35,6 +36,10 @@ use Civi\Lughauth\Features\Access\ApiKeyClient\Infrastructure\Driven\ApiKeyClien
 use Civi\Lughauth\Features\Access\ApiKeyClient\Infrastructure\Driven\ApiKeyClientQueryRepositoryAdapter;
 use Civi\Lughauth\Features\Access\ApiKeyClient\Domain\Gateway\ApiKeyClientQueryRepositoryGateway;
 use Civi\Lughauth\Features\Access\ApiKeyClient\Domain\Gateway\ApiKeyClientCommandRepositoryGateway;
+use Civi\Lughauth\Features\Access\ApiKeyClient\Domain\Gateway\ApiKeyClientAuditGateway;
+use Civi\Lughauth\Features\Access\ApiKeyClient\Infrastructure\Driven\ApiKeyClientAuditAdapter;
+use Civi\Lughauth\Features\Access\ApiKeyClient\Infrastructure\Driven\ApiKeyClientAuditStore;
+use Civi\Lughauth\Shared\Infrastructure\Audit\AuditStores;
 
 class ApiKeyClientPlugin extends MicroPlugin
 {
@@ -45,6 +50,8 @@ class ApiKeyClientPlugin extends MicroPlugin
         $def[ApiKeyClientCommandRepositoryGateway::class] = \DI\autowire(ApiKeyClientCommandRepositoryAdapter::class);
         // Its manage acl joins the summary of GET /api/me/acl/manage
         $def[ManageAclController::CONTRIBUTORS] = [...($def[ManageAclController::CONTRIBUTORS] ?? []), 'access/api-key-clients' => ApiKeyClientAllowController::class];
+        $def[ApiKeyClientAuditGateway::class] = \DI\autowire(ApiKeyClientAuditAdapter::class);
+        $def[AuditStores::STORES] = [...($def[AuditStores::STORES] ?? []), ApiKeyClientAuditStore::class];
         return $def;
     }
     #[Override]
@@ -73,6 +80,7 @@ class ApiKeyClientPlugin extends MicroPlugin
             $handler->registerResourceAction("api-key-client", "manage", "READ");
             $handler->registerResourceAction("api-key-client", "create", "WRITE");
             $handler->registerResourceAction("api-key-client", "retrieve", "READ");
+            $handler->registerResourceAction("api-key-client", "history", "READ");
             $handler->registerResourceAction("api-key-client", "update", "WRITE");
             $handler->registerResourceAction("api-key-client", "delete", "WRITE");
             $handler->registerResourceAction("api-key-client", "enable", "WRITE");
@@ -93,8 +101,12 @@ class ApiKeyClientPlugin extends MicroPlugin
     public function setRoutesForApiKeyClient(RouteCollectorProxy $apiKeyClientGroup): void
     {
         $apiKeyClientGroup->get('', [ApiKeyClientListController::class, 'list']);
+        $apiKeyClientGroup->get('/~/count', [ApiKeyClientListController::class, 'count']);
         $apiKeyClientGroup->post('', [ApiKeyClientCreateController::class, 'create']);
         $apiKeyClientGroup->get('/{uid}', [ApiKeyClientRetrieveController::class, 'retrieve']);
+        $apiKeyClientGroup->get('/{uid}/history', [ApiKeyClientHistoryController::class, 'history']);
+        $apiKeyClientGroup->get('/{uid}/history/{entryId}/preview', [ApiKeyClientHistoryController::class, 'preview']);
+        $apiKeyClientGroup->post('/{uid}/history/{entryId}/restore', [ApiKeyClientHistoryController::class, 'restore']);
         $apiKeyClientGroup->put('/{uid}', [ApiKeyClientUpdateController::class, 'update']);
         $apiKeyClientGroup->patch('/~/bulk-edit', [ApiKeyClientBulkEditController::class, 'bulkEditAllForQuery']);
         $apiKeyClientGroup->get('/~/bulk-edit-status/{uid}', [ApiKeyClientBulkEditController::class, 'checkBulkEditAllForQueryStatus']);

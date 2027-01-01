@@ -15,6 +15,7 @@ use Civi\Lughauth\Features\Identity\TenantConfig\Application\Usecase\List\Tenant
 use Civi\Lughauth\Features\Identity\TenantConfig\Application\Usecase\Update\TenantConfigUpdateUsecase;
 use Civi\Lughauth\Features\Identity\TenantConfig\Application\Usecase\Delete\TenantConfigDeleteUsecase;
 use Civi\Lughauth\Features\Identity\TenantConfig\Application\Usecase\Retrieve\TenantConfigRetrieveUsecase;
+use Civi\Lughauth\Features\Identity\TenantConfig\Application\Usecase\History\TenantConfigHistoryUsecase;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
 use Civi\Lughauth\Shared\Security\Allow;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
@@ -31,6 +32,7 @@ class TenantConfigAllowController
         private readonly TenantConfigUpdateUsecase $updateUsecase,
         private readonly TenantConfigDeleteUsecase $deleteUsecase,
         private readonly TenantConfigRetrieveUsecase $retrieveUsecase,
+        private readonly TenantConfigHistoryUsecase $historyUsecase,
     ) {
     }
     /**
@@ -105,6 +107,7 @@ class TenantConfigAllowController
                 $this->updateUsecase->allowUpdate($ref),
               $this->deleteUsecase->allowDelete($ref),
               $this->retrieveUsecase->allowRetrieve($ref),
+              $this->historyUsecase->allowHistory($ref),
               ],
               'fields' => [
                 'noEditables' => $this->updateUsecase->fixedFields($ref),

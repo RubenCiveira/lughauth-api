@@ -18,6 +18,7 @@ use Civi\Lughauth\Features\Template\ThemeAsset\Infrastructure\Driver\Rest\ThemeA
 use Civi\Lughauth\Features\Template\ThemeAsset\Infrastructure\Driver\Rest\ThemeAssetDisableController;
 use Civi\Lughauth\Features\Template\ThemeAsset\Infrastructure\Driver\Rest\ThemeAssetTempContentUploadController;
 use Civi\Lughauth\Features\Template\ThemeAsset\Infrastructure\Driver\Rest\ThemeAssetBulkEditController;
+use Civi\Lughauth\Features\Template\ThemeAsset\Infrastructure\Driver\Rest\ThemeAssetHistoryController;
 use Civi\Lughauth\Shared\Security\Rbac\Handler;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
 use Civi\Lughauth\Shared\Security\SecurityPlugin;
@@ -39,6 +40,10 @@ use Civi\Lughauth\Features\Template\ThemeAsset\Application\Usecase\Delete\ThemeA
 use Civi\Lughauth\Features\Template\ThemeAsset\Application\Usecase\UploadContent\ThemeAssetUploadContentAllowDecision;
 use Civi\Lughauth\Features\Template\ThemeAsset\Application\Usecase\Enable\ThemeAssetEnableAllowDecision;
 use Civi\Lughauth\Features\Template\ThemeAsset\Application\Usecase\Disable\ThemeAssetDisableAllowDecision;
+use Civi\Lughauth\Features\Template\ThemeAsset\Domain\Gateway\ThemeAssetAuditGateway;
+use Civi\Lughauth\Features\Template\ThemeAsset\Infrastructure\Driven\ThemeAssetAuditAdapter;
+use Civi\Lughauth\Features\Template\ThemeAsset\Infrastructure\Driven\ThemeAssetAuditStore;
+use Civi\Lughauth\Shared\Infrastructure\Audit\AuditStores;
 
 class ThemeAssetPlugin extends MicroPlugin
 {
@@ -49,6 +54,8 @@ class ThemeAssetPlugin extends MicroPlugin
         $def[ThemeAssetCommandRepositoryGateway::class] = \DI\autowire(ThemeAssetCommandRepositoryAdapter::class);
         // Its manage acl joins the summary of GET /api/me/acl/manage
         $def[ManageAclController::CONTRIBUTORS] = [...($def[ManageAclController::CONTRIBUTORS] ?? []), 'document/theme-asset' => ThemeAssetAllowController::class];
+        $def[ThemeAssetAuditGateway::class] = \DI\autowire(ThemeAssetAuditAdapter::class);
+        $def[AuditStores::STORES] = [...($def[AuditStores::STORES] ?? []), ThemeAssetAuditStore::class];
         return $def;
     }
     #[Override]
@@ -79,6 +86,7 @@ class ThemeAssetPlugin extends MicroPlugin
             $handler->registerResourceAction("theme-asset", "manage", "READ");
             $handler->registerResourceAction("theme-asset", "create", "WRITE");
             $handler->registerResourceAction("theme-asset", "retrieve", "READ");
+            $handler->registerResourceAction("theme-asset", "history", "READ");
             $handler->registerResourceAction("theme-asset", "update", "WRITE");
             $handler->registerResourceAction("theme-asset", "delete", "WRITE");
             $handler->registerResourceAction("theme-asset", "enable", "WRITE");
@@ -100,8 +108,12 @@ class ThemeAssetPlugin extends MicroPlugin
     public function setRoutesForThemeAsset(RouteCollectorProxy $themeAssetGroup): void
     {
         $themeAssetGroup->get('', [ThemeAssetListController::class, 'list']);
+        $themeAssetGroup->get('/~/count', [ThemeAssetListController::class, 'count']);
         $themeAssetGroup->post('', [ThemeAssetCreateController::class, 'create']);
         $themeAssetGroup->get('/{uid}', [ThemeAssetRetrieveController::class, 'retrieve']);
+        $themeAssetGroup->get('/{uid}/history', [ThemeAssetHistoryController::class, 'history']);
+        $themeAssetGroup->get('/{uid}/history/{entryId}/preview', [ThemeAssetHistoryController::class, 'preview']);
+        $themeAssetGroup->post('/{uid}/history/{entryId}/restore', [ThemeAssetHistoryController::class, 'restore']);
         $themeAssetGroup->get('/{uid}/content', [ThemeAssetRetrieveController::class, 'retrieveContent']);
         $themeAssetGroup->put('/{uid}', [ThemeAssetUpdateController::class, 'update']);
         $themeAssetGroup->patch('/~/bulk-edit', [ThemeAssetBulkEditController::class, 'bulkEditAllForQuery']);

@@ -11,6 +11,7 @@ use Civi\Lughauth\Shared\Security\Allow;
 use Civi\Lughauth\Shared\Exception\UnauthorizedException;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
 use Civi\Lughauth\Features\Access\UserPersonalApiKey\Domain\UserPersonalApiKeyRef;
+use Civi\Lughauth\Features\Access\UserPersonalApiKey\Domain\Gateway\UserPersonalApiKeyAuditGateway;
 use Civi\Lughauth\Features\Access\UserPersonalApiKey\Application\Service\Visibility\UserPersonalApiKeyVisibilityService;
 use Civi\Lughauth\Features\Access\UserPersonalApiKey\Domain\Gateway\UserPersonalApiKeyCommandRepositoryGateway;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
@@ -27,6 +28,7 @@ class UserPersonalApiKeyUpdateUsecase
         private readonly EventDispatcherInterface $dispatcher,
         private readonly UserPersonalApiKeyVisibilityService $visibility,
         private readonly UserPersonalApiKeyCommandRepositoryGateway $writer,
+        private readonly UserPersonalApiKeyAuditGateway $audit,
     ) {
     }
 
@@ -72,12 +74,30 @@ class UserPersonalApiKeyUpdateUsecase
     }
 
     /**
+     * Go back to a version of the history: an update (permission, visibility, check, enrich, field rules and
+     * optimistic lock) that the history records as the usecase restore-version.
+     */
+    public function restore(string $uid, UserPersonalApiKeyUpdateParams $params): UserPersonalApiKeyUpdateResult
+    {
+        $this->logDebug("Run restore of a version for User personal api key");
+        $span = $this->startSpan("Run restore of a version for User personal api key");
+        try {
+            return $this->change($uid, fn () => $params, 'restore-version');
+        } catch (Throwable $ex) {
+            $span->recordException($ex);
+            throw $ex;
+        } finally {
+            $span->end();
+        }
+    }
+
+    /**
      * The only path of a change: the update and each item of a bulk edit go through it. `$paramsOf` gives the
      * values to save from the reference and the stored item.
      *
      * @param callable(UserPersonalApiKeyRef, mixed): UserPersonalApiKeyUpdateParams $paramsOf
      */
-    private function change(string $uid, callable $paramsOf): UserPersonalApiKeyUpdateResult
+    private function change(string $uid, callable $paramsOf, string $usecase = 'update'): UserPersonalApiKeyUpdateResult
     {
         $ref = new UserPersonalApiKeyRef($uid);
         $allow = $this->allowUpdate($ref);
@@ -93,6 +113,7 @@ class UserPersonalApiKeyUpdateUsecase
         $enriched = $this->dispatcher->dispatch(new UserPersonalApiKeyUpdateEnrich($params, $original, $attributes));
         $modified = $original->update($enriched->getEnrichedAttributes());
         $result = $this->writer->update($original, $modified);
+        $this->audit->updated($usecase, $result, $original);
         $output = $this->visibility->copyWithHidden($this->visibility->prepareVisibleData($result));
         return new UserPersonalApiKeyUpdateResult($output);
     }

@@ -15,6 +15,7 @@ use Civi\Lughauth\Features\Template\SnippetVersion\Infrastructure\Driver\Rest\Sn
 use Civi\Lughauth\Features\Template\SnippetVersion\Infrastructure\Driver\Rest\SnippetVersionUpdateController;
 use Civi\Lughauth\Features\Template\SnippetVersion\Infrastructure\Driver\Rest\SnippetVersionDeleteController;
 use Civi\Lughauth\Features\Template\SnippetVersion\Infrastructure\Driver\Rest\SnippetVersionBulkEditController;
+use Civi\Lughauth\Features\Template\SnippetVersion\Infrastructure\Driver\Rest\SnippetVersionHistoryController;
 use Civi\Lughauth\Shared\Security\Rbac\Handler;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
 use Civi\Lughauth\Shared\Security\SecurityPlugin;
@@ -33,6 +34,10 @@ use Civi\Lughauth\Features\Template\SnippetVersion\Application\Usecase\Update\Sn
 use Civi\Lughauth\Features\Template\SnippetVersion\Application\Usecase\List\SnippetVersionListAllowDecision;
 use Civi\Lughauth\Features\Template\SnippetVersion\Application\Usecase\Retrieve\SnippetVersionRetrieveAllowDecision;
 use Civi\Lughauth\Features\Template\SnippetVersion\Application\Usecase\Delete\SnippetVersionDeleteAllowDecision;
+use Civi\Lughauth\Features\Template\SnippetVersion\Domain\Gateway\SnippetVersionAuditGateway;
+use Civi\Lughauth\Features\Template\SnippetVersion\Infrastructure\Driven\SnippetVersionAuditAdapter;
+use Civi\Lughauth\Features\Template\SnippetVersion\Infrastructure\Driven\SnippetVersionAuditStore;
+use Civi\Lughauth\Shared\Infrastructure\Audit\AuditStores;
 
 class SnippetVersionPlugin extends MicroPlugin
 {
@@ -43,6 +48,8 @@ class SnippetVersionPlugin extends MicroPlugin
         $def[SnippetVersionCommandRepositoryGateway::class] = \DI\autowire(SnippetVersionCommandRepositoryAdapter::class);
         // Its manage acl joins the summary of GET /api/me/acl/manage
         $def[ManageAclController::CONTRIBUTORS] = [...($def[ManageAclController::CONTRIBUTORS] ?? []), 'document/snippet-versions' => SnippetVersionAllowController::class];
+        $def[SnippetVersionAuditGateway::class] = \DI\autowire(SnippetVersionAuditAdapter::class);
+        $def[AuditStores::STORES] = [...($def[AuditStores::STORES] ?? []), SnippetVersionAuditStore::class];
         return $def;
     }
     #[Override]
@@ -70,6 +77,7 @@ class SnippetVersionPlugin extends MicroPlugin
             $handler->registerResourceAction("snippet-version", "manage", "READ");
             $handler->registerResourceAction("snippet-version", "create", "WRITE");
             $handler->registerResourceAction("snippet-version", "retrieve", "READ");
+            $handler->registerResourceAction("snippet-version", "history", "READ");
             $handler->registerResourceAction("snippet-version", "update", "WRITE");
             $handler->registerResourceAction("snippet-version", "delete", "WRITE");
 
@@ -89,8 +97,12 @@ class SnippetVersionPlugin extends MicroPlugin
     public function setRoutesForSnippetVersion(RouteCollectorProxy $snippetVersionGroup): void
     {
         $snippetVersionGroup->get('', [SnippetVersionListController::class, 'list']);
+        $snippetVersionGroup->get('/~/count', [SnippetVersionListController::class, 'count']);
         $snippetVersionGroup->post('', [SnippetVersionCreateController::class, 'create']);
         $snippetVersionGroup->get('/{uid}', [SnippetVersionRetrieveController::class, 'retrieve']);
+        $snippetVersionGroup->get('/{uid}/history', [SnippetVersionHistoryController::class, 'history']);
+        $snippetVersionGroup->get('/{uid}/history/{entryId}/preview', [SnippetVersionHistoryController::class, 'preview']);
+        $snippetVersionGroup->post('/{uid}/history/{entryId}/restore', [SnippetVersionHistoryController::class, 'restore']);
         $snippetVersionGroup->put('/{uid}', [SnippetVersionUpdateController::class, 'update']);
         $snippetVersionGroup->patch('/~/bulk-edit', [SnippetVersionBulkEditController::class, 'bulkEditAllForQuery']);
         $snippetVersionGroup->get('/~/bulk-edit-status/{uid}', [SnippetVersionBulkEditController::class, 'checkBulkEditAllForQueryStatus']);

@@ -15,6 +15,7 @@ use Civi\Lughauth\Features\Template\TemplateAsset\Application\Usecase\List\Templ
 use Civi\Lughauth\Features\Template\TemplateAsset\Application\Usecase\Update\TemplateAssetUpdateUsecase;
 use Civi\Lughauth\Features\Template\TemplateAsset\Application\Usecase\Delete\TemplateAssetDeleteUsecase;
 use Civi\Lughauth\Features\Template\TemplateAsset\Application\Usecase\Retrieve\TemplateAssetRetrieveUsecase;
+use Civi\Lughauth\Features\Template\TemplateAsset\Application\Usecase\History\TemplateAssetHistoryUsecase;
 use Civi\Lughauth\Features\Template\TemplateAsset\Application\Usecase\Enable\TemplateAssetEnableUsecase;
 use Civi\Lughauth\Features\Template\TemplateAsset\Application\Usecase\Disable\TemplateAssetDisableUsecase;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
@@ -33,6 +34,7 @@ class TemplateAssetAllowController
         private readonly TemplateAssetUpdateUsecase $updateUsecase,
         private readonly TemplateAssetDeleteUsecase $deleteUsecase,
         private readonly TemplateAssetRetrieveUsecase $retrieveUsecase,
+        private readonly TemplateAssetHistoryUsecase $historyUsecase,
         private readonly TemplateAssetEnableUsecase $enableUsecase,
         private readonly TemplateAssetDisableUsecase $disableUsecase,
     ) {
@@ -111,6 +113,7 @@ class TemplateAssetAllowController
                 $this->updateUsecase->allowUpdate($ref),
               $this->deleteUsecase->allowDelete($ref),
               $this->retrieveUsecase->allowRetrieve($ref),
+              $this->historyUsecase->allowHistory($ref),
               $this->enableUsecase->allowEnable($ref),
               $this->disableUsecase->allowDisable($ref),
               ],

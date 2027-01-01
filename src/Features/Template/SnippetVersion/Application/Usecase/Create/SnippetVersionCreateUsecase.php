@@ -10,8 +10,11 @@ use Throwable;
 use Civi\Lughauth\Shared\Security\Allow;
 use Civi\Lughauth\Shared\Exception\UnauthorizedException;
 use Civi\Lughauth\Features\Template\SnippetVersion\Application\Service\Visibility\SnippetVersionVisibilityService;
+use Civi\Lughauth\Features\Template\SnippetVersion\Domain\Gateway\SnippetVersionAuditGateway;
 use Civi\Lughauth\Features\Template\SnippetVersion\Domain\SnippetVersion;
 use Civi\Lughauth\Features\Template\SnippetVersion\Domain\Gateway\SnippetVersionCommandRepositoryGateway;
+use Civi\Lughauth\Shared\Exception\ConstraintException;
+use Civi\Lughauth\Shared\Value\Random;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
 use Civi\Lughauth\Shared\Observability\TracerAwareTrait;
 
@@ -24,6 +27,7 @@ class SnippetVersionCreateUsecase
         private readonly EventDispatcherInterface $dispatcher,
         private readonly SnippetVersionVisibilityService $visibility,
         private readonly SnippetVersionCommandRepositoryGateway $writer,
+        private readonly SnippetVersionAuditGateway $audit,
     ) {
     }
 
@@ -54,12 +58,18 @@ class SnippetVersionCreateUsecase
             $attributes = $this->visibility->copyWithFixed($params->toAttributes());
             $enriched = $this->dispatcher->dispatch(new SnippetVersionCreateEnrich($params, $attributes));
             $input = $enriched->getEnrichedAttributes();
+            // The key sent by the client must be a UUID v7, whatever time it carries
+            $key = $input->getUid();
+            if (null !== $key && !Random::isUuid7($key)) {
+                throw ConstraintException::ofError('uuid-v7', ['uid'], [$key]);
+            }
             $entity = SnippetVersion::create($input);
             $result = $this->writer->create(
                 $entity,
                 fn (SnippetVersion $created) =>
                             $this->visibility->checkVisibility($created)
             );
+            $this->audit->created('create', $result);
             $output = $this->visibility->copyWithHidden($this->visibility->prepareVisibleData($result));
             return new SnippetVersionCreateResult($output);
         } catch (Throwable $ex) {

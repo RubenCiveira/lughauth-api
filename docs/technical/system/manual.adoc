@@ -28,6 +28,8 @@ include::partials/conceptos/_modelo-de-errores.partial.adoc[leveloffset=+1]
 
 include::partials/conceptos/_logging.partial.adoc[leveloffset=+1]
 
+include::partials/conceptos/_auditoria-e-historial.partial.adoc[leveloffset=+1]
+
 == Convenciones
 
 include::partials/convenciones/_gitflow.partial.adoc[leveloffset=+1]

@@ -10,6 +10,7 @@ use Throwable;
 use Civi\Lughauth\Shared\Security\Allow;
 use Civi\Lughauth\Shared\Exception\UnauthorizedException;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
+use Civi\Lughauth\Features\Access\ResourceServer\Domain\Gateway\ResourceServerAuditGateway;
 use Civi\Lughauth\Features\Access\ResourceServer\Domain\ResourceServerRef;
 use Civi\Lughauth\Features\Access\ResourceServer\Application\Service\Visibility\ResourceServerVisibilityService;
 use Civi\Lughauth\Features\Access\ResourceServer\Domain\Gateway\ResourceServerCommandRepositoryGateway;
@@ -25,6 +26,7 @@ class ResourceServerDeleteUsecase
         private readonly EventDispatcherInterface $dispatcher,
         private readonly ResourceServerVisibilityService $visibility,
         private readonly ResourceServerCommandRepositoryGateway $writer,
+        private readonly ResourceServerAuditGateway $audit,
     ) {
     }
 
@@ -58,6 +60,7 @@ class ResourceServerDeleteUsecase
             $this->dispatcher->dispatch(new ResourceServerDeleteCheck($original));
             $deleted = $original->delete();
             $this->writer->delete($deleted);
+            $this->audit->deleted('delete', $original);
         } catch (Throwable $ex) {
             $span->recordException($ex);
             throw $ex;

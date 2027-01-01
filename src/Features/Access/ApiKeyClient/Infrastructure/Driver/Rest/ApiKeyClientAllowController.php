@@ -15,6 +15,7 @@ use Civi\Lughauth\Features\Access\ApiKeyClient\Application\Usecase\List\ApiKeyCl
 use Civi\Lughauth\Features\Access\ApiKeyClient\Application\Usecase\Update\ApiKeyClientUpdateUsecase;
 use Civi\Lughauth\Features\Access\ApiKeyClient\Application\Usecase\Delete\ApiKeyClientDeleteUsecase;
 use Civi\Lughauth\Features\Access\ApiKeyClient\Application\Usecase\Retrieve\ApiKeyClientRetrieveUsecase;
+use Civi\Lughauth\Features\Access\ApiKeyClient\Application\Usecase\History\ApiKeyClientHistoryUsecase;
 use Civi\Lughauth\Features\Access\ApiKeyClient\Application\Usecase\Enable\ApiKeyClientEnableUsecase;
 use Civi\Lughauth\Features\Access\ApiKeyClient\Application\Usecase\Disable\ApiKeyClientDisableUsecase;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
@@ -33,6 +34,7 @@ class ApiKeyClientAllowController
         private readonly ApiKeyClientUpdateUsecase $updateUsecase,
         private readonly ApiKeyClientDeleteUsecase $deleteUsecase,
         private readonly ApiKeyClientRetrieveUsecase $retrieveUsecase,
+        private readonly ApiKeyClientHistoryUsecase $historyUsecase,
         private readonly ApiKeyClientEnableUsecase $enableUsecase,
         private readonly ApiKeyClientDisableUsecase $disableUsecase,
     ) {
@@ -111,6 +113,7 @@ class ApiKeyClientAllowController
                 $this->updateUsecase->allowUpdate($ref),
               $this->deleteUsecase->allowDelete($ref),
               $this->retrieveUsecase->allowRetrieve($ref),
+              $this->historyUsecase->allowHistory($ref),
               $this->enableUsecase->allowEnable($ref),
               $this->disableUsecase->allowDisable($ref),
               ],

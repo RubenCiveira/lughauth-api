@@ -18,6 +18,10 @@ use Civi\Lughauth\Shared\Security\Identity;
 use Civi\Lughauth\Shared\Security\SecretDigester;
 use Civi\Lughauth\Shared\Security\PasswordHasher;
 use Civi\Lughauth\Shared\Security\KeyRingSecretStorage;
+use Civi\Lughauth\Shared\Infrastructure\Audit\AuditReadService;
+use Civi\Lughauth\Shared\Infrastructure\Audit\AuditWriteService;
+use Civi\Lughauth\Shared\Infrastructure\Audit\AuditContext;
+use Civi\Lughauth\Features\Access\OauthClient\Infrastructure\Driven\OauthClientAuditAdapter;
 use Civi\Lughauth\Features\Access\OauthClient\Domain\OauthClient;
 use Civi\Lughauth\Features\Access\OauthClient\Domain\Gateway\OauthClientFilter;
 use PHPUnit\Framework\TestCase;
@@ -58,6 +62,8 @@ final class OauthClientBatchTasksUnitTest extends TestCase
     private PDO $pdo;
     private OauthClientQueryRepositoryAdapter $reader;
     private OauthClientCommandRepositoryAdapter $writer;
+    /** @var list<object> The events that the writer dispatched */
+    private array $dispatched = [];
 
     protected function setUp(): void
     {
@@ -68,13 +74,24 @@ final class OauthClientBatchTasksUnitTest extends TestCase
         );
         $this->writer = new OauthClientCommandRepositoryAdapter(
             conn: $conn,
-            dispatcher: $this->passing(),
+            dispatcher: $this->recording(),
             changelog: $this->createStub(EntityChangelogService::class),
         );
         foreach ([$conn, $this->reader, $this->writer] as $observable) {
             $observable->setLogger(new NullLogger());
             $observable->setTracer(new NoopTracer());
         }
+    }
+
+    /** A dispatcher without listeners that keeps what it dispatches. */
+    private function recording(): EventDispatcherInterface
+    {
+        $dispatcher = $this->createStub(EventDispatcherInterface::class);
+        $dispatcher->method('dispatch')->willReturnCallback(function (object $event): object {
+            $this->dispatched[] = $event;
+            return $event;
+        });
+        return $dispatcher;
     }
 
     /** A dispatcher without listeners: returns every event as it is. */
@@ -114,7 +131,7 @@ final class OauthClientBatchTasksUnitTest extends TestCase
             $args[] = $this->createConfiguredStub((string) $parent->getType(), ['checkVisibility' => true]);
         }
         $visibility = new OauthClientVisibilityService(...$args);
-        $gateway = str_ends_with($type, 'ListUsecase') || str_ends_with($type, 'RetrieveUsecase') ? $this->reader : $this->writer;
+        $gateway = str_ends_with($type, 'ListUsecase') || str_ends_with($type, 'RetrieveUsecase') || str_ends_with($type, 'HistoryUsecase') ? $this->reader : $this->writer;
         $args = [$dispatcher, $visibility, $gateway];
         foreach (array_slice((new \ReflectionMethod($type, '__construct'))->getParameters(), 3) as $extra) {
             $args[] = $this->dependency((string) $extra->getType());
@@ -133,6 +150,11 @@ final class OauthClientBatchTasksUnitTest extends TestCase
             str_ends_with($type, '\\PasswordHasher') => new PasswordHasher(),
             str_ends_with($type, '\\ReversibleSecretStorage') => new KeyRingSecretStorage(['k1' => 'key-of-the-tests'], 'k1'),
             str_ends_with($type, '\\Context') => $this->createConfiguredStub($type, ['getIdentity' => $this->createConfiguredStub(Identity::class, ['getUid' => 'tester', 'getTenant' => 'tenant-of-the-tests'])]),
+            // the usecases a usecase builds on (the retrieve of the history) run on the same stack
+            str_ends_with($type, 'Usecase') => $this->usecase($type),
+            str_ends_with($type, '\\AuditReadService') => new AuditReadService($this->pdo),
+            // the audit of the entity writes for real in the history of the same database
+            str_ends_with($type, 'AuditGateway') => new OauthClientAuditAdapter(new AuditWriteService($this->pdo, new AuditContext(), null)),
             default => $this->createStub($type),
         };
     }
@@ -1126,5 +1148,91 @@ final class OauthClientBatchTasksUnitTest extends TestCase
 
         // @Assert
         $this->assertNull($this->reader->resolve(new OauthClientRef($one->uid()))->getTokenEndpointAuthSigningAlg());
+    }
+
+    public function test_bulk_edit_replaces_a_date_from_its_text(): void
+    {
+        // @Arrange
+        $one = $this->writer->create(new OauthClient(
+            uid: 'one',
+            code: 'one',
+            tenant: new TenantRef('one'),
+            allowAllScopes: true,
+            tokenEndpointAuthMethod: OauthClientTokenEndpointAuthMethodOptions::CLIENT_SECRET_BASIC,
+            tokenEndpointAuthSigningAlg: 'one',
+            dpopBoundAccessTokens: true,
+            idTokenSignedResponseAlg: OauthClientIdTokenSignedResponseAlgOptions::RS256,
+            tlsClientAuthSubjectDn: 'one',
+            tlsClientCertificateBoundAccessTokens: true,
+            authorizationSignedResponseAlg: 'one',
+            backchannelTokenDeliveryMode: OauthClientBackchannelTokenDeliveryModeOptions::POLL,
+            backchannelClientNotificationEndpoint: 'one',
+            subjectType: OauthClientSubjectTypeOptions::PUBLIC,
+            idTokenEncryptedResponseAlg: 'one',
+            idTokenEncryptedResponseEnc: 'one',
+            userinfoEncryptedResponseAlg: 'one',
+            userinfoEncryptedResponseEnc: 'one',
+            authorizationDetailsTypes: 'one',
+            userinfoSignedResponseAlg: 'one',
+            secretOauth: 'hmac-sha256:p1:cypher',
+            registrationAccessToken: 'hmac-sha256:p1:cypher',
+            defaultAcrValues: 'one',
+            defaultMaxAge: 1,
+            sectorIdentifierUri: 'one',
+            allowedLoginRedirects: new OauthClientAllowedLoginRedirectsListRef(new OauthClientAllowedLoginRedirectsItem(
+                OauthClientAllowedLoginRedirectsUidVO::from('one'),
+                OauthClientAllowedLoginRedirectsUrlVO::from('one'),
+                OauthClientAllowedLoginRedirectsVersionVO::from(1)
+            )),
+            allowedLogoutRedirects: new OauthClientAllowedLogoutRedirectsListRef(new OauthClientAllowedLogoutRedirectsItem(
+                OauthClientAllowedLogoutRedirectsUidVO::from('one'),
+                OauthClientAllowedLogoutRedirectsUrlVO::from('one'),
+                OauthClientAllowedLogoutRedirectsVersionVO::from(1)
+            )),
+            allowedAudiences: new OauthClientAllowedAudiencesListRef(new OauthClientAllowedAudiencesItem(
+                OauthClientAllowedAudiencesUidVO::from('one'),
+                OauthClientAllowedAudiencesAudienceVO::from('one'),
+                OauthClientAllowedAudiencesVersionVO::from(1)
+            )),
+            grantTypesJson: 'one',
+            introspectionAllowed: true,
+            requirePushedAuthorizationRequests: true,
+            requirePkce: true,
+            backchannelLogoutUri: 'one',
+            backchannelLogoutSessionRequired: true,
+            frontchannelLogoutUri: 'one',
+            frontchannelLogoutSessionRequired: true,
+            enabled: true,
+            clientName: 'one',
+            logoUri: 'one',
+            clientUri: 'one',
+            policyUri: 'one',
+            tosUri: 'one',
+            responseTypesJson: 'one',
+            dynamicallyRegistered: true,
+            registeredAt: (new \DateTimeImmutable('1980-08-20T14:32:45.123Z')),
+            clientCredentialsScopes: 'one',
+            clientCredentialsTokenTtlSeconds: 1,
+            requestObjectSigningAlg: 'one',
+            jwksUri: 'one',
+            jwksJson: 'one',
+            version: 1,
+        ));
+        $changes = OauthClientBulkEditChanges::parse([['field' => 'registeredAt', 'operation' => 'replace', 'value' => '2026-01-02T10:00:00Z']]);
+
+        // @Act
+        $this->runTask(OauthClientTaskBulkEdit::class, ['filter' => new OauthClientFilter(), 'changes' => $changes]);
+
+        // @Assert
+        $date = $this->reader->resolve(new OauthClientRef($one->uid()))->getRegisteredAt();
+        $this->assertNotNull($date);
+        $this->assertSame('2026-01-02', $date->format('Y-m-d'));
+    }
+
+    public function test_bulk_edit_refuses_a_text_that_is_not_a_date(): void
+    {
+        // @Act & Assert
+        $this->expectException(ConstraintException::class);
+        OauthClientBulkEditChanges::parse([['field' => 'registeredAt', 'operation' => 'replace', 'value' => 'not a date']]);
     }
 }

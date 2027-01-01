@@ -11,6 +11,7 @@ use Civi\Lughauth\Shared\Security\Allow;
 use Civi\Lughauth\Shared\Exception\UnauthorizedException;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
 use Civi\Lughauth\Features\Identity\User\Domain\UserRef;
+use Civi\Lughauth\Features\Identity\User\Domain\Gateway\UserAuditGateway;
 use Civi\Lughauth\Features\Identity\User\Application\Service\Visibility\UserVisibilityService;
 use Civi\Lughauth\Features\Identity\User\Domain\Gateway\UserCommandRepositoryGateway;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
@@ -27,6 +28,7 @@ class UserUpdateUsecase
         private readonly EventDispatcherInterface $dispatcher,
         private readonly UserVisibilityService $visibility,
         private readonly UserCommandRepositoryGateway $writer,
+        private readonly UserAuditGateway $audit,
     ) {
     }
 
@@ -72,12 +74,30 @@ class UserUpdateUsecase
     }
 
     /**
+     * Go back to a version of the history: an update (permission, visibility, check, enrich, field rules and
+     * optimistic lock) that the history records as the usecase restore-version.
+     */
+    public function restore(string $uid, UserUpdateParams $params): UserUpdateResult
+    {
+        $this->logDebug("Run restore of a version for User");
+        $span = $this->startSpan("Run restore of a version for User");
+        try {
+            return $this->change($uid, fn () => $params, 'restore-version');
+        } catch (Throwable $ex) {
+            $span->recordException($ex);
+            throw $ex;
+        } finally {
+            $span->end();
+        }
+    }
+
+    /**
      * The only path of a change: the update and each item of a bulk edit go through it. `$paramsOf` gives the
      * values to save from the reference and the stored item.
      *
      * @param callable(UserRef, mixed): UserUpdateParams $paramsOf
      */
-    private function change(string $uid, callable $paramsOf): UserUpdateResult
+    private function change(string $uid, callable $paramsOf, string $usecase = 'update'): UserUpdateResult
     {
         $ref = new UserRef($uid);
         $allow = $this->allowUpdate($ref);
@@ -93,6 +113,7 @@ class UserUpdateUsecase
         $enriched = $this->dispatcher->dispatch(new UserUpdateEnrich($params, $original, $attributes));
         $modified = $original->update($enriched->getEnrichedAttributes());
         $result = $this->writer->update($original, $modified);
+        $this->audit->updated($usecase, $result, $original);
         $output = $this->visibility->copyWithHidden($this->visibility->prepareVisibleData($result));
         return new UserUpdateResult($output);
     }

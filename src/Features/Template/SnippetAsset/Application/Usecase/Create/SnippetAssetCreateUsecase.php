@@ -10,8 +10,11 @@ use Throwable;
 use Civi\Lughauth\Shared\Security\Allow;
 use Civi\Lughauth\Shared\Exception\UnauthorizedException;
 use Civi\Lughauth\Features\Template\SnippetAsset\Application\Service\Visibility\SnippetAssetVisibilityService;
+use Civi\Lughauth\Features\Template\SnippetAsset\Domain\Gateway\SnippetAssetAuditGateway;
 use Civi\Lughauth\Features\Template\SnippetAsset\Domain\SnippetAsset;
 use Civi\Lughauth\Features\Template\SnippetAsset\Domain\Gateway\SnippetAssetCommandRepositoryGateway;
+use Civi\Lughauth\Shared\Exception\ConstraintException;
+use Civi\Lughauth\Shared\Value\Random;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
 use Civi\Lughauth\Shared\Observability\TracerAwareTrait;
 
@@ -24,6 +27,7 @@ class SnippetAssetCreateUsecase
         private readonly EventDispatcherInterface $dispatcher,
         private readonly SnippetAssetVisibilityService $visibility,
         private readonly SnippetAssetCommandRepositoryGateway $writer,
+        private readonly SnippetAssetAuditGateway $audit,
     ) {
     }
 
@@ -54,12 +58,18 @@ class SnippetAssetCreateUsecase
             $attributes = $this->visibility->copyWithFixed($params->toAttributes());
             $enriched = $this->dispatcher->dispatch(new SnippetAssetCreateEnrich($params, $attributes));
             $input = $enriched->getEnrichedAttributes();
+            // The key sent by the client must be a UUID v7, whatever time it carries
+            $key = $input->getUid();
+            if (null !== $key && !Random::isUuid7($key)) {
+                throw ConstraintException::ofError('uuid-v7', ['uid'], [$key]);
+            }
             $entity = SnippetAsset::create($input);
             $result = $this->writer->create(
                 $entity,
                 fn (SnippetAsset $created) =>
                             $this->visibility->checkVisibility($created)
             );
+            $this->audit->created('create', $result);
             $output = $this->visibility->copyWithHidden($this->visibility->prepareVisibleData($result));
             return new SnippetAssetCreateResult($output);
         } catch (Throwable $ex) {

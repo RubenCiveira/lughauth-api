@@ -85,6 +85,47 @@ class ThemeListController
             $span->end();
         }
     }
+    /** How many visible items match the filters of the list: an operation on all the items of the filter shows it. */
+    #[OA\Get(
+        path: "/api/document/theme/~/count",
+        tags: ["Theme"],
+        description:"Count",
+        responses: [
+        new OA\Response(response: 200, description: "Ok", content: new OA\JsonContent(type: "object", ref:"#/components/schemas/CountResult")),
+        new OA\Response(response: 403, description: "Not allowed"),
+    ]
+    )
+    ]
+    public function count(ServerRequestInterface $request, ResponseInterface $response, array $args): ResponseInterface
+    {
+        $this->logDebug("Count Theme");
+        $span = $this->startSpan("Count Theme");
+        try {
+            $params = $request->getQueryParams();
+            $uids = $this->pageLimit->uids(isset($params['uids']) ? (string) $params['uids'] : null);
+            if ($uids === false) {
+                $response->getBody()->write('{"error":"too_many_uids"}');
+                return $response->withStatus(400)->withHeader('Content-Type', 'application/json');
+            }
+            $filter = new ThemeFilter(
+                uids: isset($params['uid']) ? [$params['uid']] : $uids,
+                search: $params['search'] ?? null,
+                global: isset($params['global']) ? filter_var($params['global'], FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE) : null,
+                name: $params['name'] ?? null,
+                tenant: isset($params['tenant']) ? new TenantRef($params['tenant']) : null,
+                tenants: isset($params['tenants']) ? explode(",", $params['tenants']) : null,
+            );
+            $encoded = json_encode(['count' => $this->listUsecase->count($filter)]);
+            $response->getBody()->write($encoded === false ? '' : $encoded);
+            return $response->withStatus(200)
+              ->withHeader('Content-Type', 'application/json');
+        } catch (Throwable $ex) {
+            $span->recordException($ex);
+            throw $ex;
+        } finally {
+            $span->end();
+        }
+    }
     private function extractOrder(array $order): array
     {
         $this->logDebug("Extract order for Theme");

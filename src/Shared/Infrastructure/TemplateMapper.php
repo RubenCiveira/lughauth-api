@@ -52,8 +52,9 @@ class TemplateMapper
 
             $templateDir = realpath(__DIR__ . '/../../../templates');
             if ($templateDir === false) {
-                $response->getBody()->write('Templates directory not found');
-                return $response->withStatus(500);
+                // Without templates (a service with only an API) an unknown path is not found, not a failure
+                $response->getBody()->write('Not Found');
+                return $response->withStatus(404);
             }
 
             // Construimos la ruta solicitada

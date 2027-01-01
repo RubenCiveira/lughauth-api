@@ -15,6 +15,7 @@ use Civi\Lughauth\Features\Access\DcrInitialAccessToken\Infrastructure\Driver\Re
 use Civi\Lughauth\Features\Access\DcrInitialAccessToken\Infrastructure\Driver\Rest\DcrInitialAccessTokenUpdateController;
 use Civi\Lughauth\Features\Access\DcrInitialAccessToken\Infrastructure\Driver\Rest\DcrInitialAccessTokenDeleteController;
 use Civi\Lughauth\Features\Access\DcrInitialAccessToken\Infrastructure\Driver\Rest\DcrInitialAccessTokenBulkEditController;
+use Civi\Lughauth\Features\Access\DcrInitialAccessToken\Infrastructure\Driver\Rest\DcrInitialAccessTokenHistoryController;
 use Civi\Lughauth\Shared\Security\Rbac\Handler;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
 use Civi\Lughauth\Shared\Security\SecurityPlugin;
@@ -37,6 +38,10 @@ use Civi\Lughauth\Features\Access\DcrInitialAccessToken\Domain\Gateway\DcrInitia
 use Civi\Lughauth\Features\Access\DcrInitialAccessToken\Domain\Gateway\DcrInitialAccessTokenCommandRepositoryGateway;
 use Civi\Lughauth\Features\Access\DcrInitialAccessToken\Application\Service\Visibility\DcrInitialAccessTokenEnrichForUpdate;
 use Civi\Lughauth\Features\Access\DcrInitialAccessToken\Application\Policy\Formula\TenantFormula;
+use Civi\Lughauth\Features\Access\DcrInitialAccessToken\Domain\Gateway\DcrInitialAccessTokenAuditGateway;
+use Civi\Lughauth\Features\Access\DcrInitialAccessToken\Infrastructure\Driven\DcrInitialAccessTokenAuditAdapter;
+use Civi\Lughauth\Features\Access\DcrInitialAccessToken\Infrastructure\Driven\DcrInitialAccessTokenAuditStore;
+use Civi\Lughauth\Shared\Infrastructure\Audit\AuditStores;
 
 class DcrInitialAccessTokenPlugin extends MicroPlugin
 {
@@ -47,6 +52,8 @@ class DcrInitialAccessTokenPlugin extends MicroPlugin
         $def[DcrInitialAccessTokenCommandRepositoryGateway::class] = \DI\autowire(DcrInitialAccessTokenCommandRepositoryAdapter::class);
         // Its manage acl joins the summary of GET /api/me/acl/manage
         $def[ManageAclController::CONTRIBUTORS] = [...($def[ManageAclController::CONTRIBUTORS] ?? []), 'access/dcr-initial-access-tokens' => DcrInitialAccessTokenAllowController::class];
+        $def[DcrInitialAccessTokenAuditGateway::class] = \DI\autowire(DcrInitialAccessTokenAuditAdapter::class);
+        $def[AuditStores::STORES] = [...($def[AuditStores::STORES] ?? []), DcrInitialAccessTokenAuditStore::class];
         return $def;
     }
     #[Override]
@@ -76,6 +83,7 @@ class DcrInitialAccessTokenPlugin extends MicroPlugin
             $handler->registerResourceAction("dcr-initial-access-token", "manage", "READ");
             $handler->registerResourceAction("dcr-initial-access-token", "create", "WRITE");
             $handler->registerResourceAction("dcr-initial-access-token", "retrieve", "READ");
+            $handler->registerResourceAction("dcr-initial-access-token", "history", "READ");
             $handler->registerResourceAction("dcr-initial-access-token", "update", "WRITE");
             $handler->registerResourceAction("dcr-initial-access-token", "delete", "WRITE");
 
@@ -98,8 +106,12 @@ class DcrInitialAccessTokenPlugin extends MicroPlugin
     public function setRoutesForDcrInitialAccessToken(RouteCollectorProxy $dcrInitialAccessTokenGroup): void
     {
         $dcrInitialAccessTokenGroup->get('', [DcrInitialAccessTokenListController::class, 'list']);
+        $dcrInitialAccessTokenGroup->get('/~/count', [DcrInitialAccessTokenListController::class, 'count']);
         $dcrInitialAccessTokenGroup->post('', [DcrInitialAccessTokenCreateController::class, 'create']);
         $dcrInitialAccessTokenGroup->get('/{uid}', [DcrInitialAccessTokenRetrieveController::class, 'retrieve']);
+        $dcrInitialAccessTokenGroup->get('/{uid}/history', [DcrInitialAccessTokenHistoryController::class, 'history']);
+        $dcrInitialAccessTokenGroup->get('/{uid}/history/{entryId}/preview', [DcrInitialAccessTokenHistoryController::class, 'preview']);
+        $dcrInitialAccessTokenGroup->post('/{uid}/history/{entryId}/restore', [DcrInitialAccessTokenHistoryController::class, 'restore']);
         $dcrInitialAccessTokenGroup->put('/{uid}', [DcrInitialAccessTokenUpdateController::class, 'update']);
         $dcrInitialAccessTokenGroup->patch('/~/bulk-edit', [DcrInitialAccessTokenBulkEditController::class, 'bulkEditAllForQuery']);
         $dcrInitialAccessTokenGroup->get('/~/bulk-edit-status/{uid}', [DcrInitialAccessTokenBulkEditController::class, 'checkBulkEditAllForQueryStatus']);

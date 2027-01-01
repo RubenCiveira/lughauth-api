@@ -11,6 +11,10 @@ use Civi\Lughauth\Features\Access\UserLoginThrottle\Infrastructure\Driven\UserLo
 use Civi\Lughauth\Features\Access\UserLoginThrottle\Infrastructure\Driven\UserLoginThrottleCommandRepositoryAdapter;
 use Civi\Lughauth\Features\Access\UserLoginThrottle\Domain\Gateway\UserLoginThrottleQueryRepositoryGateway;
 use Civi\Lughauth\Features\Access\UserLoginThrottle\Domain\Gateway\UserLoginThrottleCommandRepositoryGateway;
+use Civi\Lughauth\Features\Access\UserLoginThrottle\Domain\Gateway\UserLoginThrottleAuditGateway;
+use Civi\Lughauth\Features\Access\UserLoginThrottle\Infrastructure\Driven\UserLoginThrottleAuditAdapter;
+use Civi\Lughauth\Features\Access\UserLoginThrottle\Infrastructure\Driven\UserLoginThrottleAuditStore;
+use Civi\Lughauth\Shared\Infrastructure\Audit\AuditStores;
 
 class UserLoginThrottlePlugin extends MicroPlugin
 {
@@ -19,6 +23,8 @@ class UserLoginThrottlePlugin extends MicroPlugin
     {
         $def[UserLoginThrottleQueryRepositoryGateway::class] = \DI\autowire(UserLoginThrottleQueryRepositoryAdapter::class);
         $def[UserLoginThrottleCommandRepositoryGateway::class] = \DI\autowire(UserLoginThrottleCommandRepositoryAdapter::class);
+        $def[UserLoginThrottleAuditGateway::class] = \DI\autowire(UserLoginThrottleAuditAdapter::class);
+        $def[AuditStores::STORES] = [...($def[AuditStores::STORES] ?? []), UserLoginThrottleAuditStore::class];
         return $def;
     }
 }

@@ -15,6 +15,7 @@ use Civi\Lughauth\Features\Access\Role\Infrastructure\Driver\Rest\RoleRetrieveCo
 use Civi\Lughauth\Features\Access\Role\Infrastructure\Driver\Rest\RoleUpdateController;
 use Civi\Lughauth\Features\Access\Role\Infrastructure\Driver\Rest\RoleDeleteController;
 use Civi\Lughauth\Features\Access\Role\Infrastructure\Driver\Rest\RoleBulkEditController;
+use Civi\Lughauth\Features\Access\Role\Infrastructure\Driver\Rest\RoleHistoryController;
 use Civi\Lughauth\Shared\Security\Rbac\Handler;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
 use Civi\Lughauth\Shared\Security\SecurityPlugin;
@@ -32,6 +33,10 @@ use Civi\Lughauth\Features\Access\Role\Application\Usecase\Delete\RoleDeleteAllo
 use Civi\Lughauth\Features\Access\Role\Application\Policy\Allow\TenantAdminAllow;
 use Civi\Lughauth\Features\Access\Role\Application\Usecase\List\RoleListAllowDecision;
 use Civi\Lughauth\Features\Access\Role\Application\Usecase\Retrieve\RoleRetrieveAllowDecision;
+use Civi\Lughauth\Features\Access\Role\Domain\Gateway\RoleAuditGateway;
+use Civi\Lughauth\Features\Access\Role\Infrastructure\Driven\RoleAuditAdapter;
+use Civi\Lughauth\Features\Access\Role\Infrastructure\Driven\RoleAuditStore;
+use Civi\Lughauth\Shared\Infrastructure\Audit\AuditStores;
 
 class RolePlugin extends MicroPlugin
 {
@@ -42,6 +47,8 @@ class RolePlugin extends MicroPlugin
         $def[RoleCommandRepositoryGateway::class] = \DI\autowire(RoleCommandRepositoryAdapter::class);
         // Its manage acl joins the summary of GET /api/me/acl/manage
         $def[ManageAclController::CONTRIBUTORS] = [...($def[ManageAclController::CONTRIBUTORS] ?? []), 'access/roles' => RoleAllowController::class];
+        $def[RoleAuditGateway::class] = \DI\autowire(RoleAuditAdapter::class);
+        $def[AuditStores::STORES] = [...($def[AuditStores::STORES] ?? []), RoleAuditStore::class];
         return $def;
     }
     #[Override]
@@ -68,6 +75,7 @@ class RolePlugin extends MicroPlugin
             $handler->registerResourceAction("role", "manage", "READ");
             $handler->registerResourceAction("role", "create", "WRITE");
             $handler->registerResourceAction("role", "retrieve", "READ");
+            $handler->registerResourceAction("role", "history", "READ");
             $handler->registerResourceAction("role", "update", "WRITE");
             $handler->registerResourceAction("role", "delete", "WRITE");
 
@@ -84,8 +92,12 @@ class RolePlugin extends MicroPlugin
     public function setRoutesForRole(RouteCollectorProxy $roleGroup): void
     {
         $roleGroup->get('', [RoleListController::class, 'list']);
+        $roleGroup->get('/~/count', [RoleListController::class, 'count']);
         $roleGroup->post('', [RoleCreateController::class, 'create']);
         $roleGroup->get('/{uid}', [RoleRetrieveController::class, 'retrieve']);
+        $roleGroup->get('/{uid}/history', [RoleHistoryController::class, 'history']);
+        $roleGroup->get('/{uid}/history/{entryId}/preview', [RoleHistoryController::class, 'preview']);
+        $roleGroup->post('/{uid}/history/{entryId}/restore', [RoleHistoryController::class, 'restore']);
         $roleGroup->put('/{uid}', [RoleUpdateController::class, 'update']);
         $roleGroup->patch('/~/bulk-edit', [RoleBulkEditController::class, 'bulkEditAllForQuery']);
         $roleGroup->get('/~/bulk-edit-status/{uid}', [RoleBulkEditController::class, 'checkBulkEditAllForQueryStatus']);

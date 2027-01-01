@@ -208,14 +208,14 @@ class OauthClientPdoConnector
                      new SqlParam(name: 'requestObjectSigningAlg', value: $entity->getRequestObjectSigningAlg(), type: SqlParam::STR),
                      new SqlParam(name: 'jwksUri', value: $entity->getJwksUri(), type: SqlParam::TEXT),
                      new SqlParam(name: 'jwksJson', value: $entity->getJwksJson(), type: SqlParam::TEXT),
-                     new SqlParam(name: 'version', value: 0, type: SqlParam::INT)
+                     new SqlParam(name: 'version', value: $entity->getVersion() ?? 0, type: SqlParam::INT)
                 ]);
                 $entity = $this->saveChilds($entity);
             } catch (NotUniqueException $ex) {
                 $this->checkDuplicates($entity, true);
                 throw $ex;
             }
-            $created = $entity->withVersion(0);
+            $created = $entity->withVersion($entity->getVersion() ?? 0);
             if ($verify && !$verify($created)) {
                 $this->db->execute('DELETE FROM "access_oauth_client" where "uid" = :uid', [
                   new SqlParam(name: 'uid', value: $entity->uid(), type: SqlParam::STR)

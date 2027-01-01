@@ -15,6 +15,7 @@ use Civi\Lughauth\Features\Template\TemplateVersion\Infrastructure\Driver\Rest\T
 use Civi\Lughauth\Features\Template\TemplateVersion\Infrastructure\Driver\Rest\TemplateVersionUpdateController;
 use Civi\Lughauth\Features\Template\TemplateVersion\Infrastructure\Driver\Rest\TemplateVersionDeleteController;
 use Civi\Lughauth\Features\Template\TemplateVersion\Infrastructure\Driver\Rest\TemplateVersionBulkEditController;
+use Civi\Lughauth\Features\Template\TemplateVersion\Infrastructure\Driver\Rest\TemplateVersionHistoryController;
 use Civi\Lughauth\Shared\Security\Rbac\Handler;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
 use Civi\Lughauth\Shared\Security\SecurityPlugin;
@@ -33,6 +34,10 @@ use Civi\Lughauth\Features\Template\TemplateVersion\Application\Usecase\Update\T
 use Civi\Lughauth\Features\Template\TemplateVersion\Application\Usecase\List\TemplateVersionListAllowDecision;
 use Civi\Lughauth\Features\Template\TemplateVersion\Application\Usecase\Retrieve\TemplateVersionRetrieveAllowDecision;
 use Civi\Lughauth\Features\Template\TemplateVersion\Application\Usecase\Delete\TemplateVersionDeleteAllowDecision;
+use Civi\Lughauth\Features\Template\TemplateVersion\Domain\Gateway\TemplateVersionAuditGateway;
+use Civi\Lughauth\Features\Template\TemplateVersion\Infrastructure\Driven\TemplateVersionAuditAdapter;
+use Civi\Lughauth\Features\Template\TemplateVersion\Infrastructure\Driven\TemplateVersionAuditStore;
+use Civi\Lughauth\Shared\Infrastructure\Audit\AuditStores;
 
 class TemplateVersionPlugin extends MicroPlugin
 {
@@ -43,6 +48,8 @@ class TemplateVersionPlugin extends MicroPlugin
         $def[TemplateVersionCommandRepositoryGateway::class] = \DI\autowire(TemplateVersionCommandRepositoryAdapter::class);
         // Its manage acl joins the summary of GET /api/me/acl/manage
         $def[ManageAclController::CONTRIBUTORS] = [...($def[ManageAclController::CONTRIBUTORS] ?? []), 'document/template-versions' => TemplateVersionAllowController::class];
+        $def[TemplateVersionAuditGateway::class] = \DI\autowire(TemplateVersionAuditAdapter::class);
+        $def[AuditStores::STORES] = [...($def[AuditStores::STORES] ?? []), TemplateVersionAuditStore::class];
         return $def;
     }
     #[Override]
@@ -70,6 +77,7 @@ class TemplateVersionPlugin extends MicroPlugin
             $handler->registerResourceAction("template-version", "manage", "READ");
             $handler->registerResourceAction("template-version", "create", "WRITE");
             $handler->registerResourceAction("template-version", "retrieve", "READ");
+            $handler->registerResourceAction("template-version", "history", "READ");
             $handler->registerResourceAction("template-version", "update", "WRITE");
             $handler->registerResourceAction("template-version", "delete", "WRITE");
 
@@ -89,8 +97,12 @@ class TemplateVersionPlugin extends MicroPlugin
     public function setRoutesForTemplateVersion(RouteCollectorProxy $templateVersionGroup): void
     {
         $templateVersionGroup->get('', [TemplateVersionListController::class, 'list']);
+        $templateVersionGroup->get('/~/count', [TemplateVersionListController::class, 'count']);
         $templateVersionGroup->post('', [TemplateVersionCreateController::class, 'create']);
         $templateVersionGroup->get('/{uid}', [TemplateVersionRetrieveController::class, 'retrieve']);
+        $templateVersionGroup->get('/{uid}/history', [TemplateVersionHistoryController::class, 'history']);
+        $templateVersionGroup->get('/{uid}/history/{entryId}/preview', [TemplateVersionHistoryController::class, 'preview']);
+        $templateVersionGroup->post('/{uid}/history/{entryId}/restore', [TemplateVersionHistoryController::class, 'restore']);
         $templateVersionGroup->put('/{uid}', [TemplateVersionUpdateController::class, 'update']);
         $templateVersionGroup->patch('/~/bulk-edit', [TemplateVersionBulkEditController::class, 'bulkEditAllForQuery']);
         $templateVersionGroup->get('/~/bulk-edit-status/{uid}', [TemplateVersionBulkEditController::class, 'checkBulkEditAllForQueryStatus']);

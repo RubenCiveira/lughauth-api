@@ -10,8 +10,11 @@ use Throwable;
 use Civi\Lughauth\Shared\Security\Allow;
 use Civi\Lughauth\Shared\Exception\UnauthorizedException;
 use Civi\Lughauth\Features\Identity\TenantLoginProvider\Application\Service\Visibility\TenantLoginProviderVisibilityService;
+use Civi\Lughauth\Features\Identity\TenantLoginProvider\Domain\Gateway\TenantLoginProviderAuditGateway;
 use Civi\Lughauth\Features\Identity\TenantLoginProvider\Domain\TenantLoginProvider;
 use Civi\Lughauth\Features\Identity\TenantLoginProvider\Domain\Gateway\TenantLoginProviderCommandRepositoryGateway;
+use Civi\Lughauth\Shared\Exception\ConstraintException;
+use Civi\Lughauth\Shared\Value\Random;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
 use Civi\Lughauth\Shared\Observability\TracerAwareTrait;
 
@@ -24,6 +27,7 @@ class TenantLoginProviderCreateUsecase
         private readonly EventDispatcherInterface $dispatcher,
         private readonly TenantLoginProviderVisibilityService $visibility,
         private readonly TenantLoginProviderCommandRepositoryGateway $writer,
+        private readonly TenantLoginProviderAuditGateway $audit,
     ) {
     }
 
@@ -54,12 +58,18 @@ class TenantLoginProviderCreateUsecase
             $attributes = $this->visibility->copyWithFixed($params->toAttributes());
             $enriched = $this->dispatcher->dispatch(new TenantLoginProviderCreateEnrich($params, $attributes));
             $input = $enriched->getEnrichedAttributes();
+            // The key sent by the client must be a UUID v7, whatever time it carries
+            $key = $input->getUid();
+            if (null !== $key && !Random::isUuid7($key)) {
+                throw ConstraintException::ofError('uuid-v7', ['uid'], [$key]);
+            }
             $entity = TenantLoginProvider::create($input);
             $result = $this->writer->create(
                 $entity,
                 fn (TenantLoginProvider $created) =>
                             $this->visibility->checkVisibility($created)
             );
+            $this->audit->created('create', $result);
             $output = $this->visibility->copyWithHidden($this->visibility->prepareVisibleData($result));
             return new TenantLoginProviderCreateResult($output);
         } catch (Throwable $ex) {

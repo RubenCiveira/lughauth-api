@@ -12,6 +12,7 @@ use Civi\Lughauth\Shared\Exception\UnauthorizedException;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
 use Civi\Lughauth\Shared\Context;
 use Civi\Lughauth\Shared\Exception\ConstraintException;
+use Civi\Lughauth\Features\Access\UserPersonalApiKey\Domain\Gateway\UserPersonalApiKeyAuditGateway;
 use Civi\Lughauth\Features\Access\UserPersonalApiKey\Domain\UserPersonalApiKeyRef;
 use Civi\Lughauth\Features\Access\UserPersonalApiKey\Application\Service\Visibility\UserPersonalApiKeyVisibilityService;
 use Civi\Lughauth\Features\Access\UserPersonalApiKey\Domain\Gateway\UserPersonalApiKeyCommandRepositoryGateway;
@@ -27,6 +28,7 @@ class UserPersonalApiKeyRevokeUsecase
         private readonly EventDispatcherInterface $dispatcher,
         private readonly UserPersonalApiKeyVisibilityService $visibility,
         private readonly UserPersonalApiKeyCommandRepositoryGateway $writer,
+        private readonly UserPersonalApiKeyAuditGateway $audit,
         private readonly Context $context,
     ) {
     }
@@ -65,6 +67,7 @@ class UserPersonalApiKeyRevokeUsecase
             $this->dispatcher->dispatch(new UserPersonalApiKeyRevokeCheck($original));
             $modified = $original->revoke();
             $result = $this->writer->update($original, $modified);
+            $this->audit->updated('revoke', $result, $original);
             $output = $this->visibility->copyWithHidden($this->visibility->prepareVisibleData($result));
             return new UserPersonalApiKeyRevokeResult($output);
         } catch (Throwable $ex) {

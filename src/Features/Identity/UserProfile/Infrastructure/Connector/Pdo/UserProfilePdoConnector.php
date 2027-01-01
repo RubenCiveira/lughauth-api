@@ -153,13 +153,13 @@ class UserProfilePdoConnector
                      new SqlParam(name: 'phoneNumberVerified', value: $entity->isPhoneNumberVerified(), type: SqlParam::BOOL),
                      new SqlParam(name: 'addressJson', value: $entity->getAddressJson(), type: SqlParam::TEXT),
                      new SqlParam(name: 'updatedAt', value: $entity->getUpdatedAt(), type: SqlParam::STR),
-                     new SqlParam(name: 'version', value: 0, type: SqlParam::INT)
+                     new SqlParam(name: 'version', value: $entity->getVersion() ?? 0, type: SqlParam::INT)
                 ]);
             } catch (NotUniqueException $ex) {
                 $this->checkDuplicates($entity, true);
                 throw $ex;
             }
-            $created = $entity->withVersion(0);
+            $created = $entity->withVersion($entity->getVersion() ?? 0);
             if ($verify && !$verify($created)) {
                 $this->db->execute('DELETE FROM "identity_user_profile" where "uid" = :uid', [
                   new SqlParam(name: 'uid', value: $entity->uid(), type: SqlParam::STR)

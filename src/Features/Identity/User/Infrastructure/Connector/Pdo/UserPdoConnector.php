@@ -153,13 +153,13 @@ class UserPdoConnector
                      new SqlParam(name: 'secondFactorSeed', value: $entity->getStoredSecondFactorSeed(), type: SqlParam::STR),
                      new SqlParam(name: 'blockedUntil', value: $entity->getBlockedUntil(), type: SqlParam::STR),
                      new SqlParam(name: 'federatedProvider', value: $entity->getFederatedProvider(), type: SqlParam::STR),
-                     new SqlParam(name: 'version', value: 0, type: SqlParam::INT)
+                     new SqlParam(name: 'version', value: $entity->getVersion() ?? 0, type: SqlParam::INT)
                 ]);
             } catch (NotUniqueException $ex) {
                 $this->checkDuplicates($entity, true);
                 throw $ex;
             }
-            $created = $entity->withVersion(0);
+            $created = $entity->withVersion($entity->getVersion() ?? 0);
             if ($verify && !$verify($created)) {
                 $this->db->execute('DELETE FROM "identity_user" where "uid" = :uid', [
                   new SqlParam(name: 'uid', value: $entity->uid(), type: SqlParam::STR)

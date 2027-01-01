@@ -25,9 +25,9 @@ use Civi\Lughauth\Bootstrap\Management\EntityChangelog\LoadChangesManagement;
 use Civi\Lughauth\Bootstrap\Management\EntityChangelog\MarkAckManagement;
 use Civi\Lughauth\Bootstrap\Management\EntityChangelog\UpdateChangelogManagement;
 use Civi\Lughauth\Bootstrap\Management\Histogram\HistogramManagement;
-use Civi\Lughauth\Bootstrap\Management\History\HistoryManagement;
 use Civi\Lughauth\Bootstrap\MicroConfig;
 use Civi\Lughauth\Bootstrap\Middleware\Metrics\PrometheusRegistryExporter;
+use Civi\Lughauth\Shared\Infrastructure\Audit\AuditPurger;
 use Civi\Lughauth\Shared\Infrastructure\Scheduler\SchedulerManager;
 use Civi\Lughauth\Shared\Infrastructure\StartupProcessor;
 
@@ -36,6 +36,9 @@ use Civi\Lughauth\Shared\Infrastructure\StartupProcessor;
  */
 class ManagementPlugin extends MicroPlugin
 {
+    /** When the audit is purged by default: every day at 03:30. */
+    public const string AUDIT_PURGE_CRON = '30 3 * * *';
+
     /**
      * Registers the metrics export scheduler.
      */
@@ -43,6 +46,11 @@ class ManagementPlugin extends MicroPlugin
     public function registerSchedulers(SchedulerManager $scheduler): void
     {
         $scheduler->register(new CronExpression('*/15 * * * *'), PrometheusRegistryExporter::class, "forceDump");
+        // The purge of the audit by retention, every day (APP_AUDIT_PURGE_CRON, off to stop it)
+        $cron = trim((string) ($_ENV['APP_AUDIT_PURGE_CRON'] ?? self::AUDIT_PURGE_CRON));
+        if ('' !== $cron && 'off' !== strtolower($cron)) {
+            $scheduler->register(new CronExpression($cron), AuditPurger::class, 'daily');
+        }
     }
 
     /**
@@ -69,7 +77,6 @@ class ManagementPlugin extends MicroPlugin
             $all[] = $container->get(LogCollector::class);
         }
         if ($def->withAudit) {
-            $all[] = $container->get(HistoryManagement::class);
             $all[] = $container->get(AuditManagement::class);
         }
         $all[] = $container->get(HistogramManagement::class);

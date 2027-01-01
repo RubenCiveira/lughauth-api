@@ -15,6 +15,7 @@ use Civi\Lughauth\Features\Access\ResourceServer\Application\Usecase\List\Resour
 use Civi\Lughauth\Features\Access\ResourceServer\Application\Usecase\Update\ResourceServerUpdateUsecase;
 use Civi\Lughauth\Features\Access\ResourceServer\Application\Usecase\Delete\ResourceServerDeleteUsecase;
 use Civi\Lughauth\Features\Access\ResourceServer\Application\Usecase\Retrieve\ResourceServerRetrieveUsecase;
+use Civi\Lughauth\Features\Access\ResourceServer\Application\Usecase\History\ResourceServerHistoryUsecase;
 use Civi\Lughauth\Features\Access\ResourceServer\Application\Usecase\Enable\ResourceServerEnableUsecase;
 use Civi\Lughauth\Features\Access\ResourceServer\Application\Usecase\Disable\ResourceServerDisableUsecase;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
@@ -33,6 +34,7 @@ class ResourceServerAllowController
         private readonly ResourceServerUpdateUsecase $updateUsecase,
         private readonly ResourceServerDeleteUsecase $deleteUsecase,
         private readonly ResourceServerRetrieveUsecase $retrieveUsecase,
+        private readonly ResourceServerHistoryUsecase $historyUsecase,
         private readonly ResourceServerEnableUsecase $enableUsecase,
         private readonly ResourceServerDisableUsecase $disableUsecase,
     ) {
@@ -111,6 +113,7 @@ class ResourceServerAllowController
                 $this->updateUsecase->allowUpdate($ref),
               $this->deleteUsecase->allowDelete($ref),
               $this->retrieveUsecase->allowRetrieve($ref),
+              $this->historyUsecase->allowHistory($ref),
               $this->enableUsecase->allowEnable($ref),
               $this->disableUsecase->allowDisable($ref),
               ],

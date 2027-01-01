@@ -10,6 +10,7 @@ use Throwable;
 use Civi\Lughauth\Shared\Security\Allow;
 use Civi\Lughauth\Shared\Exception\UnauthorizedException;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
+use Civi\Lughauth\Features\Identity\TenantLoginProvider\Domain\Gateway\TenantLoginProviderAuditGateway;
 use Civi\Lughauth\Features\Identity\TenantLoginProvider\Domain\TenantLoginProviderRef;
 use Civi\Lughauth\Features\Identity\TenantLoginProvider\Application\Service\Visibility\TenantLoginProviderVisibilityService;
 use Civi\Lughauth\Features\Identity\TenantLoginProvider\Domain\Gateway\TenantLoginProviderCommandRepositoryGateway;
@@ -25,6 +26,7 @@ class TenantLoginProviderEnableUsecase
         private readonly EventDispatcherInterface $dispatcher,
         private readonly TenantLoginProviderVisibilityService $visibility,
         private readonly TenantLoginProviderCommandRepositoryGateway $writer,
+        private readonly TenantLoginProviderAuditGateway $audit,
     ) {
     }
 
@@ -58,6 +60,7 @@ class TenantLoginProviderEnableUsecase
             $this->dispatcher->dispatch(new TenantLoginProviderEnableCheck($original));
             $modified = $original->enable();
             $result = $this->writer->update($original, $modified);
+            $this->audit->updated('enable', $result, $original);
             $output = $this->visibility->copyWithHidden($this->visibility->prepareVisibleData($result));
             return new TenantLoginProviderEnableResult($output);
         } catch (Throwable $ex) {

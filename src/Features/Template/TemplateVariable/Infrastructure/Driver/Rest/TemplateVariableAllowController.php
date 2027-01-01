@@ -15,6 +15,7 @@ use Civi\Lughauth\Features\Template\TemplateVariable\Application\Usecase\List\Te
 use Civi\Lughauth\Features\Template\TemplateVariable\Application\Usecase\Update\TemplateVariableUpdateUsecase;
 use Civi\Lughauth\Features\Template\TemplateVariable\Application\Usecase\Delete\TemplateVariableDeleteUsecase;
 use Civi\Lughauth\Features\Template\TemplateVariable\Application\Usecase\Retrieve\TemplateVariableRetrieveUsecase;
+use Civi\Lughauth\Features\Template\TemplateVariable\Application\Usecase\History\TemplateVariableHistoryUsecase;
 use Civi\Lughauth\Features\Template\TemplateVariable\Application\Usecase\Enable\TemplateVariableEnableUsecase;
 use Civi\Lughauth\Features\Template\TemplateVariable\Application\Usecase\Disable\TemplateVariableDisableUsecase;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
@@ -33,6 +34,7 @@ class TemplateVariableAllowController
         private readonly TemplateVariableUpdateUsecase $updateUsecase,
         private readonly TemplateVariableDeleteUsecase $deleteUsecase,
         private readonly TemplateVariableRetrieveUsecase $retrieveUsecase,
+        private readonly TemplateVariableHistoryUsecase $historyUsecase,
         private readonly TemplateVariableEnableUsecase $enableUsecase,
         private readonly TemplateVariableDisableUsecase $disableUsecase,
     ) {
@@ -111,6 +113,7 @@ class TemplateVariableAllowController
                 $this->updateUsecase->allowUpdate($ref),
               $this->deleteUsecase->allowDelete($ref),
               $this->retrieveUsecase->allowRetrieve($ref),
+              $this->historyUsecase->allowHistory($ref),
               $this->enableUsecase->allowEnable($ref),
               $this->disableUsecase->allowDisable($ref),
               ],

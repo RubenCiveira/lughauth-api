@@ -11,6 +11,10 @@ use Civi\Lughauth\Features\Access\UserMfaEnrollment\Infrastructure\Driven\UserMf
 use Civi\Lughauth\Features\Access\UserMfaEnrollment\Infrastructure\Driven\UserMfaEnrollmentCommandRepositoryAdapter;
 use Civi\Lughauth\Features\Access\UserMfaEnrollment\Domain\Gateway\UserMfaEnrollmentQueryRepositoryGateway;
 use Civi\Lughauth\Features\Access\UserMfaEnrollment\Domain\Gateway\UserMfaEnrollmentCommandRepositoryGateway;
+use Civi\Lughauth\Features\Access\UserMfaEnrollment\Domain\Gateway\UserMfaEnrollmentAuditGateway;
+use Civi\Lughauth\Features\Access\UserMfaEnrollment\Infrastructure\Driven\UserMfaEnrollmentAuditAdapter;
+use Civi\Lughauth\Features\Access\UserMfaEnrollment\Infrastructure\Driven\UserMfaEnrollmentAuditStore;
+use Civi\Lughauth\Shared\Infrastructure\Audit\AuditStores;
 
 class UserMfaEnrollmentPlugin extends MicroPlugin
 {
@@ -19,6 +23,8 @@ class UserMfaEnrollmentPlugin extends MicroPlugin
     {
         $def[UserMfaEnrollmentQueryRepositoryGateway::class] = \DI\autowire(UserMfaEnrollmentQueryRepositoryAdapter::class);
         $def[UserMfaEnrollmentCommandRepositoryGateway::class] = \DI\autowire(UserMfaEnrollmentCommandRepositoryAdapter::class);
+        $def[UserMfaEnrollmentAuditGateway::class] = \DI\autowire(UserMfaEnrollmentAuditAdapter::class);
+        $def[AuditStores::STORES] = [...($def[AuditStores::STORES] ?? []), UserMfaEnrollmentAuditStore::class];
         return $def;
     }
 }

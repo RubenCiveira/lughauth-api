@@ -11,6 +11,7 @@ use Civi\Lughauth\Shared\Security\Allow;
 use Civi\Lughauth\Shared\Exception\UnauthorizedException;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
 use Civi\Lughauth\Features\Identity\TenantTermsOfUse\Domain\TenantTermsOfUseRef;
+use Civi\Lughauth\Features\Identity\TenantTermsOfUse\Domain\Gateway\TenantTermsOfUseAuditGateway;
 use Civi\Lughauth\Features\Identity\TenantTermsOfUse\Application\Service\Visibility\TenantTermsOfUseVisibilityService;
 use Civi\Lughauth\Features\Identity\TenantTermsOfUse\Domain\Gateway\TenantTermsOfUseCommandRepositoryGateway;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
@@ -27,6 +28,7 @@ class TenantTermsOfUseUpdateUsecase
         private readonly EventDispatcherInterface $dispatcher,
         private readonly TenantTermsOfUseVisibilityService $visibility,
         private readonly TenantTermsOfUseCommandRepositoryGateway $writer,
+        private readonly TenantTermsOfUseAuditGateway $audit,
     ) {
     }
 
@@ -72,12 +74,30 @@ class TenantTermsOfUseUpdateUsecase
     }
 
     /**
+     * Go back to a version of the history: an update (permission, visibility, check, enrich, field rules and
+     * optimistic lock) that the history records as the usecase restore-version.
+     */
+    public function restore(string $uid, TenantTermsOfUseUpdateParams $params): TenantTermsOfUseUpdateResult
+    {
+        $this->logDebug("Run restore of a version for Tenant terms of use");
+        $span = $this->startSpan("Run restore of a version for Tenant terms of use");
+        try {
+            return $this->change($uid, fn () => $params, 'restore-version');
+        } catch (Throwable $ex) {
+            $span->recordException($ex);
+            throw $ex;
+        } finally {
+            $span->end();
+        }
+    }
+
+    /**
      * The only path of a change: the update and each item of a bulk edit go through it. `$paramsOf` gives the
      * values to save from the reference and the stored item.
      *
      * @param callable(TenantTermsOfUseRef, mixed): TenantTermsOfUseUpdateParams $paramsOf
      */
-    private function change(string $uid, callable $paramsOf): TenantTermsOfUseUpdateResult
+    private function change(string $uid, callable $paramsOf, string $usecase = 'update'): TenantTermsOfUseUpdateResult
     {
         $ref = new TenantTermsOfUseRef($uid);
         $allow = $this->allowUpdate($ref);
@@ -93,6 +113,7 @@ class TenantTermsOfUseUpdateUsecase
         $enriched = $this->dispatcher->dispatch(new TenantTermsOfUseUpdateEnrich($params, $original, $attributes));
         $modified = $original->update($enriched->getEnrichedAttributes());
         $result = $this->writer->update($original, $modified);
+        $this->audit->updated($usecase, $result, $original);
         $output = $this->visibility->copyWithHidden($this->visibility->prepareVisibleData($result));
         return new TenantTermsOfUseUpdateResult($output);
     }

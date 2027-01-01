@@ -17,6 +17,7 @@ use Civi\Lughauth\Features\Template\TemplateVariable\Infrastructure\Driver\Rest\
 use Civi\Lughauth\Features\Template\TemplateVariable\Infrastructure\Driver\Rest\TemplateVariableEnableController;
 use Civi\Lughauth\Features\Template\TemplateVariable\Infrastructure\Driver\Rest\TemplateVariableDisableController;
 use Civi\Lughauth\Features\Template\TemplateVariable\Infrastructure\Driver\Rest\TemplateVariableBulkEditController;
+use Civi\Lughauth\Features\Template\TemplateVariable\Infrastructure\Driver\Rest\TemplateVariableHistoryController;
 use Civi\Lughauth\Shared\Security\Rbac\Handler;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
 use Civi\Lughauth\Shared\Security\SecurityPlugin;
@@ -41,6 +42,10 @@ use Civi\Lughauth\Features\Template\TemplateVariable\Application\Usecase\Retriev
 use Civi\Lughauth\Features\Template\TemplateVariable\Application\Usecase\Delete\TemplateVariableDeleteAllowDecision;
 use Civi\Lughauth\Features\Template\TemplateVariable\Application\Usecase\Enable\TemplateVariableEnableAllowDecision;
 use Civi\Lughauth\Features\Template\TemplateVariable\Application\Usecase\Disable\TemplateVariableDisableAllowDecision;
+use Civi\Lughauth\Features\Template\TemplateVariable\Domain\Gateway\TemplateVariableAuditGateway;
+use Civi\Lughauth\Features\Template\TemplateVariable\Infrastructure\Driven\TemplateVariableAuditAdapter;
+use Civi\Lughauth\Features\Template\TemplateVariable\Infrastructure\Driven\TemplateVariableAuditStore;
+use Civi\Lughauth\Shared\Infrastructure\Audit\AuditStores;
 
 class TemplateVariablePlugin extends MicroPlugin
 {
@@ -51,6 +56,8 @@ class TemplateVariablePlugin extends MicroPlugin
         $def[TemplateVariableCommandRepositoryGateway::class] = \DI\autowire(TemplateVariableCommandRepositoryAdapter::class);
         // Its manage acl joins the summary of GET /api/me/acl/manage
         $def[ManageAclController::CONTRIBUTORS] = [...($def[ManageAclController::CONTRIBUTORS] ?? []), 'document/template-variable' => TemplateVariableAllowController::class];
+        $def[TemplateVariableAuditGateway::class] = \DI\autowire(TemplateVariableAuditAdapter::class);
+        $def[AuditStores::STORES] = [...($def[AuditStores::STORES] ?? []), TemplateVariableAuditStore::class];
         return $def;
     }
     #[Override]
@@ -82,6 +89,7 @@ class TemplateVariablePlugin extends MicroPlugin
             $handler->registerResourceAction("template-variable", "manage", "READ");
             $handler->registerResourceAction("template-variable", "create", "WRITE");
             $handler->registerResourceAction("template-variable", "retrieve", "READ");
+            $handler->registerResourceAction("template-variable", "history", "READ");
             $handler->registerResourceAction("template-variable", "update", "WRITE");
             $handler->registerResourceAction("template-variable", "delete", "WRITE");
             $handler->registerResourceAction("template-variable", "enable", "WRITE");
@@ -103,8 +111,12 @@ class TemplateVariablePlugin extends MicroPlugin
     public function setRoutesForTemplateVariable(RouteCollectorProxy $templateVariableGroup): void
     {
         $templateVariableGroup->get('', [TemplateVariableListController::class, 'list']);
+        $templateVariableGroup->get('/~/count', [TemplateVariableListController::class, 'count']);
         $templateVariableGroup->post('', [TemplateVariableCreateController::class, 'create']);
         $templateVariableGroup->get('/{uid}', [TemplateVariableRetrieveController::class, 'retrieve']);
+        $templateVariableGroup->get('/{uid}/history', [TemplateVariableHistoryController::class, 'history']);
+        $templateVariableGroup->get('/{uid}/history/{entryId}/preview', [TemplateVariableHistoryController::class, 'preview']);
+        $templateVariableGroup->post('/{uid}/history/{entryId}/restore', [TemplateVariableHistoryController::class, 'restore']);
         $templateVariableGroup->put('/{uid}', [TemplateVariableUpdateController::class, 'update']);
         $templateVariableGroup->patch('/~/bulk-edit', [TemplateVariableBulkEditController::class, 'bulkEditAllForQuery']);
         $templateVariableGroup->get('/~/bulk-edit-status/{uid}', [TemplateVariableBulkEditController::class, 'checkBulkEditAllForQueryStatus']);

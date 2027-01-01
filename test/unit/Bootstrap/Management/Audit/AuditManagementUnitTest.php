@@ -4,62 +4,260 @@
 declare(strict_types=1);
 
 use PHPUnit\Framework\TestCase;
-use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
-use Psr\Http\Message\ServerRequestInterface;
-use Civi\Lughauth\Shared\Exception\ConstraintException;
-use Civi\Lughauth\Shared\Infrastructure\Audit\AuditQueryService;
+use Psr\Http\Message\ResponseInterface;
+use Slim\Psr7\Factory\ResponseFactory;
+use Slim\Psr7\Factory\ServerRequestFactory;
 use Civi\Lughauth\Bootstrap\Management\Audit\AuditManagement;
+use Civi\Lughauth\Bootstrap\Management\ManagementPathsInterface;
+use Civi\Lughauth\Shared\Audit\RecoverPlan;
+use Civi\Lughauth\Shared\Audit\RecoverPlanner;
+use Civi\Lughauth\Shared\Audit\RecoverRequest;
+use Civi\Lughauth\Shared\Audit\RecoverStopped;
+use Civi\Lughauth\Shared\Context;
+use Civi\Lughauth\Shared\Infrastructure\Audit\AuditContext;
+use Civi\Lughauth\Shared\Infrastructure\Audit\AuditEvent;
+use Civi\Lughauth\Shared\Infrastructure\Audit\AuditManagementService;
+use Civi\Lughauth\Shared\Infrastructure\Audit\AuditStore;
+use Civi\Lughauth\Shared\Infrastructure\Audit\AuditStores;
+use Civi\Lughauth\Shared\Infrastructure\Audit\AuditWriteService;
+use Civi\Lughauth\Shared\Security\Identity;
 
 /**
- * Unit tests for {@see AuditManagement}.
+ * The audit of management over a real SQLite: queries, and the recoveries in one transaction.
  */
-#[AllowMockObjectsWithoutExpectations]
 final class AuditManagementUnitTest extends TestCase
 {
-    /**
-     * Ensures audit log entries are returned for valid filters.
-     */
-    public function testGetReturnsAuditLog(): void
+    private const string NOTES = 'app_xx_history_note';
+    private const string TAGS = 'app_xx_history_tag';
+
+    private PDO $pdo;
+    private AuditManagement $management;
+    /** The store of the notes, that keeps the requests it gets */
+    private AuditStore $note;
+
+    protected function setUp(): void
     {
-        /* Arrange: create the audit query mock and request filters. */
-        $query = $this->createMock(AuditQueryService::class);
-        $query->expects($this->once())
-            ->method('getAuditLog')
-            ->with('user', $this->isInstanceOf(DateTimeImmutable::class), $this->isInstanceOf(DateTimeImmutable::class))
-            ->willReturn([['id' => 'a1']]);
-
-        $request = $this->createRequest(['user' => 'user', 'from' => '2024-01-01', 'to' => '2024-01-02']);
-        $management = new AuditManagement($query);
-
-        /* Act: execute the audit log handler. */
-        $result = ($management->get())($request);
-
-        /* Assert: verify the audit log payload is returned. */
-        $this->assertSame([['id' => 'a1']], $result);
-        $this->assertNull($management->set());
-        $this->assertSame('audit', $management->name());
+        $this->pdo = new PDO('sqlite::memory:');
+        $this->pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+        AuditWriteServiceUnitTest::schema($this->pdo, self::NOTES, self::TAGS);
+        $this->pdo->exec('CREATE TABLE note (uid VARCHAR(36) PRIMARY KEY, title VARCHAR(50))');
+        $this->pdo->exec('CREATE TABLE tag (uid VARCHAR(36) PRIMARY KEY, note VARCHAR(36) NOT NULL REFERENCES note (uid))');
+        $this->pdo->exec('PRAGMA foreign_keys = ON');
+        $this->note = $this->store('note', self::NOTES, []);
+        $stores = new AuditStores([$this->store('tag', self::TAGS, ['note']), $this->note]);
+        $this->management = new AuditManagement(new AuditManagementService($this->pdo, $stores));
     }
 
-    /**
-     * Ensures a missing user filter raises a constraint exception.
-     */
-    public function testGetThrowsOnMissingUser(): void
+    /** A store whose recovery inserts the record in its table. */
+    private function store(string $entity, string $table, array $references): AuditStore
     {
-        /* Arrange: create the management handler with no user filter. */
-        $query = $this->createMock(AuditQueryService::class);
-        $management = new AuditManagement($query);
+        $pdo = $this->pdo;
+        return new class ($entity, $table, $references, $pdo) implements AuditStore {
+            private const array FIELDS = ['restorable' => ['title', 'note'], 'ignored' => ['uid'], 'masked' => [],
+                'required' => [], 'omitted' => [], 'unsupported' => []];
 
-        /* Act: execute the handler with missing parameters. */
-        $this->expectException(ConstraintException::class);
-        ($management->get())($this->createRequest([]));
+            public function __construct(
+                private string $entity,
+                private string $table,
+                private array $references,
+                private PDO $pdo
+            ) {
+            }
 
-        /* Assert: verify a constraint exception is thrown. */
+            public function entity(): string
+            {
+                return $this->entity;
+            }
+
+            public function table(): string
+            {
+                return $this->table;
+            }
+
+            public function references(): array
+            {
+                return $this->references;
+            }
+
+            public function recoverable(): bool
+            {
+                return true;
+            }
+
+            public function plan(RecoverRequest $request): RecoverPlan
+            {
+                return RecoverPlanner::plan($request, self::FIELDS);
+            }
+
+            public function check(RecoverRequest $request): RecoverPlan
+            {
+                return $this->plan($request);
+            }
+
+            /** @var list<RecoverRequest> */
+            public array $requests = [];
+
+            public function recover(RecoverRequest $request): RecoverPlan
+            {
+                $this->requests[] = $request;
+                $plan = $this->plan($request);
+                if ('note' === $this->entity) {
+                    $this->pdo->prepare('INSERT INTO note (uid, title) VALUES (?, ?)')
+                        ->execute([$request->entityId, $plan->values['title'] ?? null]);
+                } else {
+                    $this->pdo->prepare('INSERT INTO tag (uid, note) VALUES (?, ?)')
+                        ->execute([$request->entityId, $plan->values['note'] ?? null]);
+                }
+                $done = $plan->withRecovered(!$request->dryRun);
+                if ($request->dryRun) {
+                    throw new RecoverStopped($done);
+                }
+                return $done;
+            }
+        };
     }
 
-    private function createRequest(array $params): ServerRequestInterface
+    private function write(string $request, string $table, AuditEvent ...$events): void
     {
-        $request = $this->createMock(ServerRequestInterface::class);
-        $request->method('getQueryParams')->willReturn($params);
-        return $request;
+        $context = new AuditContext();
+        $context->begin($request, 'rest', 'UA', 'DELETE', '/api/notes');
+        $app = $this->createStub(Context::class);
+        $app->method('getIdentity')->willReturn(Identity::from(false, name: 'ana'));
+        $writer = new AuditWriteService($this->pdo, $context, $app);
+        foreach ($events as $event) {
+            $writer->record($table, $event);
+            usleep(1000);
+        }
+    }
+
+    /** A note created, changed and deleted with its tag in one action. */
+    private function story(): void
+    {
+        $this->write('r-1', self::NOTES, new AuditEvent('create', 'create', 'n-1', 1, after: ['uid' => 'n-1', 'title' => 'a']));
+        $this->write('r-2', self::NOTES, new AuditEvent('update', 'update', 'n-1', 2, before: ['title' => 'a'], after: ['title' => 'b']));
+        $this->write('r-3', self::NOTES, new AuditEvent('delete', 'delete', 'n-1', 2, before: ['uid' => 'n-1', 'title' => 'b']));
+        $this->write('r-3', self::TAGS, new AuditEvent('delete', 'delete', 't-1', 1, before: ['uid' => 't-1', 'note' => 'n-1']));
+    }
+
+    /** @return array{0: int, 1: mixed} */
+    private function call(string $method, string $path, array $query = [], ?array $body = null): array
+    {
+        $request = (new ServerRequestFactory())->createServerRequest($method, 'http://localhost/management/audit/' . $path)
+            ->withQueryParams($query)->withAttribute(ManagementPathsInterface::PATH, $path);
+        $response = (new ResponseFactory())->createResponse();
+        $answer = 'GET' === $method ? ($this->management->get())($request, $response)
+            : ($this->management->set())($request, $body, $response);
+        $this->assertInstanceOf(ResponseInterface::class, $answer);
+        return [$answer->getStatusCode(), json_decode((string) $answer->getBody(), true)];
+    }
+
+    public function testListsTheEntitiesAndTheActionsNewestFirst(): void
+    {
+        $this->story();
+        $this->assertSame('audit', $this->management->name());
+        [$status, $entities] = $this->call('GET', 'entities');
+        $this->assertSame(200, $status);
+        $this->assertSame([['entity' => 'note', 'table' => self::NOTES], ['entity' => 'tag', 'table' => self::TAGS]], $entities);
+
+        [, $first] = $this->call('GET', 'actions', ['limit' => '2']);
+        $this->assertCount(2, $first['content']);
+        $this->assertTrue($first['hasNext']);
+        $this->assertSame(['note', 'tag'], $first['content'][0]['entities']);
+        [, $second] = $this->call('GET', 'actions', ['limit' => '2', 'cursor' => $first['next']]);
+        $this->assertSame([AuditContext::actionIdOf('r-1')], array_column($second['content'], 'id'));
+        [, $tags] = $this->call('GET', 'actions', ['entity' => 'tag']);
+        $this->assertSame([AuditContext::actionIdOf('r-3')], array_column($tags['content'], 'id'));
+    }
+
+    public function testGivesAnActionWithItsChangesAndTheHistoryOfARecord(): void
+    {
+        $this->story();
+        [$status, $action] = $this->call('GET', 'actions/' . AuditContext::actionIdOf('r-3'));
+        $this->assertSame(200, $status);
+        $this->assertSame(['note', 'tag'], array_column($action['changes'], 'entity'));
+        $this->assertSame(['delete', 'delete'], array_column($action['changes'], 'operation'));
+
+        [, $history] = $this->call('GET', 'entities/note/n-1/history');
+        $this->assertSame(['delete', 'update', 'create'], array_column($history['content'], 'operation'));
+        $this->assertSame(AuditContext::actionIdOf('r-2'), $history['content'][1]['action']['id']);
+
+        [, $deleted] = $this->call('GET', 'entities/note/deleted');
+        $this->assertSame(['n-1'], array_column($deleted['content'], 'entityId'));
+        $this->assertTrue($deleted['content'][0]['recoverable']);
+
+        $this->assertSame(404, $this->call('GET', 'actions/missing')[0]);
+        $this->assertSame(404, $this->call('GET', 'entities/other/deleted')[0]);
+        $this->assertSame(400, $this->call('GET', 'entities/note/deleted', ['state' => 'trashed'])[0]);
+        $this->assertSame(404, $this->call('GET', 'unknown')[0]);
+    }
+
+    public function testRecoversARecordAfterADryRunThatWritesNothing(): void
+    {
+        $this->story();
+        [$status, $plan] = $this->call('POST', 'entities/note/n-1/recover', ['dryRun' => 'true']);
+        $this->assertSame(200, $status);
+        $this->assertTrue($plan['dryRun']);
+        $this->assertSame(['title' => 'b'], $plan['values']);
+        $this->assertSame(3, $plan['version']);
+        $this->assertSame(0, (int) $this->pdo->query('SELECT COUNT(*) FROM note')->fetchColumn());
+
+        [$status, $plan] = $this->call('POST', 'entities/note/n-1/recover');
+        $this->assertSame(200, $status);
+        $this->assertTrue($plan['recovered']);
+        $this->assertSame('b', $this->pdo->query("SELECT title FROM note WHERE uid = 'n-1'")->fetchColumn());
+
+        // The record exists: the database rejects the same id
+        [$status, $plan] = $this->call('POST', 'entities/note/n-1/recover');
+        $this->assertSame(409, $status);
+        $this->assertSame('unique', $plan['problems'][0]['reason'] ?? null);
+        $this->assertSame(404, $this->call('POST', 'entities/note/n-9/recover')[0]);
+        $this->assertSame(400, $this->call('POST', 'entities/note/n-1/recover', ['dryRun' => 'maybe'])[0]);
+    }
+
+    public function testRecoversAnActionInOneTransactionWithTheReferencedFirst(): void
+    {
+        $this->story();
+        [$status, $dry] = $this->call('POST', 'actions/' . AuditContext::actionIdOf('r-3') . '/recover', ['dryRun' => 'true']);
+        $this->assertSame(200, $status);
+        // The tag references the note: the note goes back first
+        $this->assertSame(['note', 'tag'], array_column($dry['records'], 'entity'));
+        $this->assertSame(0, (int) $this->pdo->query('SELECT COUNT(*) FROM tag')->fetchColumn());
+
+        [$status, $done] = $this->call('POST', 'actions/' . AuditContext::actionIdOf('r-3') . '/recover');
+        $this->assertSame(200, $status);
+        $this->assertTrue($done['recovered']);
+        // Each record writes and the dry run of the action undoes it, so only the real one fires domain events
+        $this->assertSame(
+            [[false, true], [false, false]],
+            array_map(static fn (RecoverRequest $r): array => [$r->dryRun, $r->rehearsal], $this->note->requests)
+        );
+        $this->assertSame('n-1', $this->pdo->query("SELECT note FROM tag WHERE uid = 't-1'")->fetchColumn());
+    }
+
+    public function testAFailureUndoesTheWholeAction(): void
+    {
+        $this->story();
+        // Other note takes the id of the tag's note after the delete: the note can not come back, nor its tag
+        $this->pdo->exec("INSERT INTO note (uid, title) VALUES ('n-1', 'other')");
+        [$status, $result] = $this->call('POST', 'actions/' . AuditContext::actionIdOf('r-3') . '/recover');
+        $this->assertSame(409, $status);
+        $this->assertSame('unique', $result['records'][0]['problems'][0]['reason']);
+        $this->assertSame(0, (int) $this->pdo->query('SELECT COUNT(*) FROM tag')->fetchColumn());
+        $this->assertSame(404, $this->call('POST', 'actions/missing/recover')[0]);
+    }
+
+    public function testReadsTheSecretsOfTheBody(): void
+    {
+        $this->story();
+        // Only the protected fields go on secrets: the store of the test has none
+        [$status, $plan] = $this->call(
+            'POST',
+            'entities/note/n-1/recover',
+            ['dryRun' => 'true'],
+            ['secrets' => '{"title": "x"}']
+        );
+        $this->assertSame(200, $status);
+        $this->assertSame('invalid', $plan['problems'][0]['reason']);
+        $this->assertSame(400, $this->call('POST', 'entities/note/n-1/recover', [], ['secrets' => 'not json'])[0]);
     }
 }

@@ -11,6 +11,7 @@ use Civi\Lughauth\Shared\Security\Allow;
 use Civi\Lughauth\Shared\Exception\UnauthorizedException;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
 use Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\UserRoleAssignmentRef;
+use Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\Gateway\UserRoleAssignmentAuditGateway;
 use Civi\Lughauth\Features\Access\UserRoleAssignment\Application\Service\Visibility\UserRoleAssignmentVisibilityService;
 use Civi\Lughauth\Features\Access\UserRoleAssignment\Domain\Gateway\UserRoleAssignmentCommandRepositoryGateway;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
@@ -27,6 +28,7 @@ class UserRoleAssignmentUpdateUsecase
         private readonly EventDispatcherInterface $dispatcher,
         private readonly UserRoleAssignmentVisibilityService $visibility,
         private readonly UserRoleAssignmentCommandRepositoryGateway $writer,
+        private readonly UserRoleAssignmentAuditGateway $audit,
     ) {
     }
 
@@ -72,12 +74,30 @@ class UserRoleAssignmentUpdateUsecase
     }
 
     /**
+     * Go back to a version of the history: an update (permission, visibility, check, enrich, field rules and
+     * optimistic lock) that the history records as the usecase restore-version.
+     */
+    public function restore(string $uid, UserRoleAssignmentUpdateParams $params): UserRoleAssignmentUpdateResult
+    {
+        $this->logDebug("Run restore of a version for User role assignment");
+        $span = $this->startSpan("Run restore of a version for User role assignment");
+        try {
+            return $this->change($uid, fn () => $params, 'restore-version');
+        } catch (Throwable $ex) {
+            $span->recordException($ex);
+            throw $ex;
+        } finally {
+            $span->end();
+        }
+    }
+
+    /**
      * The only path of a change: the update and each item of a bulk edit go through it. `$paramsOf` gives the
      * values to save from the reference and the stored item.
      *
      * @param callable(UserRoleAssignmentRef, mixed): UserRoleAssignmentUpdateParams $paramsOf
      */
-    private function change(string $uid, callable $paramsOf): UserRoleAssignmentUpdateResult
+    private function change(string $uid, callable $paramsOf, string $usecase = 'update'): UserRoleAssignmentUpdateResult
     {
         $ref = new UserRoleAssignmentRef($uid);
         $allow = $this->allowUpdate($ref);
@@ -93,6 +113,7 @@ class UserRoleAssignmentUpdateUsecase
         $enriched = $this->dispatcher->dispatch(new UserRoleAssignmentUpdateEnrich($params, $original, $attributes));
         $modified = $original->update($enriched->getEnrichedAttributes());
         $result = $this->writer->update($original, $modified);
+        $this->audit->updated($usecase, $result, $original);
         $output = $this->visibility->copyWithHidden($this->visibility->prepareVisibleData($result));
         return new UserRoleAssignmentUpdateResult($output);
     }

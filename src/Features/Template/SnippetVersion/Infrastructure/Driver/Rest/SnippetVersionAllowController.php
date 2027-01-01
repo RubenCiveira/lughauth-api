@@ -15,6 +15,7 @@ use Civi\Lughauth\Features\Template\SnippetVersion\Application\Usecase\List\Snip
 use Civi\Lughauth\Features\Template\SnippetVersion\Application\Usecase\Update\SnippetVersionUpdateUsecase;
 use Civi\Lughauth\Features\Template\SnippetVersion\Application\Usecase\Delete\SnippetVersionDeleteUsecase;
 use Civi\Lughauth\Features\Template\SnippetVersion\Application\Usecase\Retrieve\SnippetVersionRetrieveUsecase;
+use Civi\Lughauth\Features\Template\SnippetVersion\Application\Usecase\History\SnippetVersionHistoryUsecase;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
 use Civi\Lughauth\Shared\Security\Allow;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
@@ -31,6 +32,7 @@ class SnippetVersionAllowController
         private readonly SnippetVersionUpdateUsecase $updateUsecase,
         private readonly SnippetVersionDeleteUsecase $deleteUsecase,
         private readonly SnippetVersionRetrieveUsecase $retrieveUsecase,
+        private readonly SnippetVersionHistoryUsecase $historyUsecase,
     ) {
     }
     /**
@@ -105,6 +107,7 @@ class SnippetVersionAllowController
                 $this->updateUsecase->allowUpdate($ref),
               $this->deleteUsecase->allowDelete($ref),
               $this->retrieveUsecase->allowRetrieve($ref),
+              $this->historyUsecase->allowHistory($ref),
               ],
               'fields' => [
                 'noEditables' => $this->updateUsecase->fixedFields($ref),

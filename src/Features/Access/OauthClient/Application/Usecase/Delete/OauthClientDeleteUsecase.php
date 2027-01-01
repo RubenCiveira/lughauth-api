@@ -10,6 +10,7 @@ use Throwable;
 use Civi\Lughauth\Shared\Security\Allow;
 use Civi\Lughauth\Shared\Exception\UnauthorizedException;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
+use Civi\Lughauth\Features\Access\OauthClient\Domain\Gateway\OauthClientAuditGateway;
 use Civi\Lughauth\Features\Access\OauthClient\Domain\OauthClientRef;
 use Civi\Lughauth\Features\Access\OauthClient\Application\Service\Visibility\OauthClientVisibilityService;
 use Civi\Lughauth\Features\Access\OauthClient\Domain\Gateway\OauthClientCommandRepositoryGateway;
@@ -25,6 +26,7 @@ class OauthClientDeleteUsecase
         private readonly EventDispatcherInterface $dispatcher,
         private readonly OauthClientVisibilityService $visibility,
         private readonly OauthClientCommandRepositoryGateway $writer,
+        private readonly OauthClientAuditGateway $audit,
     ) {
     }
 
@@ -58,6 +60,7 @@ class OauthClientDeleteUsecase
             $this->dispatcher->dispatch(new OauthClientDeleteCheck($original));
             $deleted = $original->delete();
             $this->writer->delete($deleted);
+            $this->audit->deleted('delete', $original);
         } catch (Throwable $ex) {
             $span->recordException($ex);
             throw $ex;

@@ -15,6 +15,7 @@ use Civi\Lughauth\Features\Notification\Message\Application\Usecase\List\Message
 use Civi\Lughauth\Features\Notification\Message\Application\Usecase\Update\MessageUpdateUsecase;
 use Civi\Lughauth\Features\Notification\Message\Application\Usecase\Delete\MessageDeleteUsecase;
 use Civi\Lughauth\Features\Notification\Message\Application\Usecase\Retrieve\MessageRetrieveUsecase;
+use Civi\Lughauth\Features\Notification\Message\Application\Usecase\History\MessageHistoryUsecase;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
 use Civi\Lughauth\Shared\Security\Allow;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
@@ -31,6 +32,7 @@ class MessageAllowController
         private readonly MessageUpdateUsecase $updateUsecase,
         private readonly MessageDeleteUsecase $deleteUsecase,
         private readonly MessageRetrieveUsecase $retrieveUsecase,
+        private readonly MessageHistoryUsecase $historyUsecase,
     ) {
     }
     /**
@@ -105,6 +107,7 @@ class MessageAllowController
                 $this->updateUsecase->allowUpdate($ref),
               $this->deleteUsecase->allowDelete($ref),
               $this->retrieveUsecase->allowRetrieve($ref),
+              $this->historyUsecase->allowHistory($ref),
               ],
               'fields' => [
                 'noEditables' => $this->updateUsecase->fixedFields($ref),

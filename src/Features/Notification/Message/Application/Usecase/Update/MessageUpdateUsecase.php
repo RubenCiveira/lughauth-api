@@ -11,6 +11,7 @@ use Civi\Lughauth\Shared\Security\Allow;
 use Civi\Lughauth\Shared\Exception\UnauthorizedException;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
 use Civi\Lughauth\Features\Notification\Message\Domain\MessageRef;
+use Civi\Lughauth\Features\Notification\Message\Domain\Gateway\MessageAuditGateway;
 use Civi\Lughauth\Features\Notification\Message\Application\Service\Visibility\MessageVisibilityService;
 use Civi\Lughauth\Features\Notification\Message\Domain\Gateway\MessageCommandRepositoryGateway;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
@@ -27,6 +28,7 @@ class MessageUpdateUsecase
         private readonly EventDispatcherInterface $dispatcher,
         private readonly MessageVisibilityService $visibility,
         private readonly MessageCommandRepositoryGateway $writer,
+        private readonly MessageAuditGateway $audit,
     ) {
     }
 
@@ -72,12 +74,30 @@ class MessageUpdateUsecase
     }
 
     /**
+     * Go back to a version of the history: an update (permission, visibility, check, enrich, field rules and
+     * optimistic lock) that the history records as the usecase restore-version.
+     */
+    public function restore(string $uid, MessageUpdateParams $params): MessageUpdateResult
+    {
+        $this->logDebug("Run restore of a version for Message");
+        $span = $this->startSpan("Run restore of a version for Message");
+        try {
+            return $this->change($uid, fn () => $params, 'restore-version');
+        } catch (Throwable $ex) {
+            $span->recordException($ex);
+            throw $ex;
+        } finally {
+            $span->end();
+        }
+    }
+
+    /**
      * The only path of a change: the update and each item of a bulk edit go through it. `$paramsOf` gives the
      * values to save from the reference and the stored item.
      *
      * @param callable(MessageRef, mixed): MessageUpdateParams $paramsOf
      */
-    private function change(string $uid, callable $paramsOf): MessageUpdateResult
+    private function change(string $uid, callable $paramsOf, string $usecase = 'update'): MessageUpdateResult
     {
         $ref = new MessageRef($uid);
         $allow = $this->allowUpdate($ref);
@@ -93,6 +113,7 @@ class MessageUpdateUsecase
         $enriched = $this->dispatcher->dispatch(new MessageUpdateEnrich($params, $original, $attributes));
         $modified = $original->update($enriched->getEnrichedAttributes());
         $result = $this->writer->update($original, $modified);
+        $this->audit->updated($usecase, $result, $original);
         $output = $this->visibility->copyWithHidden($this->visibility->prepareVisibleData($result));
         return new MessageUpdateResult($output);
     }

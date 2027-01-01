@@ -18,6 +18,7 @@ use Civi\Lughauth\Features\Template\TemplateAsset\Infrastructure\Driver\Rest\Tem
 use Civi\Lughauth\Features\Template\TemplateAsset\Infrastructure\Driver\Rest\TemplateAssetDisableController;
 use Civi\Lughauth\Features\Template\TemplateAsset\Infrastructure\Driver\Rest\TemplateAssetTempContentUploadController;
 use Civi\Lughauth\Features\Template\TemplateAsset\Infrastructure\Driver\Rest\TemplateAssetBulkEditController;
+use Civi\Lughauth\Features\Template\TemplateAsset\Infrastructure\Driver\Rest\TemplateAssetHistoryController;
 use Civi\Lughauth\Shared\Security\Rbac\Handler;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
 use Civi\Lughauth\Shared\Security\SecurityPlugin;
@@ -43,6 +44,10 @@ use Civi\Lughauth\Features\Template\TemplateAsset\Application\Usecase\Delete\Tem
 use Civi\Lughauth\Features\Template\TemplateAsset\Application\Usecase\UploadContent\TemplateAssetUploadContentAllowDecision;
 use Civi\Lughauth\Features\Template\TemplateAsset\Application\Usecase\Enable\TemplateAssetEnableAllowDecision;
 use Civi\Lughauth\Features\Template\TemplateAsset\Application\Usecase\Disable\TemplateAssetDisableAllowDecision;
+use Civi\Lughauth\Features\Template\TemplateAsset\Domain\Gateway\TemplateAssetAuditGateway;
+use Civi\Lughauth\Features\Template\TemplateAsset\Infrastructure\Driven\TemplateAssetAuditAdapter;
+use Civi\Lughauth\Features\Template\TemplateAsset\Infrastructure\Driven\TemplateAssetAuditStore;
+use Civi\Lughauth\Shared\Infrastructure\Audit\AuditStores;
 
 class TemplateAssetPlugin extends MicroPlugin
 {
@@ -53,6 +58,8 @@ class TemplateAssetPlugin extends MicroPlugin
         $def[TemplateAssetCommandRepositoryGateway::class] = \DI\autowire(TemplateAssetCommandRepositoryAdapter::class);
         // Its manage acl joins the summary of GET /api/me/acl/manage
         $def[ManageAclController::CONTRIBUTORS] = [...($def[ManageAclController::CONTRIBUTORS] ?? []), 'document/template-asset' => TemplateAssetAllowController::class];
+        $def[TemplateAssetAuditGateway::class] = \DI\autowire(TemplateAssetAuditAdapter::class);
+        $def[AuditStores::STORES] = [...($def[AuditStores::STORES] ?? []), TemplateAssetAuditStore::class];
         return $def;
     }
     #[Override]
@@ -85,6 +92,7 @@ class TemplateAssetPlugin extends MicroPlugin
             $handler->registerResourceAction("template-asset", "manage", "READ");
             $handler->registerResourceAction("template-asset", "create", "WRITE");
             $handler->registerResourceAction("template-asset", "retrieve", "READ");
+            $handler->registerResourceAction("template-asset", "history", "READ");
             $handler->registerResourceAction("template-asset", "update", "WRITE");
             $handler->registerResourceAction("template-asset", "delete", "WRITE");
             $handler->registerResourceAction("template-asset", "enable", "WRITE");
@@ -107,8 +115,12 @@ class TemplateAssetPlugin extends MicroPlugin
     public function setRoutesForTemplateAsset(RouteCollectorProxy $templateAssetGroup): void
     {
         $templateAssetGroup->get('', [TemplateAssetListController::class, 'list']);
+        $templateAssetGroup->get('/~/count', [TemplateAssetListController::class, 'count']);
         $templateAssetGroup->post('', [TemplateAssetCreateController::class, 'create']);
         $templateAssetGroup->get('/{uid}', [TemplateAssetRetrieveController::class, 'retrieve']);
+        $templateAssetGroup->get('/{uid}/history', [TemplateAssetHistoryController::class, 'history']);
+        $templateAssetGroup->get('/{uid}/history/{entryId}/preview', [TemplateAssetHistoryController::class, 'preview']);
+        $templateAssetGroup->post('/{uid}/history/{entryId}/restore', [TemplateAssetHistoryController::class, 'restore']);
         $templateAssetGroup->get('/{uid}/content', [TemplateAssetRetrieveController::class, 'retrieveContent']);
         $templateAssetGroup->put('/{uid}', [TemplateAssetUpdateController::class, 'update']);
         $templateAssetGroup->patch('/~/bulk-edit', [TemplateAssetBulkEditController::class, 'bulkEditAllForQuery']);

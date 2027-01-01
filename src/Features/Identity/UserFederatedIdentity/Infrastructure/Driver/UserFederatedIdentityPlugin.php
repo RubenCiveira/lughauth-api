@@ -15,6 +15,7 @@ use Civi\Lughauth\Features\Identity\UserFederatedIdentity\Infrastructure\Driver\
 use Civi\Lughauth\Features\Identity\UserFederatedIdentity\Infrastructure\Driver\Rest\UserFederatedIdentityUpdateController;
 use Civi\Lughauth\Features\Identity\UserFederatedIdentity\Infrastructure\Driver\Rest\UserFederatedIdentityDeleteController;
 use Civi\Lughauth\Features\Identity\UserFederatedIdentity\Infrastructure\Driver\Rest\UserFederatedIdentityBulkEditController;
+use Civi\Lughauth\Features\Identity\UserFederatedIdentity\Infrastructure\Driver\Rest\UserFederatedIdentityHistoryController;
 use Civi\Lughauth\Shared\Security\Rbac\Handler;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
 use Civi\Lughauth\Shared\Security\SecurityPlugin;
@@ -33,6 +34,10 @@ use Civi\Lughauth\Features\Identity\UserFederatedIdentity\Application\Usecase\Up
 use Civi\Lughauth\Features\Identity\UserFederatedIdentity\Application\Usecase\List\UserFederatedIdentityListAllowDecision;
 use Civi\Lughauth\Features\Identity\UserFederatedIdentity\Application\Usecase\Retrieve\UserFederatedIdentityRetrieveAllowDecision;
 use Civi\Lughauth\Features\Identity\UserFederatedIdentity\Application\Usecase\Delete\UserFederatedIdentityDeleteAllowDecision;
+use Civi\Lughauth\Features\Identity\UserFederatedIdentity\Domain\Gateway\UserFederatedIdentityAuditGateway;
+use Civi\Lughauth\Features\Identity\UserFederatedIdentity\Infrastructure\Driven\UserFederatedIdentityAuditAdapter;
+use Civi\Lughauth\Features\Identity\UserFederatedIdentity\Infrastructure\Driven\UserFederatedIdentityAuditStore;
+use Civi\Lughauth\Shared\Infrastructure\Audit\AuditStores;
 
 class UserFederatedIdentityPlugin extends MicroPlugin
 {
@@ -43,6 +48,8 @@ class UserFederatedIdentityPlugin extends MicroPlugin
         $def[UserFederatedIdentityCommandRepositoryGateway::class] = \DI\autowire(UserFederatedIdentityCommandRepositoryAdapter::class);
         // Its manage acl joins the summary of GET /api/me/acl/manage
         $def[ManageAclController::CONTRIBUTORS] = [...($def[ManageAclController::CONTRIBUTORS] ?? []), 'identity/user-federated-identities' => UserFederatedIdentityAllowController::class];
+        $def[UserFederatedIdentityAuditGateway::class] = \DI\autowire(UserFederatedIdentityAuditAdapter::class);
+        $def[AuditStores::STORES] = [...($def[AuditStores::STORES] ?? []), UserFederatedIdentityAuditStore::class];
         return $def;
     }
     #[Override]
@@ -70,6 +77,7 @@ class UserFederatedIdentityPlugin extends MicroPlugin
             $handler->registerResourceAction("user-federated-identity", "manage", "READ");
             $handler->registerResourceAction("user-federated-identity", "create", "WRITE");
             $handler->registerResourceAction("user-federated-identity", "retrieve", "READ");
+            $handler->registerResourceAction("user-federated-identity", "history", "READ");
             $handler->registerResourceAction("user-federated-identity", "update", "WRITE");
             $handler->registerResourceAction("user-federated-identity", "delete", "WRITE");
 
@@ -88,8 +96,12 @@ class UserFederatedIdentityPlugin extends MicroPlugin
     public function setRoutesForUserFederatedIdentity(RouteCollectorProxy $userFederatedIdentityGroup): void
     {
         $userFederatedIdentityGroup->get('', [UserFederatedIdentityListController::class, 'list']);
+        $userFederatedIdentityGroup->get('/~/count', [UserFederatedIdentityListController::class, 'count']);
         $userFederatedIdentityGroup->post('', [UserFederatedIdentityCreateController::class, 'create']);
         $userFederatedIdentityGroup->get('/{uid}', [UserFederatedIdentityRetrieveController::class, 'retrieve']);
+        $userFederatedIdentityGroup->get('/{uid}/history', [UserFederatedIdentityHistoryController::class, 'history']);
+        $userFederatedIdentityGroup->get('/{uid}/history/{entryId}/preview', [UserFederatedIdentityHistoryController::class, 'preview']);
+        $userFederatedIdentityGroup->post('/{uid}/history/{entryId}/restore', [UserFederatedIdentityHistoryController::class, 'restore']);
         $userFederatedIdentityGroup->put('/{uid}', [UserFederatedIdentityUpdateController::class, 'update']);
         $userFederatedIdentityGroup->patch('/~/bulk-edit', [UserFederatedIdentityBulkEditController::class, 'bulkEditAllForQuery']);
         $userFederatedIdentityGroup->get('/~/bulk-edit-status/{uid}', [UserFederatedIdentityBulkEditController::class, 'checkBulkEditAllForQueryStatus']);

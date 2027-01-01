@@ -10,6 +10,7 @@ use Throwable;
 use Civi\Lughauth\Shared\Security\Allow;
 use Civi\Lughauth\Shared\Exception\UnauthorizedException;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
+use Civi\Lughauth\Features\Template\Snippet\Domain\Gateway\SnippetAuditGateway;
 use Civi\Lughauth\Features\Template\Snippet\Domain\SnippetRef;
 use Civi\Lughauth\Features\Template\Snippet\Application\Service\Visibility\SnippetVisibilityService;
 use Civi\Lughauth\Features\Template\Snippet\Domain\Gateway\SnippetCommandRepositoryGateway;
@@ -25,6 +26,7 @@ class SnippetDeleteUsecase
         private readonly EventDispatcherInterface $dispatcher,
         private readonly SnippetVisibilityService $visibility,
         private readonly SnippetCommandRepositoryGateway $writer,
+        private readonly SnippetAuditGateway $audit,
     ) {
     }
 
@@ -58,6 +60,7 @@ class SnippetDeleteUsecase
             $this->dispatcher->dispatch(new SnippetDeleteCheck($original));
             $deleted = $original->delete();
             $this->writer->delete($deleted);
+            $this->audit->deleted('delete', $original);
         } catch (Throwable $ex) {
             $span->recordException($ex);
             throw $ex;

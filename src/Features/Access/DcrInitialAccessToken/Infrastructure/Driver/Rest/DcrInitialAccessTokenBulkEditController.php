@@ -34,7 +34,7 @@ class DcrInitialAccessTokenBulkEditController
     #[OA\Patch(
         path: "/api/access/dcr-initial-access-tokens/~/bulk-edit",
         tags: ["Dcr initial access token"],
-        description: "Change some fields (tenant, description, maxUses, allowedGrantTypes) in the Dcr initial access token that match the filter",
+        description: "Change some fields (tenant, description, expiresAt, maxUses, allowedGrantTypes, revokedAt) in the Dcr initial access token that match the filter",
         requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(type: "object", properties: [
         new OA\Property(property: "changes", type: "array", items: new OA\Items(type: "object", properties: [
           new OA\Property(property: "field", type: "string"),

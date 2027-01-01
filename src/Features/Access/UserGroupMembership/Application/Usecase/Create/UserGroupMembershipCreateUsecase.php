@@ -10,8 +10,11 @@ use Throwable;
 use Civi\Lughauth\Shared\Security\Allow;
 use Civi\Lughauth\Shared\Exception\UnauthorizedException;
 use Civi\Lughauth\Features\Access\UserGroupMembership\Application\Service\Visibility\UserGroupMembershipVisibilityService;
+use Civi\Lughauth\Features\Access\UserGroupMembership\Domain\Gateway\UserGroupMembershipAuditGateway;
 use Civi\Lughauth\Features\Access\UserGroupMembership\Domain\UserGroupMembership;
 use Civi\Lughauth\Features\Access\UserGroupMembership\Domain\Gateway\UserGroupMembershipCommandRepositoryGateway;
+use Civi\Lughauth\Shared\Exception\ConstraintException;
+use Civi\Lughauth\Shared\Value\Random;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
 use Civi\Lughauth\Shared\Observability\TracerAwareTrait;
 
@@ -24,6 +27,7 @@ class UserGroupMembershipCreateUsecase
         private readonly EventDispatcherInterface $dispatcher,
         private readonly UserGroupMembershipVisibilityService $visibility,
         private readonly UserGroupMembershipCommandRepositoryGateway $writer,
+        private readonly UserGroupMembershipAuditGateway $audit,
     ) {
     }
 
@@ -54,12 +58,18 @@ class UserGroupMembershipCreateUsecase
             $attributes = $this->visibility->copyWithFixed($params->toAttributes());
             $enriched = $this->dispatcher->dispatch(new UserGroupMembershipCreateEnrich($params, $attributes));
             $input = $enriched->getEnrichedAttributes();
+            // The key sent by the client must be a UUID v7, whatever time it carries
+            $key = $input->getUid();
+            if (null !== $key && !Random::isUuid7($key)) {
+                throw ConstraintException::ofError('uuid-v7', ['uid'], [$key]);
+            }
             $entity = UserGroupMembership::create($input);
             $result = $this->writer->create(
                 $entity,
                 fn (UserGroupMembership $created) =>
                             $this->visibility->checkVisibility($created)
             );
+            $this->audit->created('create', $result);
             $output = $this->visibility->copyWithHidden($this->visibility->prepareVisibleData($result));
             return new UserGroupMembershipCreateResult($output);
         } catch (Throwable $ex) {

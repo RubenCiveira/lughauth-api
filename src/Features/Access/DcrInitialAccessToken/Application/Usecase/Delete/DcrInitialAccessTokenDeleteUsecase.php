@@ -10,6 +10,7 @@ use Throwable;
 use Civi\Lughauth\Shared\Security\Allow;
 use Civi\Lughauth\Shared\Exception\UnauthorizedException;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
+use Civi\Lughauth\Features\Access\DcrInitialAccessToken\Domain\Gateway\DcrInitialAccessTokenAuditGateway;
 use Civi\Lughauth\Features\Access\DcrInitialAccessToken\Domain\DcrInitialAccessTokenRef;
 use Civi\Lughauth\Features\Access\DcrInitialAccessToken\Application\Service\Visibility\DcrInitialAccessTokenVisibilityService;
 use Civi\Lughauth\Features\Access\DcrInitialAccessToken\Domain\Gateway\DcrInitialAccessTokenCommandRepositoryGateway;
@@ -25,6 +26,7 @@ class DcrInitialAccessTokenDeleteUsecase
         private readonly EventDispatcherInterface $dispatcher,
         private readonly DcrInitialAccessTokenVisibilityService $visibility,
         private readonly DcrInitialAccessTokenCommandRepositoryGateway $writer,
+        private readonly DcrInitialAccessTokenAuditGateway $audit,
     ) {
     }
 
@@ -58,6 +60,7 @@ class DcrInitialAccessTokenDeleteUsecase
             $this->dispatcher->dispatch(new DcrInitialAccessTokenDeleteCheck($original));
             $deleted = $original->delete();
             $this->writer->delete($deleted);
+            $this->audit->deleted('delete', $original);
         } catch (Throwable $ex) {
             $span->recordException($ex);
             throw $ex;

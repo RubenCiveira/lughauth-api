@@ -12,8 +12,10 @@ use Civi\Lughauth\Shared\Value\Validation\ConstraintFail;
 use Civi\Lughauth\Shared\Value\Validation\ConstraintFailList;
 use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
 use Civi\Lughauth\Features\Access\DcrInitialAccessToken\Domain\ValueObject\DcrInitialAccessTokenDescriptionVO;
+use Civi\Lughauth\Features\Access\DcrInitialAccessToken\Domain\ValueObject\DcrInitialAccessTokenExpiresAtVO;
 use Civi\Lughauth\Features\Access\DcrInitialAccessToken\Domain\ValueObject\DcrInitialAccessTokenMaxUsesVO;
 use Civi\Lughauth\Features\Access\DcrInitialAccessToken\Domain\ValueObject\DcrInitialAccessTokenAllowedGrantTypesVO;
+use Civi\Lughauth\Features\Access\DcrInitialAccessToken\Domain\ValueObject\DcrInitialAccessTokenRevokedAtVO;
 
 /**
  * The changes of a bulk edit of DcrInitialAccessToken: the fields, in the order they are applied, and the
@@ -25,13 +27,17 @@ final class DcrInitialAccessTokenBulkEditChanges
     public const array OPERATIONS = [
       'tenant' => ['set'],
       'description' => ['replace', 'prefix', 'suffix', 'clear'],
+      'expiresAt' => ['replace'],
       'maxUses' => ['replace', 'add', 'multiply'],
       'allowedGrantTypes' => ['replace', 'prefix', 'suffix', 'clear'],
+      'revokedAt' => ['replace', 'clear'],
     ];
     /** The integer fields: multiply rounds them. */
     private const array INTEGERS = ['maxUses'];
     /** The operations computed with the value of the item. */
     private const array COMPUTED = ['prefix', 'suffix', 'add', 'multiply'];
+    /** The many to many lists: their value is a list of references. */
+    private const array LISTS = [];
 
     /**
      * @param array<int, array{field: string, operation: string, value: mixed}> $changes
@@ -164,8 +170,10 @@ final class DcrInitialAccessTokenBulkEditChanges
     {
         match ($field) {
             'description' => DcrInitialAccessTokenDescriptionVO::tryFrom($value, $errors),
+            'expiresAt' => DcrInitialAccessTokenExpiresAtVO::tryFrom($value, $errors),
             'maxUses' => DcrInitialAccessTokenMaxUsesVO::tryFrom($value, $errors),
             'allowedGrantTypes' => DcrInitialAccessTokenAllowedGrantTypesVO::tryFrom($value, $errors),
+            'revokedAt' => DcrInitialAccessTokenRevokedAtVO::tryFrom($value, $errors),
             default => null,
         };
     }
@@ -175,8 +183,10 @@ final class DcrInitialAccessTokenBulkEditChanges
         match ($field) {
             'tenant' => $attributes->tenant(is_string($value) ? new TenantRef($value) : null),
             'description' => $attributes->description(null === $value ? null : DcrInitialAccessTokenDescriptionVO::tryFrom($value, $errors)),
+            'expiresAt' => $attributes->expiresAt(null === $value ? null : DcrInitialAccessTokenExpiresAtVO::tryFrom($value, $errors)),
             'maxUses' => $attributes->maxUses(null === $value ? null : DcrInitialAccessTokenMaxUsesVO::tryFrom($value, $errors)),
             'allowedGrantTypes' => $attributes->allowedGrantTypes(null === $value ? null : DcrInitialAccessTokenAllowedGrantTypesVO::tryFrom($value, $errors)),
+            'revokedAt' => $attributes->revokedAt(null === $value ? null : DcrInitialAccessTokenRevokedAtVO::tryFrom($value, $errors)),
             default => null,
         };
     }

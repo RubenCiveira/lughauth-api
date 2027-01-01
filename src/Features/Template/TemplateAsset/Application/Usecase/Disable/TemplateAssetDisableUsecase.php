@@ -10,6 +10,7 @@ use Throwable;
 use Civi\Lughauth\Shared\Security\Allow;
 use Civi\Lughauth\Shared\Exception\UnauthorizedException;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
+use Civi\Lughauth\Features\Template\TemplateAsset\Domain\Gateway\TemplateAssetAuditGateway;
 use Civi\Lughauth\Features\Template\TemplateAsset\Domain\TemplateAssetRef;
 use Civi\Lughauth\Features\Template\TemplateAsset\Application\Service\Visibility\TemplateAssetVisibilityService;
 use Civi\Lughauth\Features\Template\TemplateAsset\Domain\Gateway\TemplateAssetCommandRepositoryGateway;
@@ -25,6 +26,7 @@ class TemplateAssetDisableUsecase
         private readonly EventDispatcherInterface $dispatcher,
         private readonly TemplateAssetVisibilityService $visibility,
         private readonly TemplateAssetCommandRepositoryGateway $writer,
+        private readonly TemplateAssetAuditGateway $audit,
     ) {
     }
 
@@ -58,6 +60,7 @@ class TemplateAssetDisableUsecase
             $this->dispatcher->dispatch(new TemplateAssetDisableCheck($original));
             $modified = $original->disable();
             $result = $this->writer->update($original, $modified);
+            $this->audit->updated('disable', $result, $original);
             $output = $this->visibility->copyWithHidden($this->visibility->prepareVisibleData($result));
             return new TemplateAssetDisableResult($output);
         } catch (Throwable $ex) {

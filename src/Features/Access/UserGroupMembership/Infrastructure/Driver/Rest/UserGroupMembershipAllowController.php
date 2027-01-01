@@ -15,6 +15,7 @@ use Civi\Lughauth\Features\Access\UserGroupMembership\Application\Usecase\List\U
 use Civi\Lughauth\Features\Access\UserGroupMembership\Application\Usecase\Update\UserGroupMembershipUpdateUsecase;
 use Civi\Lughauth\Features\Access\UserGroupMembership\Application\Usecase\Delete\UserGroupMembershipDeleteUsecase;
 use Civi\Lughauth\Features\Access\UserGroupMembership\Application\Usecase\Retrieve\UserGroupMembershipRetrieveUsecase;
+use Civi\Lughauth\Features\Access\UserGroupMembership\Application\Usecase\History\UserGroupMembershipHistoryUsecase;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
 use Civi\Lughauth\Shared\Security\Allow;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
@@ -31,6 +32,7 @@ class UserGroupMembershipAllowController
         private readonly UserGroupMembershipUpdateUsecase $updateUsecase,
         private readonly UserGroupMembershipDeleteUsecase $deleteUsecase,
         private readonly UserGroupMembershipRetrieveUsecase $retrieveUsecase,
+        private readonly UserGroupMembershipHistoryUsecase $historyUsecase,
     ) {
     }
     /**
@@ -105,6 +107,7 @@ class UserGroupMembershipAllowController
                 $this->updateUsecase->allowUpdate($ref),
               $this->deleteUsecase->allowDelete($ref),
               $this->retrieveUsecase->allowRetrieve($ref),
+              $this->historyUsecase->allowHistory($ref),
               ],
               'fields' => [
                 'noEditables' => $this->updateUsecase->fixedFields($ref),

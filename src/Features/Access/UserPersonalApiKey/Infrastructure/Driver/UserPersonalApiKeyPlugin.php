@@ -16,6 +16,7 @@ use Civi\Lughauth\Features\Access\UserPersonalApiKey\Infrastructure\Driver\Rest\
 use Civi\Lughauth\Features\Access\UserPersonalApiKey\Infrastructure\Driver\Rest\UserPersonalApiKeyDeleteController;
 use Civi\Lughauth\Features\Access\UserPersonalApiKey\Infrastructure\Driver\Rest\UserPersonalApiKeyRevokeController;
 use Civi\Lughauth\Features\Access\UserPersonalApiKey\Infrastructure\Driver\Rest\UserPersonalApiKeyBulkEditController;
+use Civi\Lughauth\Features\Access\UserPersonalApiKey\Infrastructure\Driver\Rest\UserPersonalApiKeyHistoryController;
 use Civi\Lughauth\Shared\Security\Rbac\Handler;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
 use Civi\Lughauth\Shared\Security\SecurityPlugin;
@@ -37,6 +38,10 @@ use Civi\Lughauth\Features\Access\UserPersonalApiKey\Domain\Gateway\UserPersonal
 use Civi\Lughauth\Features\Access\UserPersonalApiKey\Application\Policy\Allow\AuthenticatedAllow;
 use Civi\Lughauth\Features\Access\UserPersonalApiKey\Application\Usecase\Create\UserPersonalApiKeyCreateAllowDecision;
 use Civi\Lughauth\Features\Access\UserPersonalApiKey\Application\Usecase\List\UserPersonalApiKeyListAllowDecision;
+use Civi\Lughauth\Features\Access\UserPersonalApiKey\Domain\Gateway\UserPersonalApiKeyAuditGateway;
+use Civi\Lughauth\Features\Access\UserPersonalApiKey\Infrastructure\Driven\UserPersonalApiKeyAuditAdapter;
+use Civi\Lughauth\Features\Access\UserPersonalApiKey\Infrastructure\Driven\UserPersonalApiKeyAuditStore;
+use Civi\Lughauth\Shared\Infrastructure\Audit\AuditStores;
 
 class UserPersonalApiKeyPlugin extends MicroPlugin
 {
@@ -47,6 +52,8 @@ class UserPersonalApiKeyPlugin extends MicroPlugin
         $def[UserPersonalApiKeyCommandRepositoryGateway::class] = \DI\autowire(UserPersonalApiKeyCommandRepositoryAdapter::class);
         // Its manage acl joins the summary of GET /api/me/acl/manage
         $def[ManageAclController::CONTRIBUTORS] = [...($def[ManageAclController::CONTRIBUTORS] ?? []), 'access/me/api-keys' => UserPersonalApiKeyAllowController::class];
+        $def[UserPersonalApiKeyAuditGateway::class] = \DI\autowire(UserPersonalApiKeyAuditAdapter::class);
+        $def[AuditStores::STORES] = [...($def[AuditStores::STORES] ?? []), UserPersonalApiKeyAuditStore::class];
         return $def;
     }
     #[Override]
@@ -76,6 +83,7 @@ class UserPersonalApiKeyPlugin extends MicroPlugin
             $handler->registerResourceAction("user-personal-api-key", "manage", "READ");
             $handler->registerResourceAction("user-personal-api-key", "create", "WRITE");
             $handler->registerResourceAction("user-personal-api-key", "retrieve", "READ");
+            $handler->registerResourceAction("user-personal-api-key", "history", "READ");
             $handler->registerResourceAction("user-personal-api-key", "update", "WRITE");
             $handler->registerResourceAction("user-personal-api-key", "delete", "WRITE");
             $handler->registerResourceAction("user-personal-api-key", "revoke", "WRITE");
@@ -99,8 +107,12 @@ class UserPersonalApiKeyPlugin extends MicroPlugin
     public function setRoutesForUserPersonalApiKey(RouteCollectorProxy $userPersonalApiKeyGroup): void
     {
         $userPersonalApiKeyGroup->get('', [UserPersonalApiKeyListController::class, 'list']);
+        $userPersonalApiKeyGroup->get('/~/count', [UserPersonalApiKeyListController::class, 'count']);
         $userPersonalApiKeyGroup->post('', [UserPersonalApiKeyCreateController::class, 'create']);
         $userPersonalApiKeyGroup->get('/{uid}', [UserPersonalApiKeyRetrieveController::class, 'retrieve']);
+        $userPersonalApiKeyGroup->get('/{uid}/history', [UserPersonalApiKeyHistoryController::class, 'history']);
+        $userPersonalApiKeyGroup->get('/{uid}/history/{entryId}/preview', [UserPersonalApiKeyHistoryController::class, 'preview']);
+        $userPersonalApiKeyGroup->post('/{uid}/history/{entryId}/restore', [UserPersonalApiKeyHistoryController::class, 'restore']);
         $userPersonalApiKeyGroup->put('/{uid}', [UserPersonalApiKeyUpdateController::class, 'update']);
         $userPersonalApiKeyGroup->patch('/~/bulk-edit', [UserPersonalApiKeyBulkEditController::class, 'bulkEditAllForQuery']);
         $userPersonalApiKeyGroup->get('/~/bulk-edit-status/{uid}', [UserPersonalApiKeyBulkEditController::class, 'checkBulkEditAllForQueryStatus']);

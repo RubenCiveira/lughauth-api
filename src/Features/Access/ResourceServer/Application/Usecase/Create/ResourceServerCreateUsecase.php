@@ -10,8 +10,11 @@ use Throwable;
 use Civi\Lughauth\Shared\Security\Allow;
 use Civi\Lughauth\Shared\Exception\UnauthorizedException;
 use Civi\Lughauth\Features\Access\ResourceServer\Application\Service\Visibility\ResourceServerVisibilityService;
+use Civi\Lughauth\Features\Access\ResourceServer\Domain\Gateway\ResourceServerAuditGateway;
 use Civi\Lughauth\Features\Access\ResourceServer\Domain\ResourceServer;
 use Civi\Lughauth\Features\Access\ResourceServer\Domain\Gateway\ResourceServerCommandRepositoryGateway;
+use Civi\Lughauth\Shared\Exception\ConstraintException;
+use Civi\Lughauth\Shared\Value\Random;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
 use Civi\Lughauth\Shared\Observability\TracerAwareTrait;
 
@@ -24,6 +27,7 @@ class ResourceServerCreateUsecase
         private readonly EventDispatcherInterface $dispatcher,
         private readonly ResourceServerVisibilityService $visibility,
         private readonly ResourceServerCommandRepositoryGateway $writer,
+        private readonly ResourceServerAuditGateway $audit,
     ) {
     }
 
@@ -54,12 +58,18 @@ class ResourceServerCreateUsecase
             $attributes = $this->visibility->copyWithFixed($params->toAttributes());
             $enriched = $this->dispatcher->dispatch(new ResourceServerCreateEnrich($params, $attributes));
             $input = $enriched->getEnrichedAttributes();
+            // The key sent by the client must be a UUID v7, whatever time it carries
+            $key = $input->getUid();
+            if (null !== $key && !Random::isUuid7($key)) {
+                throw ConstraintException::ofError('uuid-v7', ['uid'], [$key]);
+            }
             $entity = ResourceServer::create($input);
             $result = $this->writer->create(
                 $entity,
                 fn (ResourceServer $created) =>
                             $this->visibility->checkVisibility($created)
             );
+            $this->audit->created('create', $result);
             $output = $this->visibility->copyWithHidden($this->visibility->prepareVisibleData($result));
             return new ResourceServerCreateResult($output);
         } catch (Throwable $ex) {

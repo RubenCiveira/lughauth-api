@@ -4,309 +4,43 @@
 declare(strict_types=1);
 
 use PHPUnit\Framework\TestCase;
-use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
-use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Message\ResponseInterface;
-use Psr\Http\Message\UriInterface;
+use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Server\RequestHandlerInterface;
-use Civi\Lughauth\Shared\AppConfig;
-use Civi\Lughauth\Shared\Context;
-use Civi\Lughauth\Shared\Security\Connection;
-use Civi\Lughauth\Shared\Security\Identity;
-use Civi\Lughauth\Shared\Infrastructure\Audit\AuditChange;
+use Slim\Psr7\Factory\ServerRequestFactory;
 use Civi\Lughauth\Shared\Infrastructure\Audit\AuditContext;
 use Civi\Lughauth\Shared\Infrastructure\Audit\AuditMiddleware;
-use Symfony\Component\Lock\LockFactory;
-use Symfony\Component\Lock\Store\InMemoryStore;
 
-#[AllowMockObjectsWithoutExpectations]
 final class AuditMiddlewareUnitTest extends TestCase
 {
-    public function testProcessPersistsAuditActionAndChanges(): void
+    public function testEachRequestStartsItsAction(): void
     {
-        $pdo = $this->createSqlite();
-        $this->createAuditTables($pdo);
+        $context = new AuditContext('batch');
+        $middleware = new AuditMiddleware($context);
+        $response = $this->createStub(ResponseInterface::class);
+        $seen = new ArrayObject();
+        $handler = new class ($context, $response, $seen) implements RequestHandlerInterface {
+            public function __construct(private AuditContext $context, private ResponseInterface $response, private ArrayObject $seen)
+            {
+            }
 
-        $auditContext = new AuditContext();
-        $auditContext->setActionId('action-1');
-        $auditContext->addChange(new AuditChange('action-1', 'User', '1', 'update', ['name' => 'A']));
-
-        $identity = Identity::from(false, name: 'user', token: 'token', tenant: 'tenant-1');
-        $connection = new Connection(0, true, new DateTime(), 'app', '/path', '127.0.0.1', 'host', 'en');
-
-        $context = $this->createMock(Context::class);
-        $context->method('getIdentity')->willReturn($identity);
-        $context->method('getConnection')->willReturn($connection);
-
-        $config = $this->createMock(AppConfig::class);
-        $config->expects($this->once())->method('get')->with('app.audit.retention-weeks', 0)->willReturn(0);
-
-        $middleware = new AuditMiddleware($pdo, $auditContext, $context, $config, $this->locker());
-
-        $request = $this->createRequest('POST', '/path', 'UA');
-        $response = $this->createResponse(200);
-        $handler = $this->createHandler($response);
-
-        $result = $middleware->process($request, $handler);
-        $this->assertSame($response, $result);
-
-        $this->assertSame(1, (int) $pdo->query('SELECT COUNT(*) FROM _audit_action')->fetchColumn());
-        $this->assertSame(1, (int) $pdo->query('SELECT COUNT(*) FROM _audit_change')->fetchColumn());
-    }
-
-    public function testProcessSkipsWhenNotAuditable(): void
-    {
-        $pdo = $this->createSqlite();
-        $this->createAuditTables($pdo);
-
-        $auditContext = new AuditContext();
-        $context = $this->createMock(Context::class);
-        $context->method('getIdentity')->willReturn(Identity::from(true));
-        $context->method('getConnection')->willReturn(new Connection(0, true, new DateTime(), 'app', '/', '0.0.0.0', 'host', 'en'));
-
-        $config = $this->createMock(AppConfig::class);
-        $config->expects($this->once())->method('get')->with('app.audit.retention-weeks', 0)->willReturn(0);
-
-        $middleware = new AuditMiddleware($pdo, $auditContext, $context, $config, $this->locker());
-
-        $request = $this->createRequest('GET', '/skip', 'UA');
-        $response = $this->createResponse(200);
-        $handler = $this->createHandler($response);
-
-        $middleware->process($request, $handler);
-
-        $this->assertSame(0, (int) $pdo->query('SELECT COUNT(*) FROM _audit_action')->fetchColumn());
-    }
-
-    public function testAReadDoesNotOpenTheConnection(): void
-    {
-        $opened = 0;
-        $factory = function () use (&$opened): PDO {
-            $opened++;
-            return $this->createSqlite();
+            public function handle(ServerRequestInterface $request): ResponseInterface
+            {
+                $this->seen[] = [$this->context->actionId(), $this->context->getChannel(), $this->context->getMethod(),
+                    $this->context->getPath(), $this->context->getUserAgent()];
+                return $this->response;
+            }
         };
-        $context = $this->createMock(Context::class);
-        $context->method('getIdentity')->willReturn(Identity::from(true));
-        $context->method('getConnection')->willReturn(new Connection(0, true, new DateTime(), 'app', '/', '0.0.0.0', 'host', 'en'));
-        $config = $this->createMock(AppConfig::class);
-        $config->method('get')->willReturn(0);
+        $factory = new ServerRequestFactory();
 
-        $middleware = new AuditMiddleware($factory, new AuditContext(), $context, $config, $this->locker());
-        $middleware->process($this->createRequest('GET', '/read', 'UA'), $this->createHandler($this->createResponse(200)));
+        $first = $factory->createServerRequest('PUT', '/api/notas/1')
+            ->withHeader('X-Request-Id', '0b8a8d1e-5b62-4c39-9a4c-1f2e3d4c5b6a')->withHeader('User-Agent', 'UA');
+        $this->assertSame($response, $middleware->process($first, $handler));
+        $middleware->process($factory->createServerRequest('DELETE', '/api/notas/2'), $handler);
 
-        $this->assertSame(0, $opened);
-    }
-
-    public function testAWriteOpensTheConnectionOnce(): void
-    {
-        $pdo = $this->createSqlite();
-        $this->createAuditTables($pdo);
-        $opened = 0;
-        $factory = function () use (&$opened, $pdo): PDO {
-            $opened++;
-            return $pdo;
-        };
-        $auditContext = new AuditContext();
-        $context = $this->createMock(Context::class);
-        $context->method('getIdentity')->willReturn(Identity::from(false, name: 'user', token: 'token', tenant: 'tenant-1'));
-        $context->method('getConnection')->willReturn(new Connection(0, true, new DateTime(), 'app', '/', '127.0.0.1', 'host', 'en'));
-        $config = $this->createMock(AppConfig::class);
-        $config->method('get')->willReturn(0);
-
-        $middleware = new AuditMiddleware($factory, $auditContext, $context, $config, $this->locker());
-        $middleware->process($this->createRequest('POST', '/write', 'UA'), $this->createHandler($this->createResponse(201)));
-
-        $this->assertSame(1, $opened);
-        $this->assertSame(1, (int) $pdo->query('SELECT COUNT(*) FROM _audit_action')->fetchColumn());
-    }
-
-    public function testThePurgeIsCheckedOnlyOncePerInterval(): void
-    {
-        $config = $this->createMock(AppConfig::class);
-        $config->method('get')->willReturn(0);
-        $dir = sys_get_temp_dir() . '/audit_purge_' . uniqid();
-        $middleware = new AuditMiddleware($this->createSqlite(), new AuditContext(), $this->createStub(Context::class), $config, $this->locker(), $dir);
-        $due = new ReflectionMethod(AuditMiddleware::class, 'purgeIsDue');
-
-        $first = $due->invoke($middleware);
-        $second = $due->invoke($middleware);
-        touch($dir . '/purge.checked', time() - AuditMiddleware::PURGE_CHECK_SECONDS - 1);
-        $afterTheInterval = $due->invoke($middleware);
-
-        $this->assertTrue($first);
-        $this->assertFalse($second);
-        $this->assertTrue($afterTheInterval);
-    }
-
-    public function testClearExportsAndDeletesOldData(): void
-    {
-        $pdo = $this->createSqlite();
-        $this->createAuditTables($pdo);
-
-        $pdo->exec("INSERT INTO _audit_action (id, occurred_at, actor_id, actor_type, actor_ip, tenant_id, session_id, client_id, user_agent, request_method, request_path, action_type)
-            VALUES ('a1', '2000-01-01 00:00:00', 'user', 'user', '127.0.0.1', 't1', '', 'app', 'UA', 'POST', '/old', 'POST /old')");
-        $pdo->exec("INSERT INTO _audit_change (id, action_id, target_type, target_id, change_type, change_order, payload, metadata)
-            VALUES ('c1', 'a1', 'User', '1', 'update', 0, '{}', NULL)");
-
-        $config = $this->createMock(AppConfig::class);
-        $config->expects($this->once())->method('get')->with('app.audit.retention-weeks', 0)->willReturn(0);
-
-        $auditContext = new AuditContext();
-        $context = $this->createMock(Context::class);
-        $context->method('getIdentity')->willReturn(Identity::from(true));
-        $context->method('getConnection')->willReturn(new Connection(0, true, new DateTime(), 'app', '/', '0.0.0.0', 'host', 'en'));
-
-        $middleware = new AuditMiddleware($pdo, $auditContext, $context, $config, $this->locker());
-
-        $pdo->exec("INSERT INTO _audit_action (id, occurred_at, actor_id, actor_type, actor_ip, tenant_id, session_id, client_id, user_agent, request_method, request_path, action_type)
-            VALUES ('a2', '2000-01-01 00:00:00', 'user', 'user', '127.0.0.1', 't1', '', 'app', 'UA', 'POST', '/old', 'POST /old')");
-        $pdo->exec("INSERT INTO _audit_change (id, action_id, target_type, target_id, change_type, change_order, payload, metadata)
-            VALUES ('c2', 'a2', 'User', '1', 'update', 0, '{}', NULL)");
-
-        $method = new ReflectionMethod($middleware, 'exportAndDeleteBefore');
-        $method->invoke($middleware, new DateTimeImmutable('2024-01-01 00:00:00'));
-
-        $this->assertSame(0, (int) $pdo->query('SELECT COUNT(*) FROM _audit_action')->fetchColumn());
-
-        $files = glob(__DIR__ . '/../../../../../var/audit/audit-*.json.gz');
-        $this->assertNotEmpty($files);
-
-        foreach ($files as $file) {
-            unlink($file);
-        }
-    }
-
-    public function testConstructionDoesNotTouchTheDatabase(): void
-    {
-        // Before the first migration the audit tables do not exist yet.
-        $pdo = $this->createSqlite();
-        $config = $this->createStub(AppConfig::class);
-
-        new AuditMiddleware($pdo, new AuditContext(), $this->createStub(Context::class), $config, $this->locker());
-
-        $this->assertSame([], $pdo->query("SELECT name FROM sqlite_master WHERE type = 'table'")->fetchAll());
-    }
-
-    public function testPurgeExpiredExportsAndDeletesRecordsPastRetention(): void
-    {
-        $pdo = $this->createSqlite();
-        $this->createAuditTables($pdo);
-        $pdo->exec("INSERT INTO _audit_action (id, occurred_at, actor_id, actor_type, actor_ip, tenant_id, session_id, client_id, user_agent, request_method, request_path, action_type)
-            VALUES ('old', '2000-01-03 00:00:00', 'user', 'user', '127.0.0.1', 't1', '', 'app', 'UA', 'POST', '/old', 'POST /old')");
-        $config = $this->createStub(AppConfig::class);
-        $config->method('get')->willReturn(1);
-
-        (new AuditMiddleware($pdo, new AuditContext(), $this->createStub(Context::class), $config, $this->locker()))->purgeExpired();
-
-        $this->assertSame(0, (int) $pdo->query('SELECT COUNT(*) FROM _audit_action')->fetchColumn());
-        foreach (glob(__DIR__ . '/../../../../../var/audit/audit-*.json.gz') ?: [] as $file) {
-            unlink($file);
-        }
-    }
-
-    public function testExportAndDeleteBeforeSkipsWhenNoData(): void
-    {
-        $pdo = $this->createSqlite();
-        $this->createAuditTables($pdo);
-
-        $config = $this->createMock(AppConfig::class);
-        $config->expects($this->once())->method('get')->with('app.audit.retention-weeks', 0)->willReturn(0);
-
-        $auditContext = new AuditContext();
-        $context = $this->createMock(Context::class);
-        $context->method('getIdentity')->willReturn(Identity::from(true));
-        $context->method('getConnection')->willReturn(new Connection(0, true, new DateTime(), 'app', '/', '0.0.0.0', 'host', 'en'));
-
-        $middleware = new AuditMiddleware($pdo, $auditContext, $context, $config, $this->locker());
-
-        $method = new ReflectionMethod($middleware, 'exportAndDeleteBefore');
-        $method->invoke($middleware, new DateTimeImmutable('2024-01-01 00:00:00'));
-
-        $this->assertSame(0, (int) $pdo->query('SELECT COUNT(*) FROM _audit_action')->fetchColumn());
-    }
-
-    public function testPurgeLeavesRecordsAloneWhileAnotherProcessHoldsTheLock(): void
-    {
-        $pdo = $this->createSqlite();
-        $this->createAuditTables($pdo);
-        $pdo->exec("INSERT INTO _audit_action (id, occurred_at, actor_id, actor_type, actor_ip, tenant_id, session_id, client_id, user_agent, request_method, request_path, action_type)
-            VALUES ('old', '2000-01-03 00:00:00', 'user', 'user', '127.0.0.1', 't1', '', 'app', 'UA', 'POST', '/old', 'POST /old')");
-        $config = $this->createStub(AppConfig::class);
-        $config->method('get')->willReturn(1);
-        $store = new InMemoryStore();
-        $held = (new LockFactory($store))->createLock('audit_middleware_purge');
-        $this->assertTrue($held->acquire());
-
-        (new AuditMiddleware($pdo, new AuditContext(), $this->createStub(Context::class), $config, new LockFactory($store)))->purgeExpired();
-
-        $this->assertSame(1, (int) $pdo->query('SELECT COUNT(*) FROM _audit_action')->fetchColumn());
-        $held->release();
-    }
-
-    private function locker(): LockFactory
-    {
-        return new LockFactory(new InMemoryStore());
-    }
-
-    private function createSqlite(): PDO
-    {
-        $pdo = new PDO('sqlite::memory:');
-        $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
-        return $pdo;
-    }
-
-    private function createAuditTables(PDO $pdo): void
-    {
-        $pdo->exec('CREATE TABLE _audit_action (
-            id TEXT PRIMARY KEY,
-            occurred_at TEXT,
-            actor_id TEXT,
-            actor_type TEXT,
-            actor_ip TEXT,
-            tenant_id TEXT,
-            session_id TEXT,
-            client_id TEXT,
-            user_agent TEXT,
-            request_method TEXT,
-            request_path TEXT,
-            action_type TEXT
-        )');
-        $pdo->exec('CREATE TABLE _audit_change (
-            id TEXT PRIMARY KEY,
-            action_id TEXT,
-            target_type TEXT,
-            target_id TEXT,
-            change_type TEXT,
-            change_order INTEGER,
-            payload TEXT,
-            metadata TEXT
-        )');
-    }
-
-    private function createRequest(string $method, string $path, string $userAgent): ServerRequestInterface
-    {
-        $uri = $this->createMock(UriInterface::class);
-        $uri->method('getPath')->willReturn($path);
-
-        $request = $this->createMock(ServerRequestInterface::class);
-        $request->method('getMethod')->willReturn($method);
-        $request->method('getHeaderLine')->willReturn($userAgent);
-        $request->method('getUri')->willReturn($uri);
-
-        return $request;
-    }
-
-    private function createResponse(int $status): ResponseInterface
-    {
-        $response = $this->createMock(ResponseInterface::class);
-        $response->method('getStatusCode')->willReturn($status);
-        return $response;
-    }
-
-    private function createHandler(ResponseInterface $response): RequestHandlerInterface
-    {
-        $handler = $this->createMock(RequestHandlerInterface::class);
-        $handler->method('handle')->willReturn($response);
-        return $handler;
+        $this->assertSame(['0b8a8d1e-5b62-4c39-9a4c-1f2e3d4c5b6a', 'rest', 'PUT', '/api/notas/1', 'UA'], $seen[0]);
+        $this->assertNotSame($seen[0][0], $seen[1][0]);
+        $this->assertSame('DELETE', $seen[1][2]);
+        $this->assertNull($seen[1][4]);
     }
 }

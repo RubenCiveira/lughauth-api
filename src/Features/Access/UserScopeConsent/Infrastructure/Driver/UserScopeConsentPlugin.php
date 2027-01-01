@@ -11,6 +11,10 @@ use Civi\Lughauth\Features\Access\UserScopeConsent\Infrastructure\Driven\UserSco
 use Civi\Lughauth\Features\Access\UserScopeConsent\Infrastructure\Driven\UserScopeConsentCommandRepositoryAdapter;
 use Civi\Lughauth\Features\Access\UserScopeConsent\Domain\Gateway\UserScopeConsentQueryRepositoryGateway;
 use Civi\Lughauth\Features\Access\UserScopeConsent\Domain\Gateway\UserScopeConsentCommandRepositoryGateway;
+use Civi\Lughauth\Features\Access\UserScopeConsent\Domain\Gateway\UserScopeConsentAuditGateway;
+use Civi\Lughauth\Features\Access\UserScopeConsent\Infrastructure\Driven\UserScopeConsentAuditAdapter;
+use Civi\Lughauth\Features\Access\UserScopeConsent\Infrastructure\Driven\UserScopeConsentAuditStore;
+use Civi\Lughauth\Shared\Infrastructure\Audit\AuditStores;
 
 class UserScopeConsentPlugin extends MicroPlugin
 {
@@ -19,6 +23,8 @@ class UserScopeConsentPlugin extends MicroPlugin
     {
         $def[UserScopeConsentQueryRepositoryGateway::class] = \DI\autowire(UserScopeConsentQueryRepositoryAdapter::class);
         $def[UserScopeConsentCommandRepositoryGateway::class] = \DI\autowire(UserScopeConsentCommandRepositoryAdapter::class);
+        $def[UserScopeConsentAuditGateway::class] = \DI\autowire(UserScopeConsentAuditAdapter::class);
+        $def[AuditStores::STORES] = [...($def[AuditStores::STORES] ?? []), UserScopeConsentAuditStore::class];
         return $def;
     }
 }

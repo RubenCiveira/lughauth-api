@@ -11,6 +11,7 @@ use Civi\Lughauth\Shared\Security\Allow;
 use Civi\Lughauth\Shared\Exception\UnauthorizedException;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
 use Civi\Lughauth\Features\Identity\UserFederatedIdentity\Domain\UserFederatedIdentityRef;
+use Civi\Lughauth\Features\Identity\UserFederatedIdentity\Domain\Gateway\UserFederatedIdentityAuditGateway;
 use Civi\Lughauth\Features\Identity\UserFederatedIdentity\Application\Service\Visibility\UserFederatedIdentityVisibilityService;
 use Civi\Lughauth\Features\Identity\UserFederatedIdentity\Domain\Gateway\UserFederatedIdentityCommandRepositoryGateway;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
@@ -27,6 +28,7 @@ class UserFederatedIdentityUpdateUsecase
         private readonly EventDispatcherInterface $dispatcher,
         private readonly UserFederatedIdentityVisibilityService $visibility,
         private readonly UserFederatedIdentityCommandRepositoryGateway $writer,
+        private readonly UserFederatedIdentityAuditGateway $audit,
     ) {
     }
 
@@ -72,12 +74,30 @@ class UserFederatedIdentityUpdateUsecase
     }
 
     /**
+     * Go back to a version of the history: an update (permission, visibility, check, enrich, field rules and
+     * optimistic lock) that the history records as the usecase restore-version.
+     */
+    public function restore(string $uid, UserFederatedIdentityUpdateParams $params): UserFederatedIdentityUpdateResult
+    {
+        $this->logDebug("Run restore of a version for User federated identity");
+        $span = $this->startSpan("Run restore of a version for User federated identity");
+        try {
+            return $this->change($uid, fn () => $params, 'restore-version');
+        } catch (Throwable $ex) {
+            $span->recordException($ex);
+            throw $ex;
+        } finally {
+            $span->end();
+        }
+    }
+
+    /**
      * The only path of a change: the update and each item of a bulk edit go through it. `$paramsOf` gives the
      * values to save from the reference and the stored item.
      *
      * @param callable(UserFederatedIdentityRef, mixed): UserFederatedIdentityUpdateParams $paramsOf
      */
-    private function change(string $uid, callable $paramsOf): UserFederatedIdentityUpdateResult
+    private function change(string $uid, callable $paramsOf, string $usecase = 'update'): UserFederatedIdentityUpdateResult
     {
         $ref = new UserFederatedIdentityRef($uid);
         $allow = $this->allowUpdate($ref);
@@ -93,6 +113,7 @@ class UserFederatedIdentityUpdateUsecase
         $enriched = $this->dispatcher->dispatch(new UserFederatedIdentityUpdateEnrich($params, $original, $attributes));
         $modified = $original->update($enriched->getEnrichedAttributes());
         $result = $this->writer->update($original, $modified);
+        $this->audit->updated($usecase, $result, $original);
         $output = $this->visibility->copyWithHidden($this->visibility->prepareVisibleData($result));
         return new UserFederatedIdentityUpdateResult($output);
     }

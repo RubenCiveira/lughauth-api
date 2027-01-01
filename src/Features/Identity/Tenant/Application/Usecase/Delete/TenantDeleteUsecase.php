@@ -10,6 +10,7 @@ use Throwable;
 use Civi\Lughauth\Shared\Security\Allow;
 use Civi\Lughauth\Shared\Exception\UnauthorizedException;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
+use Civi\Lughauth\Features\Identity\Tenant\Domain\Gateway\TenantAuditGateway;
 use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
 use Civi\Lughauth\Features\Identity\Tenant\Application\Service\Visibility\TenantVisibilityService;
 use Civi\Lughauth\Features\Identity\Tenant\Domain\Gateway\TenantCommandRepositoryGateway;
@@ -25,6 +26,7 @@ class TenantDeleteUsecase
         private readonly EventDispatcherInterface $dispatcher,
         private readonly TenantVisibilityService $visibility,
         private readonly TenantCommandRepositoryGateway $writer,
+        private readonly TenantAuditGateway $audit,
     ) {
     }
 
@@ -58,6 +60,7 @@ class TenantDeleteUsecase
             $this->dispatcher->dispatch(new TenantDeleteCheck($original));
             $deleted = $original->delete();
             $this->writer->delete($deleted);
+            $this->audit->deleted('delete', $original);
         } catch (Throwable $ex) {
             $span->recordException($ex);
             throw $ex;

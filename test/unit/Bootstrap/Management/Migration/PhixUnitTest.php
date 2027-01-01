@@ -300,6 +300,30 @@ final class PhixUnitTest extends TestCase
     }
 
     /**
+     * Ensures the pgsql driver of the DSN finds the migrations the generator writes under postgresql.
+     */
+    public function testDiscoverMigrationPathsFindsTheFolderOfTheDatabaseOfTheDriver(): void
+    {
+        /* Arrange: a migrations root with only postgresql/schema/1.0.0. */
+        $root = sys_get_temp_dir() . '/phix-' . bin2hex(random_bytes(4));
+        mkdir($root . '/postgresql/schema/1.0.0', 0777, true);
+        $phix = new PhixExposer($this->config('pgsql:host=localhost;dbname=db'), $root);
+
+        try {
+            /* Act: discover the migration paths of the pgsql adapter. */
+            $paths = $phix->exposedDiscoverMigrationPaths('pgsql');
+
+            /* Assert: the version folder under postgresql is returned. */
+            $this->assertSame([realpath($root . '/postgresql/schema/1.0.0')], $paths);
+        } finally {
+            rmdir($root . '/postgresql/schema/1.0.0');
+            rmdir($root . '/postgresql/schema');
+            rmdir($root . '/postgresql');
+            rmdir($root);
+        }
+    }
+
+    /**
      * Ensures build returns a Phinx Manager instance.
      */
     public function testBuildReturnsManager(): void
@@ -426,9 +450,14 @@ final class TestablePhix extends Phix
  */
 final class PhixExposer extends Phix
 {
-    public function __construct(AppConfig $config)
+    public function __construct(AppConfig $config, private readonly ?string $root = null)
     {
         parent::__construct($config);
+    }
+
+    protected function migrationsRoot(): string
+    {
+        return $this->root ?? parent::migrationsRoot();
     }
 
     public function exposedDiscoverMigrationPaths(string $adapter): array

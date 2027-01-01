@@ -10,6 +10,7 @@ use Throwable;
 use Civi\Lughauth\Shared\Security\Allow;
 use Civi\Lughauth\Shared\Exception\UnauthorizedException;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
+use Civi\Lughauth\Features\Template\TemplateVersion\Domain\Gateway\TemplateVersionAuditGateway;
 use Civi\Lughauth\Features\Template\TemplateVersion\Domain\TemplateVersionRef;
 use Civi\Lughauth\Features\Template\TemplateVersion\Application\Service\Visibility\TemplateVersionVisibilityService;
 use Civi\Lughauth\Features\Template\TemplateVersion\Domain\Gateway\TemplateVersionCommandRepositoryGateway;
@@ -25,6 +26,7 @@ class TemplateVersionDeleteUsecase
         private readonly EventDispatcherInterface $dispatcher,
         private readonly TemplateVersionVisibilityService $visibility,
         private readonly TemplateVersionCommandRepositoryGateway $writer,
+        private readonly TemplateVersionAuditGateway $audit,
     ) {
     }
 
@@ -58,6 +60,7 @@ class TemplateVersionDeleteUsecase
             $this->dispatcher->dispatch(new TemplateVersionDeleteCheck($original));
             $deleted = $original->delete();
             $this->writer->delete($deleted);
+            $this->audit->deleted('delete', $original);
         } catch (Throwable $ex) {
             $span->recordException($ex);
             throw $ex;

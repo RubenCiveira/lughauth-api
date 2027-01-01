@@ -10,6 +10,7 @@ use Throwable;
 use Civi\Lughauth\Shared\Security\Allow;
 use Civi\Lughauth\Shared\Exception\UnauthorizedException;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
+use Civi\Lughauth\Features\Notification\Message\Domain\Gateway\MessageAuditGateway;
 use Civi\Lughauth\Features\Notification\Message\Domain\MessageRef;
 use Civi\Lughauth\Features\Notification\Message\Application\Service\Visibility\MessageVisibilityService;
 use Civi\Lughauth\Features\Notification\Message\Domain\Gateway\MessageCommandRepositoryGateway;
@@ -25,6 +26,7 @@ class MessageDeleteUsecase
         private readonly EventDispatcherInterface $dispatcher,
         private readonly MessageVisibilityService $visibility,
         private readonly MessageCommandRepositoryGateway $writer,
+        private readonly MessageAuditGateway $audit,
     ) {
     }
 
@@ -58,6 +60,7 @@ class MessageDeleteUsecase
             $this->dispatcher->dispatch(new MessageDeleteCheck($original));
             $deleted = $original->delete();
             $this->writer->delete($deleted);
+            $this->audit->deleted('delete', $original);
         } catch (Throwable $ex) {
             $span->recordException($ex);
             throw $ex;

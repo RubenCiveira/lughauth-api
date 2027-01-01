@@ -18,6 +18,7 @@ use Civi\Lughauth\Features\Identity\TenantTermsOfUse\Infrastructure\Driver\Rest\
 use Civi\Lughauth\Features\Identity\TenantTermsOfUse\Infrastructure\Driver\Rest\TenantTermsOfUseDisableController;
 use Civi\Lughauth\Features\Identity\TenantTermsOfUse\Infrastructure\Driver\Rest\TenantTermsOfUseTempDocumentUploadController;
 use Civi\Lughauth\Features\Identity\TenantTermsOfUse\Infrastructure\Driver\Rest\TenantTermsOfUseBulkEditController;
+use Civi\Lughauth\Features\Identity\TenantTermsOfUse\Infrastructure\Driver\Rest\TenantTermsOfUseHistoryController;
 use Civi\Lughauth\Shared\Security\Rbac\Handler;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
 use Civi\Lughauth\Shared\Security\SecurityPlugin;
@@ -43,6 +44,10 @@ use Civi\Lughauth\Features\Identity\TenantTermsOfUse\Application\Usecase\Delete\
 use Civi\Lughauth\Features\Identity\TenantTermsOfUse\Application\Usecase\UploadDocument\TenantTermsOfUseUploadDocumentAllowDecision;
 use Civi\Lughauth\Features\Identity\TenantTermsOfUse\Application\Usecase\Enable\TenantTermsOfUseEnableAllowDecision;
 use Civi\Lughauth\Features\Identity\TenantTermsOfUse\Application\Usecase\Disable\TenantTermsOfUseDisableAllowDecision;
+use Civi\Lughauth\Features\Identity\TenantTermsOfUse\Domain\Gateway\TenantTermsOfUseAuditGateway;
+use Civi\Lughauth\Features\Identity\TenantTermsOfUse\Infrastructure\Driven\TenantTermsOfUseAuditAdapter;
+use Civi\Lughauth\Features\Identity\TenantTermsOfUse\Infrastructure\Driven\TenantTermsOfUseAuditStore;
+use Civi\Lughauth\Shared\Infrastructure\Audit\AuditStores;
 
 class TenantTermsOfUsePlugin extends MicroPlugin
 {
@@ -53,6 +58,8 @@ class TenantTermsOfUsePlugin extends MicroPlugin
         $def[TenantTermsOfUseCommandRepositoryGateway::class] = \DI\autowire(TenantTermsOfUseCommandRepositoryAdapter::class);
         // Its manage acl joins the summary of GET /api/me/acl/manage
         $def[ManageAclController::CONTRIBUTORS] = [...($def[ManageAclController::CONTRIBUTORS] ?? []), 'identity/tenants-terms-of-use' => TenantTermsOfUseAllowController::class];
+        $def[TenantTermsOfUseAuditGateway::class] = \DI\autowire(TenantTermsOfUseAuditAdapter::class);
+        $def[AuditStores::STORES] = [...($def[AuditStores::STORES] ?? []), TenantTermsOfUseAuditStore::class];
         return $def;
     }
     #[Override]
@@ -85,6 +92,7 @@ class TenantTermsOfUsePlugin extends MicroPlugin
             $handler->registerResourceAction("tenant-terms-of-use", "manage", "READ");
             $handler->registerResourceAction("tenant-terms-of-use", "create", "WRITE");
             $handler->registerResourceAction("tenant-terms-of-use", "retrieve", "READ");
+            $handler->registerResourceAction("tenant-terms-of-use", "history", "READ");
             $handler->registerResourceAction("tenant-terms-of-use", "update", "WRITE");
             $handler->registerResourceAction("tenant-terms-of-use", "delete", "WRITE");
             $handler->registerResourceAction("tenant-terms-of-use", "enable", "WRITE");
@@ -107,8 +115,12 @@ class TenantTermsOfUsePlugin extends MicroPlugin
     public function setRoutesForTenantTermsOfUse(RouteCollectorProxy $tenantTermsOfUseGroup): void
     {
         $tenantTermsOfUseGroup->get('', [TenantTermsOfUseListController::class, 'list']);
+        $tenantTermsOfUseGroup->get('/~/count', [TenantTermsOfUseListController::class, 'count']);
         $tenantTermsOfUseGroup->post('', [TenantTermsOfUseCreateController::class, 'create']);
         $tenantTermsOfUseGroup->get('/{uid}', [TenantTermsOfUseRetrieveController::class, 'retrieve']);
+        $tenantTermsOfUseGroup->get('/{uid}/history', [TenantTermsOfUseHistoryController::class, 'history']);
+        $tenantTermsOfUseGroup->get('/{uid}/history/{entryId}/preview', [TenantTermsOfUseHistoryController::class, 'preview']);
+        $tenantTermsOfUseGroup->post('/{uid}/history/{entryId}/restore', [TenantTermsOfUseHistoryController::class, 'restore']);
         $tenantTermsOfUseGroup->get('/{uid}/document', [TenantTermsOfUseRetrieveController::class, 'retrieveDocument']);
         $tenantTermsOfUseGroup->put('/{uid}', [TenantTermsOfUseUpdateController::class, 'update']);
         $tenantTermsOfUseGroup->patch('/~/bulk-edit', [TenantTermsOfUseBulkEditController::class, 'bulkEditAllForQuery']);

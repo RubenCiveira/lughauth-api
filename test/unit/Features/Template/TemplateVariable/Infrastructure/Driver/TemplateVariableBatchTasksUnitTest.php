@@ -18,6 +18,10 @@ use Civi\Lughauth\Shared\Security\Identity;
 use Civi\Lughauth\Shared\Security\SecretDigester;
 use Civi\Lughauth\Shared\Security\PasswordHasher;
 use Civi\Lughauth\Shared\Security\KeyRingSecretStorage;
+use Civi\Lughauth\Shared\Infrastructure\Audit\AuditReadService;
+use Civi\Lughauth\Shared\Infrastructure\Audit\AuditWriteService;
+use Civi\Lughauth\Shared\Infrastructure\Audit\AuditContext;
+use Civi\Lughauth\Features\Template\TemplateVariable\Infrastructure\Driven\TemplateVariableAuditAdapter;
 use Civi\Lughauth\Features\Template\TemplateVariable\Domain\TemplateVariable;
 use Civi\Lughauth\Features\Template\TemplateVariable\Domain\Gateway\TemplateVariableFilter;
 use PHPUnit\Framework\TestCase;
@@ -39,6 +43,8 @@ final class TemplateVariableBatchTasksUnitTest extends TestCase
     private PDO $pdo;
     private TemplateVariableQueryRepositoryAdapter $reader;
     private TemplateVariableCommandRepositoryAdapter $writer;
+    /** @var list<object> The events that the writer dispatched */
+    private array $dispatched = [];
 
     protected function setUp(): void
     {
@@ -49,13 +55,24 @@ final class TemplateVariableBatchTasksUnitTest extends TestCase
         );
         $this->writer = new TemplateVariableCommandRepositoryAdapter(
             conn: $conn,
-            dispatcher: $this->passing(),
+            dispatcher: $this->recording(),
             changelog: $this->createStub(EntityChangelogService::class),
         );
         foreach ([$conn, $this->reader, $this->writer] as $observable) {
             $observable->setLogger(new NullLogger());
             $observable->setTracer(new NoopTracer());
         }
+    }
+
+    /** A dispatcher without listeners that keeps what it dispatches. */
+    private function recording(): EventDispatcherInterface
+    {
+        $dispatcher = $this->createStub(EventDispatcherInterface::class);
+        $dispatcher->method('dispatch')->willReturnCallback(function (object $event): object {
+            $this->dispatched[] = $event;
+            return $event;
+        });
+        return $dispatcher;
     }
 
     /** A dispatcher without listeners: returns every event as it is. */
@@ -95,7 +112,7 @@ final class TemplateVariableBatchTasksUnitTest extends TestCase
             $args[] = $this->createConfiguredStub((string) $parent->getType(), ['checkVisibility' => true]);
         }
         $visibility = new TemplateVariableVisibilityService(...$args);
-        $gateway = str_ends_with($type, 'ListUsecase') || str_ends_with($type, 'RetrieveUsecase') ? $this->reader : $this->writer;
+        $gateway = str_ends_with($type, 'ListUsecase') || str_ends_with($type, 'RetrieveUsecase') || str_ends_with($type, 'HistoryUsecase') ? $this->reader : $this->writer;
         $args = [$dispatcher, $visibility, $gateway];
         foreach (array_slice((new \ReflectionMethod($type, '__construct'))->getParameters(), 3) as $extra) {
             $args[] = $this->dependency((string) $extra->getType());
@@ -114,6 +131,11 @@ final class TemplateVariableBatchTasksUnitTest extends TestCase
             str_ends_with($type, '\\PasswordHasher') => new PasswordHasher(),
             str_ends_with($type, '\\ReversibleSecretStorage') => new KeyRingSecretStorage(['k1' => 'key-of-the-tests'], 'k1'),
             str_ends_with($type, '\\Context') => $this->createConfiguredStub($type, ['getIdentity' => $this->createConfiguredStub(Identity::class, ['getUid' => 'tester', 'getTenant' => 'tenant-of-the-tests'])]),
+            // the usecases a usecase builds on (the retrieve of the history) run on the same stack
+            str_ends_with($type, 'Usecase') => $this->usecase($type),
+            str_ends_with($type, '\\AuditReadService') => new AuditReadService($this->pdo),
+            // the audit of the entity writes for real in the history of the same database
+            str_ends_with($type, 'AuditGateway') => new TemplateVariableAuditAdapter(new AuditWriteService($this->pdo, new AuditContext(), null)),
             default => $this->createStub($type),
         };
     }

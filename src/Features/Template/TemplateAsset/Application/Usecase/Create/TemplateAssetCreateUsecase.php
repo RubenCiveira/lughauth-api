@@ -10,8 +10,11 @@ use Throwable;
 use Civi\Lughauth\Shared\Security\Allow;
 use Civi\Lughauth\Shared\Exception\UnauthorizedException;
 use Civi\Lughauth\Features\Template\TemplateAsset\Application\Service\Visibility\TemplateAssetVisibilityService;
+use Civi\Lughauth\Features\Template\TemplateAsset\Domain\Gateway\TemplateAssetAuditGateway;
 use Civi\Lughauth\Features\Template\TemplateAsset\Domain\TemplateAsset;
 use Civi\Lughauth\Features\Template\TemplateAsset\Domain\Gateway\TemplateAssetCommandRepositoryGateway;
+use Civi\Lughauth\Shared\Exception\ConstraintException;
+use Civi\Lughauth\Shared\Value\Random;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
 use Civi\Lughauth\Shared\Observability\TracerAwareTrait;
 
@@ -24,6 +27,7 @@ class TemplateAssetCreateUsecase
         private readonly EventDispatcherInterface $dispatcher,
         private readonly TemplateAssetVisibilityService $visibility,
         private readonly TemplateAssetCommandRepositoryGateway $writer,
+        private readonly TemplateAssetAuditGateway $audit,
     ) {
     }
 
@@ -54,12 +58,18 @@ class TemplateAssetCreateUsecase
             $attributes = $this->visibility->copyWithFixed($params->toAttributes());
             $enriched = $this->dispatcher->dispatch(new TemplateAssetCreateEnrich($params, $attributes));
             $input = $enriched->getEnrichedAttributes();
+            // The key sent by the client must be a UUID v7, whatever time it carries
+            $key = $input->getUid();
+            if (null !== $key && !Random::isUuid7($key)) {
+                throw ConstraintException::ofError('uuid-v7', ['uid'], [$key]);
+            }
             $entity = TemplateAsset::create($input);
             $result = $this->writer->create(
                 $entity,
                 fn (TemplateAsset $created) =>
                             $this->visibility->checkVisibility($created)
             );
+            $this->audit->created('create', $result);
             $output = $this->visibility->copyWithHidden($this->visibility->prepareVisibleData($result));
             return new TemplateAssetCreateResult($output);
         } catch (Throwable $ex) {

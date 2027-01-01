@@ -15,6 +15,7 @@ use Civi\Lughauth\Features\Access\Role\Application\Usecase\List\RoleListUsecase;
 use Civi\Lughauth\Features\Access\Role\Application\Usecase\Update\RoleUpdateUsecase;
 use Civi\Lughauth\Features\Access\Role\Application\Usecase\Delete\RoleDeleteUsecase;
 use Civi\Lughauth\Features\Access\Role\Application\Usecase\Retrieve\RoleRetrieveUsecase;
+use Civi\Lughauth\Features\Access\Role\Application\Usecase\History\RoleHistoryUsecase;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
 use Civi\Lughauth\Shared\Security\Allow;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
@@ -31,6 +32,7 @@ class RoleAllowController
         private readonly RoleUpdateUsecase $updateUsecase,
         private readonly RoleDeleteUsecase $deleteUsecase,
         private readonly RoleRetrieveUsecase $retrieveUsecase,
+        private readonly RoleHistoryUsecase $historyUsecase,
     ) {
     }
     /**
@@ -105,6 +107,7 @@ class RoleAllowController
                 $this->updateUsecase->allowUpdate($ref),
               $this->deleteUsecase->allowDelete($ref),
               $this->retrieveUsecase->allowRetrieve($ref),
+              $this->historyUsecase->allowHistory($ref),
               ],
               'fields' => [
                 'noEditables' => $this->updateUsecase->fixedFields($ref),

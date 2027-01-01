@@ -150,13 +150,13 @@ class SmtpOutboundConfigPdoConnector
                      new SqlParam(name: 'maxRetries', value: $entity->getMaxRetries(), type: SqlParam::INT),
                      new SqlParam(name: 'retryDelay', value: $entity->getRetryDelay(), type: SqlParam::INT),
                      new SqlParam(name: 'rateLimit', value: $entity->getRateLimit(), type: SqlParam::INT),
-                     new SqlParam(name: 'version', value: 0, type: SqlParam::INT)
+                     new SqlParam(name: 'version', value: $entity->getVersion() ?? 0, type: SqlParam::INT)
                 ]);
             } catch (NotUniqueException $ex) {
                 $this->checkDuplicates($entity, true);
                 throw $ex;
             }
-            $created = $entity->withVersion(0);
+            $created = $entity->withVersion($entity->getVersion() ?? 0);
             if ($verify && !$verify($created)) {
                 $this->db->execute('DELETE FROM "notification_smtp_outbound_config" where "uid" = :uid', [
                   new SqlParam(name: 'uid', value: $entity->uid(), type: SqlParam::STR)

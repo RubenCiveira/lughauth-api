@@ -144,13 +144,13 @@ class UserPurposeConsentPdoConnector
                      new SqlParam(name: 'decisionAt', value: $entity->getDecisionAt(), type: SqlParam::STR),
                      new SqlParam(name: 'ipAddress', value: $entity->getIpAddress(), type: SqlParam::STR),
                      new SqlParam(name: 'userAgent', value: $entity->getUserAgent(), type: SqlParam::STR),
-                     new SqlParam(name: 'version', value: 0, type: SqlParam::INT)
+                     new SqlParam(name: 'version', value: $entity->getVersion() ?? 0, type: SqlParam::INT)
                 ]);
             } catch (NotUniqueException $ex) {
                 $this->checkDuplicates($entity, true);
                 throw $ex;
             }
-            $created = $entity->withVersion(0);
+            $created = $entity->withVersion($entity->getVersion() ?? 0);
             if ($verify && !$verify($created)) {
                 $this->db->execute('DELETE FROM "identity_user_purpose_consent" where "uid" = :uid', [
                   new SqlParam(name: 'uid', value: $entity->uid(), type: SqlParam::STR)

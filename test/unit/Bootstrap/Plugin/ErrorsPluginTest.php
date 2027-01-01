@@ -98,6 +98,7 @@ namespace {
         /**
          * Not found, stale versions and the database rejections get their own status, and the
          * database error text never reaches the response.
+         * The handlers run bound to another object, as Slim binds them to the container.
          */
         public function testPersistenceExceptionsAreMapped(): void
         {
@@ -105,7 +106,7 @@ namespace {
             $errorMiddleware = $this->createMock(ErrorMiddleware::class);
             $errorMiddleware->method('setErrorHandler')
                 ->willReturnCallback(function (string $type, callable $handler) use (&$handlers, $errorMiddleware) {
-                    $handlers[$type] = $handler;
+                    $handlers[$type] = $handler instanceof \Closure ? $handler->bindTo(new \stdClass()) : $handler;
                     return $errorMiddleware;
                 });
             (new ErrorsPlugin())->registerErrorHandler($errorMiddleware);

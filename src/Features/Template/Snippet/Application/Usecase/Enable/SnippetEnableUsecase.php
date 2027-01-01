@@ -10,6 +10,7 @@ use Throwable;
 use Civi\Lughauth\Shared\Security\Allow;
 use Civi\Lughauth\Shared\Exception\UnauthorizedException;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
+use Civi\Lughauth\Features\Template\Snippet\Domain\Gateway\SnippetAuditGateway;
 use Civi\Lughauth\Features\Template\Snippet\Domain\SnippetRef;
 use Civi\Lughauth\Features\Template\Snippet\Application\Service\Visibility\SnippetVisibilityService;
 use Civi\Lughauth\Features\Template\Snippet\Domain\Gateway\SnippetCommandRepositoryGateway;
@@ -25,6 +26,7 @@ class SnippetEnableUsecase
         private readonly EventDispatcherInterface $dispatcher,
         private readonly SnippetVisibilityService $visibility,
         private readonly SnippetCommandRepositoryGateway $writer,
+        private readonly SnippetAuditGateway $audit,
     ) {
     }
 
@@ -58,6 +60,7 @@ class SnippetEnableUsecase
             $this->dispatcher->dispatch(new SnippetEnableCheck($original));
             $modified = $original->enable();
             $result = $this->writer->update($original, $modified);
+            $this->audit->updated('enable', $result, $original);
             $output = $this->visibility->copyWithHidden($this->visibility->prepareVisibleData($result));
             return new SnippetEnableResult($output);
         } catch (Throwable $ex) {

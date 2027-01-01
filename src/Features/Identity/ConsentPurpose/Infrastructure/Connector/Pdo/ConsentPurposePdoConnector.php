@@ -144,13 +144,13 @@ class ConsentPurposePdoConnector
                      new SqlParam(name: 'description', value: $entity->getDescription(), type: SqlParam::TEXT),
                      new SqlParam(name: 'required', value: $entity->isRequired(), type: SqlParam::BOOL),
                      new SqlParam(name: 'activationDate', value: $entity->getActivationDate(), type: SqlParam::STR),
-                     new SqlParam(name: 'version', value: 0, type: SqlParam::INT)
+                     new SqlParam(name: 'version', value: $entity->getVersion() ?? 0, type: SqlParam::INT)
                 ]);
             } catch (NotUniqueException $ex) {
                 $this->checkDuplicates($entity, true);
                 throw $ex;
             }
-            $created = $entity->withVersion(0);
+            $created = $entity->withVersion($entity->getVersion() ?? 0);
             if ($verify && !$verify($created)) {
                 $this->db->execute('DELETE FROM "identity_consent_purpose" where "uid" = :uid', [
                   new SqlParam(name: 'uid', value: $entity->uid(), type: SqlParam::STR)

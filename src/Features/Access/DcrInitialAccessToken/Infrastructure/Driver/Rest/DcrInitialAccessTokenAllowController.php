@@ -15,6 +15,7 @@ use Civi\Lughauth\Features\Access\DcrInitialAccessToken\Application\Usecase\List
 use Civi\Lughauth\Features\Access\DcrInitialAccessToken\Application\Usecase\Update\DcrInitialAccessTokenUpdateUsecase;
 use Civi\Lughauth\Features\Access\DcrInitialAccessToken\Application\Usecase\Delete\DcrInitialAccessTokenDeleteUsecase;
 use Civi\Lughauth\Features\Access\DcrInitialAccessToken\Application\Usecase\Retrieve\DcrInitialAccessTokenRetrieveUsecase;
+use Civi\Lughauth\Features\Access\DcrInitialAccessToken\Application\Usecase\History\DcrInitialAccessTokenHistoryUsecase;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
 use Civi\Lughauth\Shared\Security\Allow;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
@@ -31,6 +32,7 @@ class DcrInitialAccessTokenAllowController
         private readonly DcrInitialAccessTokenUpdateUsecase $updateUsecase,
         private readonly DcrInitialAccessTokenDeleteUsecase $deleteUsecase,
         private readonly DcrInitialAccessTokenRetrieveUsecase $retrieveUsecase,
+        private readonly DcrInitialAccessTokenHistoryUsecase $historyUsecase,
     ) {
     }
     /**
@@ -105,6 +107,7 @@ class DcrInitialAccessTokenAllowController
                 $this->updateUsecase->allowUpdate($ref),
               $this->deleteUsecase->allowDelete($ref),
               $this->retrieveUsecase->allowRetrieve($ref),
+              $this->historyUsecase->allowHistory($ref),
               ],
               'fields' => [
                 'noEditables' => $this->updateUsecase->fixedFields($ref),

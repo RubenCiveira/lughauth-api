@@ -5,302 +5,36 @@ declare(strict_types=1);
 
 namespace Civi\Lughauth\Shared\Infrastructure\Audit;
 
-use Closure;
-use PDO;
 use Override;
-use DateTimeInterface;
-use Psr\Http\Message\ServerRequestInterface as Request;
 use Psr\Http\Message\ResponseInterface;
+use Psr\Http\Message\ServerRequestInterface as Request;
 use Psr\Http\Server\MiddlewareInterface;
 use Psr\Http\Server\RequestHandlerInterface;
-use Ramsey\Uuid\Uuid;
-use Symfony\Component\Lock\LockFactory;
-use Civi\Lughauth\Shared\Context;
-use Civi\Lughauth\Shared\AppConfig;
 
 /**
- * PSR-15 middleware that captures and persists audit trail data for HTTP requests.
+ * Starts the audit action of each request (docs/specs/general/auditoria/README.md).
  *
- * This middleware intercepts all modifying HTTP requests (POST, PUT, PATCH, DELETE)
- * and records the action along with any database changes that occurred during
- * request processing. It provides:
- *
- * - **Action logging**: Records request metadata (actor, IP, path, method).
- * - **Change tracking**: Persists entity-level changes collected by auditable statements.
- * - **Retention management**: after each request (at shutdown, once the response is sent) it
- *   exports and purges old audit records. A failure (for example before the tables are migrated)
- *   is logged and never breaks the request, and a lock keeps concurrent processes from purging
- *   the same records.
- *
- * The retention policy exports audit data to gzip-compressed JSON files before
- * deletion, ensuring compliance and forensic capabilities.
- *
- * @see AuditContext Where changes are accumulated during the request.
- * @see AuditablePdoStatement Captures database modifications automatically.
+ * It writes nothing: the use cases record their changes through the audit gateway of their entity, in their own
+ * transaction, and the first one writes the action. A request that changes nothing leaves no trace. The action id
+ * comes from the X-Request-Id header when it is present (so a client or a proxy can follow it), or is random.
  */
 class AuditMiddleware implements MiddlewareInterface
 {
-    /** @var int Number of weeks to retain audit records before export and deletion. */
-    private readonly int $retentionWeeks;
-
-    /** @var string Directory path for exported audit archives. */
-    private readonly string $exportDir;
-
-    private const string PURGE_LOCK = 'audit_middleware_purge';
-
-    /** Seconds between two checks of the retention purge. */
-    public const int PURGE_CHECK_SECONDS = 3600;
-
-    /** @var bool Whether the retention purge is already queued for this process. */
-    private bool $purgeQueued = false;
-
-    /**
-     * Creates the audit middleware with required dependencies.
-     *
-     * @param PDO|Closure  $pdo        Database connection for audit table operations, or a closure that
-     *                                 opens it: it is only opened when something is written or purged.
-     * @param AuditContext $context    Request-scoped context for collecting changes.
-     * @param Context      $appContext Application context providing identity and connection info.
-     * @param AppConfig    $config     Configuration for retention policy settings.
-     * @param LockFactory  $locker     Cross-process lock for the retention purge.
-     * @param string|null  $exportDir  Folder of the exported archives and the purge marker (var/audit).
-     */
-    public function __construct(
-        /** @var PDO|Closure Database connection (or its factory) for persisting audit records. */
-        private PDO|Closure $pdo,
-        /** @var AuditContext Request-scoped change accumulator. */
-        private readonly AuditContext $context,
-        /** @var Context Application context with identity and connection data. */
-        private readonly Context $appContext,
-        AppConfig $config,
-        private readonly LockFactory $locker,
-        ?string $exportDir = null
-    ) {
-        $this->retentionWeeks = intval($config->get('app.audit.retention-weeks', 0));
-        $this->exportDir = $exportDir ?? __DIR__ . '/../../../../var/audit';
+    public function __construct(private readonly AuditContext $context)
+    {
     }
 
-    /**
-     * Processes the request and records audit trail data for modifying operations.
-     *
-     * For POST, PUT, PATCH, and DELETE requests that complete successfully (status < 400),
-     * this method persists an audit action record along with any entity changes
-     * collected during request handling.
-     *
-     * @param Request                 $request The incoming HTTP request.
-     * @param RequestHandlerInterface $handler The next handler in the middleware chain.
-     *
-     * @return ResponseInterface The response from the handler.
-     */
     #[Override]
     public function process(Request $request, RequestHandlerInterface $handler): ResponseInterface
     {
-        $method = strtoupper($request->getMethod());
-        $auditable = in_array($method, ['POST', 'PUT', 'PATCH', 'DELETE'], true);
-
-        $actionId = Uuid::uuid4()->toString();
-        $this->context->setActionId($actionId);
-        if (!$this->purgeQueued) {
-            $this->purgeQueued = true;
-            register_shutdown_function(function (): void {
-                try {
-                    if ($this->purgeIsDue()) {
-                        $this->purgeExpired();
-                    }
-                } catch (\Throwable $ex) {
-                    error_log('Audit retention purge failed: ' . $ex->getMessage());
-                }
-            });
-        }
-
-        $response = $handler->handle($request);
-
-        if (!$auditable || $response->getStatusCode() >= 400) {
-            return $response;
-        }
-
-
-        $now = (new \DateTimeImmutable())->format('Y-m-d H:i:s');
-        $stmt = $this->pdo()->prepare(
-            'INSERT INTO _audit_action (
-                id, occurred_at, actor_id, actor_type, actor_ip,
-                tenant_id, session_id, client_id, user_agent,
-                request_method, request_path, action_type
-            ) VALUES (
-                :id, :occurred_at, :actor_id, :actor_type, :actor_ip,
-                :tenant_id, :session_id, :client_id, :user_agent,
-                :method, :path, :action_type
-            )'
+        $requestId = $request->getHeaderLine('X-Request-Id');
+        $this->context->begin(
+            '' === $requestId ? null : substr($requestId, 0, 200),
+            'rest',
+            $request->getHeaderLine('User-Agent') ?: null,
+            strtoupper($request->getMethod()),
+            $request->getUri()->getPath(),
         );
-
-        $identity = $this->appContext->getIdentity();
-        $connection = $this->appContext->getConnection();
-
-        $stmt->execute([
-            'id' => $actionId,
-            'actor_id' => $identity->isAnonymous() ? 'anonymous' : $identity->getName(),
-            'actor_type' => 'user',
-            'actor_ip' => $connection->getSource(),
-            'tenant_id' => $identity->getTenant(),
-            'session_id' => $identity->getToken() !== null ? substr($identity->getToken(), 0, 100) : '',
-            'client_id' => $connection->getApplication(),
-            'user_agent' => $request->getHeaderLine('User-Agent'),
-            'method' => $method,
-            'path' => $request->getUri()->getPath(),
-            'action_type' => $method . ' ' . $request->getUri()->getPath(),
-            'occurred_at' => $now
-        ]);
-
-        $changes = $this->context->consumeChanges();
-
-        if (!empty($changes)) {
-
-            $stmt = $this->pdo()->prepare("
-                INSERT INTO _audit_change (id, action_id, target_type, target_id, change_type, change_order, payload, metadata)
-                VALUES (:id, :action_id, :target_type, :target_id, :change_type, :change_order, :payload, :metadata)
-            ");
-
-            foreach ($changes as $i => $change) {
-                $stmt->execute([
-                    'id' => Uuid::uuid4()->toString(),
-                    'action_id' => $change->actionId,
-                    'target_type' => $change->targetType,
-                    'target_id' => $change->targetId,
-                    'change_type' => $change->changeType,
-                    'change_order' => $i,
-                    'payload' => json_encode($change->payload),
-                    'metadata' => $change->metadata !== null ? json_encode($change->metadata) : null,
-                ]);
-            }
-        }
-
-        return $response;
-    }
-
-    /**
-     * Returns the connection, opening it the first time it is needed.
-     */
-    private function pdo(): PDO
-    {
-        if ($this->pdo instanceof Closure) {
-            $this->pdo = ($this->pdo)();
-        }
-        return $this->pdo;
-    }
-
-    /**
-     * Tells whether the retention purge has to be checked now: at most once every
-     * PURGE_CHECK_SECONDS for all the workers, so a request does not query the audit table
-     * (nor open a connection) only to find there is nothing to purge.
-     */
-    private function purgeIsDue(): bool
-    {
-        $marker = $this->exportDir . '/purge.checked';
-        $checked = @filemtime($marker);
-        if ($checked !== false && (time() - $checked) < self::PURGE_CHECK_SECONDS) {
-            return false;
-        }
-        if (!is_dir($this->exportDir)) {
-            @mkdir($this->exportDir, 0777, true);
-        }
-        @touch($marker);
-        return true;
-    }
-
-    /**
-     * Exports and deletes the audit records that have exceeded the retention period.
-     *
-     * Runs at the end of each request (see process()); building the middleware never touches the database.
-     *
-     * @return void
-     */
-    public function purgeExpired(): void
-    {
-        $now = new \DateTimeImmutable('now', new \DateTimeZone('UTC'));
-
-        // Inicio de la semana actual (lunes 00:00)
-        $weekStart = $now->modify(('Monday' === $now->format('l') ? 'this' : 'last') . ' Monday')->setTime(0, 0);
-        $cutoff = $weekStart->modify("-{$this->retentionWeeks} weeks");
-
-        $cutoffStr = $cutoff->format('Y-m-d H:i:s');
-        // Comprobamos si hay algo que borrar
-        $stmt = $this->pdo()->prepare("SELECT COUNT(*) FROM _audit_action WHERE occurred_at < :cutoff");
-        $stmt->execute(['cutoff' => $cutoffStr]);
-
-        if ((int) $stmt->fetchColumn() === 0) {
-            return; // Nada que hacer
-        }
-
-        $this->exportAndDeleteBefore($cutoff);
-    }
-
-    /**
-     * Exports audit records older than the cutoff date and removes them from the database.
-     *
-     * Records are exported to a gzip-compressed JSON file organized by ISO week,
-     * then deleted within a transaction to ensure data integrity. Only one process does it at a
-     * time: if another one holds the lock, this call returns without touching anything.
-     *
-     * @param DateTimeInterface $cutoff Records older than this date will be exported and deleted.
-     *
-     * @return void
-     */
-    private function exportAndDeleteBefore(DateTimeInterface $cutoff): void
-    {
-        $lock = $this->locker->createLock(self::PURGE_LOCK, 300);
-        if (!$lock->acquire()) {
-            return;
-        }
-        try {
-            $this->exportAndDeleteLocked($cutoff);
-        } finally {
-            $lock->release();
-        }
-    }
-
-    private function exportAndDeleteLocked(DateTimeInterface $cutoff): void
-    {
-        $cutoffStr = $cutoff->format('Y-m-d H:i:s');
-        $stmt = $this->pdo()->prepare("
-            SELECT aa.*, ac.*
-            FROM _audit_action aa
-            LEFT JOIN _audit_change ac ON ac.action_id = aa.id
-            WHERE aa.occurred_at < :cutoff
-            ORDER BY aa.occurred_at ASC
-        ");
-        $stmt->execute(['cutoff' => $cutoffStr]);
-
-        $data = $stmt->fetchAll(PDO::FETCH_ASSOC);
-
-        if (empty($data)) {
-            return;
-        }
-
-        // Guardar en archivo comprimido
-        $filename = sprintf('%s/audit-%s.json.gz', rtrim($this->exportDir, '/'), $cutoff->format('o-W'));
-        @mkdir(dirname($filename), recursive: true);
-        $gz = gzopen($filename, 'w9');
-        if ($gz !== false) {
-            $json = json_encode($data, JSON_PRETTY_PRINT);
-            if ($json !== false) {
-                gzwrite($gz, $json);
-            }
-            gzclose($gz);
-        }
-
-        // Borrar registros
-        $this->pdo()->beginTransaction();
-
-        $this->pdo()->exec("
-            DELETE FROM _audit_change
-            WHERE action_id IN (
-                SELECT id FROM _audit_action WHERE occurred_at < '{$cutoffStr}'
-            )
-        ");
-        $this->pdo()->exec("
-            DELETE FROM _audit_action WHERE occurred_at < '{$cutoffStr}'
-        ");
-
-        $this->pdo()->commit();
+        return $handler->handle($request);
     }
 }

@@ -10,6 +10,7 @@ use Throwable;
 use Civi\Lughauth\Shared\Security\Allow;
 use Civi\Lughauth\Shared\Exception\UnauthorizedException;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
+use Civi\Lughauth\Features\Access\OauthClient\Domain\Gateway\OauthClientAuditGateway;
 use Civi\Lughauth\Features\Access\OauthClient\Domain\OauthClientRef;
 use Civi\Lughauth\Features\Access\OauthClient\Application\Service\Visibility\OauthClientVisibilityService;
 use Civi\Lughauth\Features\Access\OauthClient\Domain\Gateway\OauthClientCommandRepositoryGateway;
@@ -25,6 +26,7 @@ class OauthClientDisableUsecase
         private readonly EventDispatcherInterface $dispatcher,
         private readonly OauthClientVisibilityService $visibility,
         private readonly OauthClientCommandRepositoryGateway $writer,
+        private readonly OauthClientAuditGateway $audit,
     ) {
     }
 
@@ -58,6 +60,7 @@ class OauthClientDisableUsecase
             $this->dispatcher->dispatch(new OauthClientDisableCheck($original));
             $modified = $original->disable();
             $result = $this->writer->update($original, $modified);
+            $this->audit->updated('disable', $result, $original);
             $output = $this->visibility->copyWithHidden($this->visibility->prepareVisibleData($result));
             return new OauthClientDisableResult($output);
         } catch (Throwable $ex) {

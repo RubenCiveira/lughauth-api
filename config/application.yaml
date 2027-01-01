@@ -64,7 +64,17 @@ app:
       allow-forwarded: false
       # trusted: 10.0.0.0/8,172.16.0.0/12
   audit:
-    retention-weeks: 5
+    # How long the history is kept: an ISO-8601 period or duration (P90D, P6M, P2Y) or forever, P6M by
+    # default (APP_AUDIT_RETENTION). By entity, APP_AUDIT_RETENTION_<ENTITY> on the environment. Without it
+    # the old retention-weeks still counts. The headers (_audit_action) last the default retention and
+    # as long as a history row references them.
+    # retention: P6M
+    purge:
+      # Rows of each delete.
+      batch: 5000
+      # When it purges every day: APP_AUDIT_PURGE_CRON on the environment (30 3 * * * by default, off to stop it).
+    # Folder where the purged rows are archived (<table>/<year>-W<week>.jsonl.gz); empty, no archive.
+    archive-dir:
   rate-limit:
     id: app_global_limit
     policy: sliding_window

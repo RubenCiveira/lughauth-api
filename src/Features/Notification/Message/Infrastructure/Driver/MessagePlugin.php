@@ -15,6 +15,7 @@ use Civi\Lughauth\Features\Notification\Message\Infrastructure\Driver\Rest\Messa
 use Civi\Lughauth\Features\Notification\Message\Infrastructure\Driver\Rest\MessageUpdateController;
 use Civi\Lughauth\Features\Notification\Message\Infrastructure\Driver\Rest\MessageDeleteController;
 use Civi\Lughauth\Features\Notification\Message\Infrastructure\Driver\Rest\MessageBulkEditController;
+use Civi\Lughauth\Features\Notification\Message\Infrastructure\Driver\Rest\MessageHistoryController;
 use Civi\Lughauth\Shared\Security\Rbac\Handler;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
 use Civi\Lughauth\Shared\Security\SecurityPlugin;
@@ -37,6 +38,10 @@ use Civi\Lughauth\Features\Notification\Message\Application\Usecase\Update\Messa
 use Civi\Lughauth\Features\Notification\Message\Application\Usecase\List\MessageListAllowDecision;
 use Civi\Lughauth\Features\Notification\Message\Application\Usecase\Retrieve\MessageRetrieveAllowDecision;
 use Civi\Lughauth\Features\Notification\Message\Application\Usecase\Delete\MessageDeleteAllowDecision;
+use Civi\Lughauth\Features\Notification\Message\Domain\Gateway\MessageAuditGateway;
+use Civi\Lughauth\Features\Notification\Message\Infrastructure\Driven\MessageAuditAdapter;
+use Civi\Lughauth\Features\Notification\Message\Infrastructure\Driven\MessageAuditStore;
+use Civi\Lughauth\Shared\Infrastructure\Audit\AuditStores;
 
 class MessagePlugin extends MicroPlugin
 {
@@ -47,6 +52,8 @@ class MessagePlugin extends MicroPlugin
         $def[MessageCommandRepositoryGateway::class] = \DI\autowire(MessageCommandRepositoryAdapter::class);
         // Its manage acl joins the summary of GET /api/me/acl/manage
         $def[ManageAclController::CONTRIBUTORS] = [...($def[ManageAclController::CONTRIBUTORS] ?? []), 'template/template' => MessageAllowController::class];
+        $def[MessageAuditGateway::class] = \DI\autowire(MessageAuditAdapter::class);
+        $def[AuditStores::STORES] = [...($def[AuditStores::STORES] ?? []), MessageAuditStore::class];
         return $def;
     }
     #[Override]
@@ -76,6 +83,7 @@ class MessagePlugin extends MicroPlugin
             $handler->registerResourceAction("message", "manage", "READ");
             $handler->registerResourceAction("message", "create", "WRITE");
             $handler->registerResourceAction("message", "retrieve", "READ");
+            $handler->registerResourceAction("message", "history", "READ");
             $handler->registerResourceAction("message", "update", "WRITE");
             $handler->registerResourceAction("message", "delete", "WRITE");
 
@@ -98,8 +106,12 @@ class MessagePlugin extends MicroPlugin
     public function setRoutesForMessage(RouteCollectorProxy $messageGroup): void
     {
         $messageGroup->get('', [MessageListController::class, 'list']);
+        $messageGroup->get('/~/count', [MessageListController::class, 'count']);
         $messageGroup->post('', [MessageCreateController::class, 'create']);
         $messageGroup->get('/{uid}', [MessageRetrieveController::class, 'retrieve']);
+        $messageGroup->get('/{uid}/history', [MessageHistoryController::class, 'history']);
+        $messageGroup->get('/{uid}/history/{entryId}/preview', [MessageHistoryController::class, 'preview']);
+        $messageGroup->post('/{uid}/history/{entryId}/restore', [MessageHistoryController::class, 'restore']);
         $messageGroup->put('/{uid}', [MessageUpdateController::class, 'update']);
         $messageGroup->patch('/~/bulk-edit', [MessageBulkEditController::class, 'bulkEditAllForQuery']);
         $messageGroup->get('/~/bulk-edit-status/{uid}', [MessageBulkEditController::class, 'checkBulkEditAllForQueryStatus']);

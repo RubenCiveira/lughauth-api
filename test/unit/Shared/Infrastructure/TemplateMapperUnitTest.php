@@ -514,9 +514,9 @@ namespace {
         }
 
         /**
-         * Ensures realpath failure for templates directory returns 500.
+         * Ensures an app without templates directory answers an unknown path with 404.
          */
-        public function testReturns500WhenTemplatesDirRealpathFails(): void
+        public function testReturns404WhenThereIsNoTemplatesDir(): void
         {
             /*
              * Arrange: build an app and force realpath to fail.
@@ -530,10 +530,10 @@ namespace {
                 $response = $app->handle($request);
 
                 /*
-                 * Assert: verify the missing templates directory returns 500.
+                 * Assert: without templates the path is not found.
                  */
-                $this->assertSame(500, $response->getStatusCode());
-                $this->assertStringContainsString('Templates directory not found', (string) $response->getBody());
+                $this->assertSame(404, $response->getStatusCode());
+                $this->assertStringContainsString('Not Found', (string) $response->getBody());
             } finally {
                 TemplateMapperTestHook::$forceRealpathFail = false;
             }

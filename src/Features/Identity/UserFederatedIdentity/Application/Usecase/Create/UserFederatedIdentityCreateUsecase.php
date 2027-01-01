@@ -10,8 +10,11 @@ use Throwable;
 use Civi\Lughauth\Shared\Security\Allow;
 use Civi\Lughauth\Shared\Exception\UnauthorizedException;
 use Civi\Lughauth\Features\Identity\UserFederatedIdentity\Application\Service\Visibility\UserFederatedIdentityVisibilityService;
+use Civi\Lughauth\Features\Identity\UserFederatedIdentity\Domain\Gateway\UserFederatedIdentityAuditGateway;
 use Civi\Lughauth\Features\Identity\UserFederatedIdentity\Domain\UserFederatedIdentity;
 use Civi\Lughauth\Features\Identity\UserFederatedIdentity\Domain\Gateway\UserFederatedIdentityCommandRepositoryGateway;
+use Civi\Lughauth\Shared\Exception\ConstraintException;
+use Civi\Lughauth\Shared\Value\Random;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
 use Civi\Lughauth\Shared\Observability\TracerAwareTrait;
 
@@ -24,6 +27,7 @@ class UserFederatedIdentityCreateUsecase
         private readonly EventDispatcherInterface $dispatcher,
         private readonly UserFederatedIdentityVisibilityService $visibility,
         private readonly UserFederatedIdentityCommandRepositoryGateway $writer,
+        private readonly UserFederatedIdentityAuditGateway $audit,
     ) {
     }
 
@@ -54,12 +58,18 @@ class UserFederatedIdentityCreateUsecase
             $attributes = $this->visibility->copyWithFixed($params->toAttributes());
             $enriched = $this->dispatcher->dispatch(new UserFederatedIdentityCreateEnrich($params, $attributes));
             $input = $enriched->getEnrichedAttributes();
+            // The key sent by the client must be a UUID v7, whatever time it carries
+            $key = $input->getUid();
+            if (null !== $key && !Random::isUuid7($key)) {
+                throw ConstraintException::ofError('uuid-v7', ['uid'], [$key]);
+            }
             $entity = UserFederatedIdentity::create($input);
             $result = $this->writer->create(
                 $entity,
                 fn (UserFederatedIdentity $created) =>
                             $this->visibility->checkVisibility($created)
             );
+            $this->audit->created('create', $result);
             $output = $this->visibility->copyWithHidden($this->visibility->prepareVisibleData($result));
             return new UserFederatedIdentityCreateResult($output);
         } catch (Throwable $ex) {

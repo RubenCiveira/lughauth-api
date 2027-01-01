@@ -10,8 +10,11 @@ use Throwable;
 use Civi\Lughauth\Shared\Security\Allow;
 use Civi\Lughauth\Shared\Exception\UnauthorizedException;
 use Civi\Lughauth\Features\Identity\TenantConfig\Application\Service\Visibility\TenantConfigVisibilityService;
+use Civi\Lughauth\Features\Identity\TenantConfig\Domain\Gateway\TenantConfigAuditGateway;
 use Civi\Lughauth\Features\Identity\TenantConfig\Domain\TenantConfig;
 use Civi\Lughauth\Features\Identity\TenantConfig\Domain\Gateway\TenantConfigCommandRepositoryGateway;
+use Civi\Lughauth\Shared\Exception\ConstraintException;
+use Civi\Lughauth\Shared\Value\Random;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
 use Civi\Lughauth\Shared\Observability\TracerAwareTrait;
 
@@ -24,6 +27,7 @@ class TenantConfigCreateUsecase
         private readonly EventDispatcherInterface $dispatcher,
         private readonly TenantConfigVisibilityService $visibility,
         private readonly TenantConfigCommandRepositoryGateway $writer,
+        private readonly TenantConfigAuditGateway $audit,
     ) {
     }
 
@@ -54,12 +58,18 @@ class TenantConfigCreateUsecase
             $attributes = $this->visibility->copyWithFixed($params->toAttributes());
             $enriched = $this->dispatcher->dispatch(new TenantConfigCreateEnrich($params, $attributes));
             $input = $enriched->getEnrichedAttributes();
+            // The key sent by the client must be a UUID v7, whatever time it carries
+            $key = $input->getUid();
+            if (null !== $key && !Random::isUuid7($key)) {
+                throw ConstraintException::ofError('uuid-v7', ['uid'], [$key]);
+            }
             $entity = TenantConfig::create($input);
             $result = $this->writer->create(
                 $entity,
                 fn (TenantConfig $created) =>
                             $this->visibility->checkVisibility($created)
             );
+            $this->audit->created('create', $result);
             $output = $this->visibility->copyWithHidden($this->visibility->prepareVisibleData($result));
             return new TenantConfigCreateResult($output);
         } catch (Throwable $ex) {

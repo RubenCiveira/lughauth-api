@@ -20,6 +20,7 @@ use Civi\Lughauth\Features\Identity\User\Infrastructure\Driver\Rest\UserUnlockCo
 use Civi\Lughauth\Features\Identity\User\Infrastructure\Driver\Rest\UserAcceptController;
 use Civi\Lughauth\Features\Identity\User\Infrastructure\Driver\Rest\UserRejectController;
 use Civi\Lughauth\Features\Identity\User\Infrastructure\Driver\Rest\UserBulkEditController;
+use Civi\Lughauth\Features\Identity\User\Infrastructure\Driver\Rest\UserHistoryController;
 use Civi\Lughauth\Shared\Security\Rbac\Handler;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
 use Civi\Lughauth\Shared\Security\SecurityPlugin;
@@ -47,6 +48,10 @@ use Civi\Lughauth\Features\Identity\User\Infrastructure\Driven\UserQueryReposito
 use Civi\Lughauth\Features\Identity\User\Infrastructure\Driven\UserCommandRepositoryAdapter;
 use Civi\Lughauth\Features\Identity\User\Domain\Gateway\UserQueryRepositoryGateway;
 use Civi\Lughauth\Features\Identity\User\Domain\Gateway\UserCommandRepositoryGateway;
+use Civi\Lughauth\Features\Identity\User\Domain\Gateway\UserAuditGateway;
+use Civi\Lughauth\Features\Identity\User\Infrastructure\Driven\UserAuditAdapter;
+use Civi\Lughauth\Features\Identity\User\Infrastructure\Driven\UserAuditStore;
+use Civi\Lughauth\Shared\Infrastructure\Audit\AuditStores;
 
 class UserPlugin extends MicroPlugin
 {
@@ -57,6 +62,8 @@ class UserPlugin extends MicroPlugin
         $def[UserCommandRepositoryGateway::class] = \DI\autowire(UserCommandRepositoryAdapter::class);
         // Its manage acl joins the summary of GET /api/me/acl/manage
         $def[ManageAclController::CONTRIBUTORS] = [...($def[ManageAclController::CONTRIBUTORS] ?? []), 'identity/users' => UserAllowController::class];
+        $def[UserAuditGateway::class] = \DI\autowire(UserAuditAdapter::class);
+        $def[AuditStores::STORES] = [...($def[AuditStores::STORES] ?? []), UserAuditStore::class];
         return $def;
     }
     #[Override]
@@ -91,6 +98,7 @@ class UserPlugin extends MicroPlugin
             $handler->registerResourceAction("user", "manage", "READ");
             $handler->registerResourceAction("user", "create", "WRITE");
             $handler->registerResourceAction("user", "retrieve", "READ");
+            $handler->registerResourceAction("user", "history", "READ");
             $handler->registerResourceAction("user", "update", "WRITE");
             $handler->registerResourceAction("user", "delete", "WRITE");
             $handler->registerResourceAction("user", "disable", "WRITE");
@@ -123,8 +131,12 @@ class UserPlugin extends MicroPlugin
     public function setRoutesForUser(RouteCollectorProxy $userGroup): void
     {
         $userGroup->get('', [UserListController::class, 'list']);
+        $userGroup->get('/~/count', [UserListController::class, 'count']);
         $userGroup->post('', [UserCreateController::class, 'create']);
         $userGroup->get('/{uid}', [UserRetrieveController::class, 'retrieve']);
+        $userGroup->get('/{uid}/history', [UserHistoryController::class, 'history']);
+        $userGroup->get('/{uid}/history/{entryId}/preview', [UserHistoryController::class, 'preview']);
+        $userGroup->post('/{uid}/history/{entryId}/restore', [UserHistoryController::class, 'restore']);
         $userGroup->put('/{uid}', [UserUpdateController::class, 'update']);
         $userGroup->patch('/~/bulk-edit', [UserBulkEditController::class, 'bulkEditAllForQuery']);
         $userGroup->get('/~/bulk-edit-status/{uid}', [UserBulkEditController::class, 'checkBulkEditAllForQueryStatus']);

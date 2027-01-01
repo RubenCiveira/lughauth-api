@@ -15,6 +15,7 @@ use Civi\Lughauth\Features\Identity\TenantLoginProvider\Application\Usecase\List
 use Civi\Lughauth\Features\Identity\TenantLoginProvider\Application\Usecase\Update\TenantLoginProviderUpdateUsecase;
 use Civi\Lughauth\Features\Identity\TenantLoginProvider\Application\Usecase\Delete\TenantLoginProviderDeleteUsecase;
 use Civi\Lughauth\Features\Identity\TenantLoginProvider\Application\Usecase\Retrieve\TenantLoginProviderRetrieveUsecase;
+use Civi\Lughauth\Features\Identity\TenantLoginProvider\Application\Usecase\History\TenantLoginProviderHistoryUsecase;
 use Civi\Lughauth\Features\Identity\TenantLoginProvider\Application\Usecase\Enable\TenantLoginProviderEnableUsecase;
 use Civi\Lughauth\Features\Identity\TenantLoginProvider\Application\Usecase\Disable\TenantLoginProviderDisableUsecase;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
@@ -33,6 +34,7 @@ class TenantLoginProviderAllowController
         private readonly TenantLoginProviderUpdateUsecase $updateUsecase,
         private readonly TenantLoginProviderDeleteUsecase $deleteUsecase,
         private readonly TenantLoginProviderRetrieveUsecase $retrieveUsecase,
+        private readonly TenantLoginProviderHistoryUsecase $historyUsecase,
         private readonly TenantLoginProviderEnableUsecase $enableUsecase,
         private readonly TenantLoginProviderDisableUsecase $disableUsecase,
     ) {
@@ -111,6 +113,7 @@ class TenantLoginProviderAllowController
                 $this->updateUsecase->allowUpdate($ref),
               $this->deleteUsecase->allowDelete($ref),
               $this->retrieveUsecase->allowRetrieve($ref),
+              $this->historyUsecase->allowHistory($ref),
               $this->enableUsecase->allowEnable($ref),
               $this->disableUsecase->allowDisable($ref),
               ],

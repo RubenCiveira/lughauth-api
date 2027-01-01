@@ -17,6 +17,7 @@ use Civi\Lughauth\Features\Template\Theme\Infrastructure\Driver\Rest\ThemeDelete
 use Civi\Lughauth\Features\Template\Theme\Infrastructure\Driver\Rest\ThemeEnableController;
 use Civi\Lughauth\Features\Template\Theme\Infrastructure\Driver\Rest\ThemeDisableController;
 use Civi\Lughauth\Features\Template\Theme\Infrastructure\Driver\Rest\ThemeBulkEditController;
+use Civi\Lughauth\Features\Template\Theme\Infrastructure\Driver\Rest\ThemeHistoryController;
 use Civi\Lughauth\Shared\Security\Rbac\Handler;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
 use Civi\Lughauth\Shared\Security\SecurityPlugin;
@@ -41,6 +42,10 @@ use Civi\Lughauth\Features\Template\Theme\Application\Usecase\Retrieve\ThemeRetr
 use Civi\Lughauth\Features\Template\Theme\Application\Usecase\Delete\ThemeDeleteAllowDecision;
 use Civi\Lughauth\Features\Template\Theme\Application\Usecase\Enable\ThemeEnableAllowDecision;
 use Civi\Lughauth\Features\Template\Theme\Application\Usecase\Disable\ThemeDisableAllowDecision;
+use Civi\Lughauth\Features\Template\Theme\Domain\Gateway\ThemeAuditGateway;
+use Civi\Lughauth\Features\Template\Theme\Infrastructure\Driven\ThemeAuditAdapter;
+use Civi\Lughauth\Features\Template\Theme\Infrastructure\Driven\ThemeAuditStore;
+use Civi\Lughauth\Shared\Infrastructure\Audit\AuditStores;
 
 class ThemePlugin extends MicroPlugin
 {
@@ -51,6 +56,8 @@ class ThemePlugin extends MicroPlugin
         $def[ThemeCommandRepositoryGateway::class] = \DI\autowire(ThemeCommandRepositoryAdapter::class);
         // Its manage acl joins the summary of GET /api/me/acl/manage
         $def[ManageAclController::CONTRIBUTORS] = [...($def[ManageAclController::CONTRIBUTORS] ?? []), 'document/theme' => ThemeAllowController::class];
+        $def[ThemeAuditGateway::class] = \DI\autowire(ThemeAuditAdapter::class);
+        $def[AuditStores::STORES] = [...($def[AuditStores::STORES] ?? []), ThemeAuditStore::class];
         return $def;
     }
     #[Override]
@@ -82,6 +89,7 @@ class ThemePlugin extends MicroPlugin
             $handler->registerResourceAction("theme", "manage", "READ");
             $handler->registerResourceAction("theme", "create", "WRITE");
             $handler->registerResourceAction("theme", "retrieve", "READ");
+            $handler->registerResourceAction("theme", "history", "READ");
             $handler->registerResourceAction("theme", "update", "WRITE");
             $handler->registerResourceAction("theme", "delete", "WRITE");
             $handler->registerResourceAction("theme", "enable", "WRITE");
@@ -102,8 +110,12 @@ class ThemePlugin extends MicroPlugin
     public function setRoutesForTheme(RouteCollectorProxy $themeGroup): void
     {
         $themeGroup->get('', [ThemeListController::class, 'list']);
+        $themeGroup->get('/~/count', [ThemeListController::class, 'count']);
         $themeGroup->post('', [ThemeCreateController::class, 'create']);
         $themeGroup->get('/{uid}', [ThemeRetrieveController::class, 'retrieve']);
+        $themeGroup->get('/{uid}/history', [ThemeHistoryController::class, 'history']);
+        $themeGroup->get('/{uid}/history/{entryId}/preview', [ThemeHistoryController::class, 'preview']);
+        $themeGroup->post('/{uid}/history/{entryId}/restore', [ThemeHistoryController::class, 'restore']);
         $themeGroup->put('/{uid}', [ThemeUpdateController::class, 'update']);
         $themeGroup->patch('/~/bulk-edit', [ThemeBulkEditController::class, 'bulkEditAllForQuery']);
         $themeGroup->get('/~/bulk-edit-status/{uid}', [ThemeBulkEditController::class, 'checkBulkEditAllForQueryStatus']);

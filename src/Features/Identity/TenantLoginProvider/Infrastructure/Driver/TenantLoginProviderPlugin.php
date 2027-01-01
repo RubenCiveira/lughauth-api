@@ -19,6 +19,7 @@ use Civi\Lughauth\Features\Identity\TenantLoginProvider\Infrastructure\Driver\Re
 use Civi\Lughauth\Features\Identity\TenantLoginProvider\Infrastructure\Driver\Rest\TenantLoginProviderTempMetadataUploadController;
 use Civi\Lughauth\Features\Identity\TenantLoginProvider\Infrastructure\Driver\Rest\TenantLoginProviderTempSamlIdpCertUploadController;
 use Civi\Lughauth\Features\Identity\TenantLoginProvider\Infrastructure\Driver\Rest\TenantLoginProviderBulkEditController;
+use Civi\Lughauth\Features\Identity\TenantLoginProvider\Infrastructure\Driver\Rest\TenantLoginProviderHistoryController;
 use Civi\Lughauth\Shared\Security\Rbac\Handler;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
 use Civi\Lughauth\Shared\Security\SecurityPlugin;
@@ -45,6 +46,10 @@ use Civi\Lughauth\Features\Identity\TenantLoginProvider\Application\Usecase\Uplo
 use Civi\Lughauth\Features\Identity\TenantLoginProvider\Application\Usecase\UploadSamlIdpCert\TenantLoginProviderUploadSamlIdpCertAllowDecision;
 use Civi\Lughauth\Features\Identity\TenantLoginProvider\Application\Usecase\Enable\TenantLoginProviderEnableAllowDecision;
 use Civi\Lughauth\Features\Identity\TenantLoginProvider\Application\Usecase\Disable\TenantLoginProviderDisableAllowDecision;
+use Civi\Lughauth\Features\Identity\TenantLoginProvider\Domain\Gateway\TenantLoginProviderAuditGateway;
+use Civi\Lughauth\Features\Identity\TenantLoginProvider\Infrastructure\Driven\TenantLoginProviderAuditAdapter;
+use Civi\Lughauth\Features\Identity\TenantLoginProvider\Infrastructure\Driven\TenantLoginProviderAuditStore;
+use Civi\Lughauth\Shared\Infrastructure\Audit\AuditStores;
 
 class TenantLoginProviderPlugin extends MicroPlugin
 {
@@ -55,6 +60,8 @@ class TenantLoginProviderPlugin extends MicroPlugin
         $def[TenantLoginProviderCommandRepositoryGateway::class] = \DI\autowire(TenantLoginProviderCommandRepositoryAdapter::class);
         // Its manage acl joins the summary of GET /api/me/acl/manage
         $def[ManageAclController::CONTRIBUTORS] = [...($def[ManageAclController::CONTRIBUTORS] ?? []), 'identity/login-providers' => TenantLoginProviderAllowController::class];
+        $def[TenantLoginProviderAuditGateway::class] = \DI\autowire(TenantLoginProviderAuditAdapter::class);
+        $def[AuditStores::STORES] = [...($def[AuditStores::STORES] ?? []), TenantLoginProviderAuditStore::class];
         return $def;
     }
     #[Override]
@@ -88,6 +95,7 @@ class TenantLoginProviderPlugin extends MicroPlugin
             $handler->registerResourceAction("tenant-login-provider", "manage", "READ");
             $handler->registerResourceAction("tenant-login-provider", "create", "WRITE");
             $handler->registerResourceAction("tenant-login-provider", "retrieve", "READ");
+            $handler->registerResourceAction("tenant-login-provider", "history", "READ");
             $handler->registerResourceAction("tenant-login-provider", "update", "WRITE");
             $handler->registerResourceAction("tenant-login-provider", "delete", "WRITE");
             $handler->registerResourceAction("tenant-login-provider", "enable", "WRITE");
@@ -122,8 +130,12 @@ class TenantLoginProviderPlugin extends MicroPlugin
     public function setRoutesForTenantLoginProvider(RouteCollectorProxy $tenantLoginProviderGroup): void
     {
         $tenantLoginProviderGroup->get('', [TenantLoginProviderListController::class, 'list']);
+        $tenantLoginProviderGroup->get('/~/count', [TenantLoginProviderListController::class, 'count']);
         $tenantLoginProviderGroup->post('', [TenantLoginProviderCreateController::class, 'create']);
         $tenantLoginProviderGroup->get('/{uid}', [TenantLoginProviderRetrieveController::class, 'retrieve']);
+        $tenantLoginProviderGroup->get('/{uid}/history', [TenantLoginProviderHistoryController::class, 'history']);
+        $tenantLoginProviderGroup->get('/{uid}/history/{entryId}/preview', [TenantLoginProviderHistoryController::class, 'preview']);
+        $tenantLoginProviderGroup->post('/{uid}/history/{entryId}/restore', [TenantLoginProviderHistoryController::class, 'restore']);
         $tenantLoginProviderGroup->get('/{uid}/metadata', [TenantLoginProviderRetrieveController::class, 'retrieveMetadata']);
         $tenantLoginProviderGroup->get('/{uid}/saml-idp-cert', [TenantLoginProviderRetrieveController::class, 'retrieveSamlIdpCert']);
         $tenantLoginProviderGroup->put('/{uid}', [TenantLoginProviderUpdateController::class, 'update']);

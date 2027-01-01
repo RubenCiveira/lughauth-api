@@ -10,6 +10,7 @@ use Throwable;
 use Civi\Lughauth\Shared\Security\Allow;
 use Civi\Lughauth\Shared\Exception\UnauthorizedException;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
+use Civi\Lughauth\Features\Access\UserGroupMembership\Domain\Gateway\UserGroupMembershipAuditGateway;
 use Civi\Lughauth\Features\Access\UserGroupMembership\Domain\UserGroupMembershipRef;
 use Civi\Lughauth\Features\Access\UserGroupMembership\Application\Service\Visibility\UserGroupMembershipVisibilityService;
 use Civi\Lughauth\Features\Access\UserGroupMembership\Domain\Gateway\UserGroupMembershipCommandRepositoryGateway;
@@ -25,6 +26,7 @@ class UserGroupMembershipDeleteUsecase
         private readonly EventDispatcherInterface $dispatcher,
         private readonly UserGroupMembershipVisibilityService $visibility,
         private readonly UserGroupMembershipCommandRepositoryGateway $writer,
+        private readonly UserGroupMembershipAuditGateway $audit,
     ) {
     }
 
@@ -58,6 +60,7 @@ class UserGroupMembershipDeleteUsecase
             $this->dispatcher->dispatch(new UserGroupMembershipDeleteCheck($original));
             $deleted = $original->delete();
             $this->writer->delete($deleted);
+            $this->audit->deleted('delete', $original);
         } catch (Throwable $ex) {
             $span->recordException($ex);
             throw $ex;

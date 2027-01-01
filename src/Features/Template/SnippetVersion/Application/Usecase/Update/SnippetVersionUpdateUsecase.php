@@ -11,6 +11,7 @@ use Civi\Lughauth\Shared\Security\Allow;
 use Civi\Lughauth\Shared\Exception\UnauthorizedException;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
 use Civi\Lughauth\Features\Template\SnippetVersion\Domain\SnippetVersionRef;
+use Civi\Lughauth\Features\Template\SnippetVersion\Domain\Gateway\SnippetVersionAuditGateway;
 use Civi\Lughauth\Features\Template\SnippetVersion\Application\Service\Visibility\SnippetVersionVisibilityService;
 use Civi\Lughauth\Features\Template\SnippetVersion\Domain\Gateway\SnippetVersionCommandRepositoryGateway;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
@@ -27,6 +28,7 @@ class SnippetVersionUpdateUsecase
         private readonly EventDispatcherInterface $dispatcher,
         private readonly SnippetVersionVisibilityService $visibility,
         private readonly SnippetVersionCommandRepositoryGateway $writer,
+        private readonly SnippetVersionAuditGateway $audit,
     ) {
     }
 
@@ -72,12 +74,30 @@ class SnippetVersionUpdateUsecase
     }
 
     /**
+     * Go back to a version of the history: an update (permission, visibility, check, enrich, field rules and
+     * optimistic lock) that the history records as the usecase restore-version.
+     */
+    public function restore(string $uid, SnippetVersionUpdateParams $params): SnippetVersionUpdateResult
+    {
+        $this->logDebug("Run restore of a version for Snippet version");
+        $span = $this->startSpan("Run restore of a version for Snippet version");
+        try {
+            return $this->change($uid, fn () => $params, 'restore-version');
+        } catch (Throwable $ex) {
+            $span->recordException($ex);
+            throw $ex;
+        } finally {
+            $span->end();
+        }
+    }
+
+    /**
      * The only path of a change: the update and each item of a bulk edit go through it. `$paramsOf` gives the
      * values to save from the reference and the stored item.
      *
      * @param callable(SnippetVersionRef, mixed): SnippetVersionUpdateParams $paramsOf
      */
-    private function change(string $uid, callable $paramsOf): SnippetVersionUpdateResult
+    private function change(string $uid, callable $paramsOf, string $usecase = 'update'): SnippetVersionUpdateResult
     {
         $ref = new SnippetVersionRef($uid);
         $allow = $this->allowUpdate($ref);
@@ -93,6 +113,7 @@ class SnippetVersionUpdateUsecase
         $enriched = $this->dispatcher->dispatch(new SnippetVersionUpdateEnrich($params, $original, $attributes));
         $modified = $original->update($enriched->getEnrichedAttributes());
         $result = $this->writer->update($original, $modified);
+        $this->audit->updated($usecase, $result, $original);
         $output = $this->visibility->copyWithHidden($this->visibility->prepareVisibleData($result));
         return new SnippetVersionUpdateResult($output);
     }

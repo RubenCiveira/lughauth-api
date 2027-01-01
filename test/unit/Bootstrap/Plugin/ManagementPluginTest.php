@@ -22,7 +22,6 @@ namespace {
     use Civi\Lughauth\Bootstrap\Management\Trace\TraceManagement;
     use Civi\Lughauth\Bootstrap\Management\Collector\TraceCollector;
     use Civi\Lughauth\Bootstrap\Management\Collector\LogCollector;
-    use Civi\Lughauth\Bootstrap\Management\History\HistoryManagement;
     use Civi\Lughauth\Bootstrap\Management\Audit\AuditManagement;
     use Civi\Lughauth\Bootstrap\Management\Histogram\HistogramManagement;
     use Civi\Lughauth\Bootstrap\Management\EntityChangelog\LoadChangesManagement;
@@ -105,13 +104,12 @@ namespace {
              * Arrange: build a scheduler mock and plugin.
              */
             $scheduler = $this->createMock(SchedulerManager::class);
-            $scheduler->expects($this->once())
+            $registered = [];
+            $scheduler->expects($this->exactly(2))
                 ->method('register')
-                ->with(
-                    $this->callback(fn (CronExpression $cron) => $cron->getExpression() === '*/15 * * * *'),
-                    PrometheusRegistryExporter::class,
-                    'forceDump'
-                );
+                ->willReturnCallback(function (CronExpression $cron, string $type, string $method) use (&$registered): void {
+                    $registered[] = [$cron->getExpression(), $type, $method];
+                });
             $plugin = new ManagementPlugin();
 
             /*
@@ -120,9 +118,12 @@ namespace {
             $plugin->registerSchedulers($scheduler);
 
             /*
-             * Assert: verify the scheduler registration occurred.
+             * Assert: the metrics dump and the daily purge of the audit.
              */
-            $this->assertTrue(true);
+            $this->assertSame([
+                ['*/15 * * * *', PrometheusRegistryExporter::class, 'forceDump'],
+                [ManagementPlugin::AUDIT_PURGE_CRON, \Civi\Lughauth\Shared\Infrastructure\Audit\AuditPurger::class, 'daily'],
+            ], $registered);
         }
 
         /**
@@ -193,7 +194,6 @@ namespace {
                 $services[TraceManagement::class],
                 $services[TraceCollector::class],
                 $services[LogCollector::class],
-                $services[HistoryManagement::class],
                 $services[AuditManagement::class],
                 $services[HistogramManagement::class],
                 $services[LoadChangesManagement::class],
@@ -246,7 +246,6 @@ namespace {
                 TraceManagement::class => new \stdClass(),
                 TraceCollector::class => new \stdClass(),
                 LogCollector::class => new \stdClass(),
-                HistoryManagement::class => new \stdClass(),
                 AuditManagement::class => new \stdClass(),
                 HistogramManagement::class => new \stdClass(),
                 LoadChangesManagement::class => new \stdClass(),

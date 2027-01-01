@@ -11,6 +11,7 @@ use Civi\Lughauth\Shared\Security\Allow;
 use Civi\Lughauth\Shared\Exception\UnauthorizedException;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
 use Civi\Lughauth\Features\Template\SnippetAsset\Domain\SnippetAssetRef;
+use Civi\Lughauth\Features\Template\SnippetAsset\Domain\Gateway\SnippetAssetAuditGateway;
 use Civi\Lughauth\Features\Template\SnippetAsset\Application\Service\Visibility\SnippetAssetVisibilityService;
 use Civi\Lughauth\Features\Template\SnippetAsset\Domain\Gateway\SnippetAssetCommandRepositoryGateway;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
@@ -27,6 +28,7 @@ class SnippetAssetUpdateUsecase
         private readonly EventDispatcherInterface $dispatcher,
         private readonly SnippetAssetVisibilityService $visibility,
         private readonly SnippetAssetCommandRepositoryGateway $writer,
+        private readonly SnippetAssetAuditGateway $audit,
     ) {
     }
 
@@ -72,12 +74,30 @@ class SnippetAssetUpdateUsecase
     }
 
     /**
+     * Go back to a version of the history: an update (permission, visibility, check, enrich, field rules and
+     * optimistic lock) that the history records as the usecase restore-version.
+     */
+    public function restore(string $uid, SnippetAssetUpdateParams $params): SnippetAssetUpdateResult
+    {
+        $this->logDebug("Run restore of a version for Snippet asset");
+        $span = $this->startSpan("Run restore of a version for Snippet asset");
+        try {
+            return $this->change($uid, fn () => $params, 'restore-version');
+        } catch (Throwable $ex) {
+            $span->recordException($ex);
+            throw $ex;
+        } finally {
+            $span->end();
+        }
+    }
+
+    /**
      * The only path of a change: the update and each item of a bulk edit go through it. `$paramsOf` gives the
      * values to save from the reference and the stored item.
      *
      * @param callable(SnippetAssetRef, mixed): SnippetAssetUpdateParams $paramsOf
      */
-    private function change(string $uid, callable $paramsOf): SnippetAssetUpdateResult
+    private function change(string $uid, callable $paramsOf, string $usecase = 'update'): SnippetAssetUpdateResult
     {
         $ref = new SnippetAssetRef($uid);
         $allow = $this->allowUpdate($ref);
@@ -93,6 +113,7 @@ class SnippetAssetUpdateUsecase
         $enriched = $this->dispatcher->dispatch(new SnippetAssetUpdateEnrich($params, $original, $attributes));
         $modified = $original->update($enriched->getEnrichedAttributes());
         $result = $this->writer->update($original, $modified);
+        $this->audit->updated($usecase, $result, $original);
         $output = $this->visibility->copyWithHidden($this->visibility->prepareVisibleData($result));
         return new SnippetAssetUpdateResult($output);
     }

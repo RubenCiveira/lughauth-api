@@ -10,6 +10,7 @@ use Throwable;
 use Civi\Lughauth\Shared\Security\Allow;
 use Civi\Lughauth\Shared\Exception\UnauthorizedException;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
+use Civi\Lughauth\Features\Template\ThemeAsset\Domain\Gateway\ThemeAssetAuditGateway;
 use Civi\Lughauth\Features\Template\ThemeAsset\Domain\ThemeAssetRef;
 use Civi\Lughauth\Features\Template\ThemeAsset\Application\Service\Visibility\ThemeAssetVisibilityService;
 use Civi\Lughauth\Features\Template\ThemeAsset\Domain\Gateway\ThemeAssetCommandRepositoryGateway;
@@ -25,6 +26,7 @@ class ThemeAssetDeleteUsecase
         private readonly EventDispatcherInterface $dispatcher,
         private readonly ThemeAssetVisibilityService $visibility,
         private readonly ThemeAssetCommandRepositoryGateway $writer,
+        private readonly ThemeAssetAuditGateway $audit,
     ) {
     }
 
@@ -58,6 +60,7 @@ class ThemeAssetDeleteUsecase
             $this->dispatcher->dispatch(new ThemeAssetDeleteCheck($original));
             $deleted = $original->delete();
             $this->writer->delete($deleted);
+            $this->audit->deleted('delete', $original);
         } catch (Throwable $ex) {
             $span->recordException($ex);
             throw $ex;

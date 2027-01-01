@@ -10,6 +10,7 @@ use Throwable;
 use Civi\Lughauth\Shared\Security\Allow;
 use Civi\Lughauth\Shared\Exception\UnauthorizedException;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
+use Civi\Lughauth\Features\Template\Theme\Domain\Gateway\ThemeAuditGateway;
 use Civi\Lughauth\Features\Template\Theme\Domain\ThemeRef;
 use Civi\Lughauth\Features\Template\Theme\Application\Service\Visibility\ThemeVisibilityService;
 use Civi\Lughauth\Features\Template\Theme\Domain\Gateway\ThemeCommandRepositoryGateway;
@@ -25,6 +26,7 @@ class ThemeEnableUsecase
         private readonly EventDispatcherInterface $dispatcher,
         private readonly ThemeVisibilityService $visibility,
         private readonly ThemeCommandRepositoryGateway $writer,
+        private readonly ThemeAuditGateway $audit,
     ) {
     }
 
@@ -58,6 +60,7 @@ class ThemeEnableUsecase
             $this->dispatcher->dispatch(new ThemeEnableCheck($original));
             $modified = $original->enable();
             $result = $this->writer->update($original, $modified);
+            $this->audit->updated('enable', $result, $original);
             $output = $this->visibility->copyWithHidden($this->visibility->prepareVisibleData($result));
             return new ThemeEnableResult($output);
         } catch (Throwable $ex) {

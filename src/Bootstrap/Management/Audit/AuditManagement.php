@@ -7,60 +7,217 @@ namespace Civi\Lughauth\Bootstrap\Management\Audit;
 
 use Closure;
 use Override;
+use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
+use Civi\Lughauth\Bootstrap\Management\ManagementPathsInterface;
 use Civi\Lughauth\Shared\Exception\ConstraintException;
-use Civi\Lughauth\Shared\Infrastructure\Audit\AuditQueryService;
-use Civi\Lughauth\Bootstrap\Management\ManagementInterface;
+use Civi\Lughauth\Shared\Exception\NotFoundException;
+use Civi\Lughauth\Shared\Infrastructure\Audit\AuditManagementService;
+use Civi\Lughauth\Shared\Infrastructure\Audit\AuditStore;
 
 /**
- * Exposes audit log queries for management use.
+ * The audit for management (docs/specs/general/auditoria/README.md), under {management}/audit:
+ *
+ * - GET entities: the audited entities and their history tables.
+ * - GET actions?actor&from&to&entity&channel&trace&tenant&cursor&limit: the action headers, newest first.
+ * - GET actions/{actionId}: an action with all its changes.
+ * - GET entities/{entity}/{id}/history?cursor&limit: the history of a record, exists or not.
+ * - GET entities/{entity}/deleted?from&to&by&state&cursor&limit: the deleted records.
+ * - POST entities/{entity}/{id}/recover?dryRun, {"secrets": {...}}: recovers a deleted record.
+ * - POST actions/{actionId}/recover?dryRun, {"secrets": {"<entity>/<id>": {...}}}: all that an action deleted.
+ *
+ * Without the visibility filters of the operators, and without its own authentication for now: only the
+ * management port protects it.
  */
-class AuditManagement implements ManagementInterface
+class AuditManagement implements ManagementPathsInterface
 {
-    /**
-     * Creates a new audit management handler.
-     */
-    public function __construct(
-        /** @var AuditQueryService Audit query service. */
-        private readonly AuditQueryService $query
-    ) {
+    public function __construct(private readonly AuditManagementService $audit)
+    {
     }
 
-    /**
-     * Returns the management endpoint name.
-     */
     #[Override]
     public function name(): string
     {
         return 'audit';
     }
 
-    /**
-     * Returns a handler that retrieves audit log entries.
-     */
     #[Override]
     public function get(): ?Closure
     {
-        return function (ServerRequestInterface $request): array {
-            $params = $request->getQueryParams();
-            if (isset($params['user'])) {
-                return $this->query->getAuditLog(
-                    $params['user'],
-                    isset($params['from']) ? new \DateTimeImmutable($params['from']) : null,
-                    isset($params['to']) ? new \DateTimeImmutable($params['to']) : null,
-                );
-            } else {
-                throw ConstraintException::ofError('E1', ['user'], [''], ['not-null']);
-            }
+        return function (ServerRequestInterface $request, ResponseInterface $response): ResponseInterface {
+            return $this->answer($response, function () use ($request): array {
+                $path = self::path($request);
+                $query = $request->getQueryParams();
+                if ([] === $path || ['entities'] === $path) {
+                    return [200, array_map(static fn (AuditStore $store): array =>
+                        ['entity' => $store->entity(), 'table' => $store->table()], $this->audit->stores()->all())];
+                } elseif (['actions'] === $path) {
+                    $entity = self::text($query, 'entity');
+                    return [200, $this->audit->actions([
+                        'actor' => self::text($query, 'actor'),
+                        'from' => self::text($query, 'from'),
+                        'to' => self::text($query, 'to'),
+                        'table' => null === $entity ? null : $this->store($entity)->table(),
+                        'channel' => self::text($query, 'channel'),
+                        'trace' => self::text($query, 'trace'),
+                        'tenant' => self::text($query, 'tenant'),
+                        'cursor' => self::text($query, 'cursor'),
+                        'limit' => self::limit($query),
+                    ])];
+                } elseif (2 === count($path) && 'actions' === $path[0]) {
+                    $action = $this->audit->action($path[1]);
+                    return null === $action ? [404, ['error' => 'The action does not exist']] : [200, $action];
+                } elseif (3 === count($path) && 'entities' === $path[0] && 'deleted' === $path[2]) {
+                    $state = self::text($query, 'state');
+                    if (null !== $state && 'deleted' !== $state) {
+                        throw ConstraintException::ofError('wrong-state', ['state'], [$state]);
+                    }
+                    return [200, $this->audit->deleted($this->store($path[1]), [
+                        'from' => self::text($query, 'from'),
+                        'to' => self::text($query, 'to'),
+                        'by' => self::text($query, 'by'),
+                        'cursor' => self::text($query, 'cursor'),
+                        'limit' => self::limit($query),
+                    ])];
+                } elseif (4 === count($path) && 'entities' === $path[0] && 'history' === $path[3]) {
+                    return [200, $this->audit->history(
+                        $this->store($path[1]),
+                        $path[2],
+                        self::text($query, 'cursor'),
+                        self::limit($query)
+                    )];
+                }
+                return [404, ['error' => 'Unknown audit path']];
+            });
+        };
+    }
+
+    #[Override]
+    public function set(): ?Closure
+    {
+        return function (ServerRequestInterface $request, mixed $data, ResponseInterface $response): ResponseInterface {
+            return $this->answer($response, function () use ($request, $data): array {
+                $path = self::path($request);
+                $dryRun = self::dryRun($request->getQueryParams());
+                if (4 === count($path) && 'entities' === $path[0] && 'recover' === $path[3]) {
+                    $secrets = self::secrets($data);
+                    return $this->audit->recover($this->store($path[1]), $path[2], self::values($secrets), $dryRun);
+                } elseif (3 === count($path) && 'actions' === $path[0] && 'recover' === $path[2]) {
+                    $secrets = [];
+                    foreach (self::secrets($data) as $record => $values) {
+                        $secrets[(string) $record] = self::values(is_array($values) ? $values : null);
+                    }
+                    return $this->audit->recoverAction($path[1], $secrets, $dryRun);
+                }
+                return [404, ['error' => 'Unknown audit path']];
+            });
         };
     }
 
     /**
-     * No write handler is provided for audit logs.
+     * @param Closure(): array{0: int, 1: mixed} $answer
      */
-    #[Override]
-    public function set(): ?Closure
+    private function answer(ResponseInterface $response, Closure $answer): ResponseInterface
     {
-        return null;
+        try {
+            [$status, $body] = $answer();
+        } catch (ConstraintException $ex) {
+            [$status, $body] = [400, ['error' => $ex->getMessage()]];
+        } catch (NotFoundException $ex) {
+            [$status, $body] = [404, ['error' => $ex->reference]];
+        }
+        $encoded = json_encode($body);
+        $response->getBody()->write(false === $encoded ? '{}' : $encoded);
+        return $response->withStatus($status)->withHeader('Content-Type', 'application/json');
+    }
+
+    private function store(string $entity): AuditStore
+    {
+        return $this->audit->stores()->byEntity($entity) ?? throw new NotFoundException("The entity {$entity} is not audited");
+    }
+
+    /** @return list<string> */
+    private static function path(ServerRequestInterface $request): array
+    {
+        $path = trim((string) $request->getAttribute(self::PATH, ''), '/');
+        return '' === $path ? [] : array_map('rawurldecode', explode('/', $path));
+    }
+
+    private static function text(array $query, string $name): ?string
+    {
+        $value = $query[$name] ?? null;
+        return is_string($value) && '' !== trim($value) ? $value : null;
+    }
+
+    private static function limit(array $query): ?int
+    {
+        $value = self::text($query, 'limit');
+        if (null === $value) {
+            return null;
+        }
+        if (false === filter_var($value, FILTER_VALIDATE_INT)) {
+            throw ConstraintException::ofError('wrong-number', ['limit'], [$value]);
+        }
+        return (int) $value;
+    }
+
+    private static function dryRun(array $query): bool
+    {
+        $value = self::text($query, 'dryRun');
+        if (null === $value || 'false' === strtolower($value)) {
+            return false;
+        } elseif ('true' === strtolower($value)) {
+            return true;
+        }
+        throw ConstraintException::ofError('wrong-boolean', ['dryRun'], [$value]);
+    }
+
+    /**
+     * The secrets of the body: an object, or the json of one in a text.
+     *
+     * @return array<mixed>
+     */
+    private static function secrets(mixed $data): array
+    {
+        $body = is_object($data) ? get_object_vars($data) : (is_array($data) ? $data : []);
+        $secrets = $body['secrets'] ?? null;
+        if (is_string($secrets)) {
+            $secrets = json_decode($secrets, true);
+            if (!is_array($secrets)) {
+                throw ConstraintException::ofError('wrong-body', ['secrets'], ['']);
+            }
+        }
+        if (is_object($secrets)) {
+            $secrets = json_decode((string) json_encode($secrets), true);
+        }
+        if (null === $secrets) {
+            return [];
+        }
+        if (!is_array($secrets)) {
+            throw ConstraintException::ofError('wrong-body', ['secrets'], ['']);
+        }
+        return $secrets;
+    }
+
+    /**
+     * @param array<mixed>|null $values
+     *
+     * @return array<string, string>
+     */
+    private static function values(?array $values): array
+    {
+        if (null === $values) {
+            throw ConstraintException::ofError('wrong-body', ['secrets'], ['']);
+        }
+        $result = [];
+        foreach ($values as $field => $value) {
+            if (null !== $value && !is_scalar($value)) {
+                throw ConstraintException::ofError('wrong-body', ['secrets'], [(string) $field]);
+            }
+            if (null !== $value) {
+                $result[(string) $field] = (string) $value;
+            }
+        }
+        return $result;
     }
 }

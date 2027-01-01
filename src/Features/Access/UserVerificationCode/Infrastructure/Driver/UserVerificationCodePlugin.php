@@ -11,6 +11,10 @@ use Civi\Lughauth\Features\Access\UserVerificationCode\Infrastructure\Driven\Use
 use Civi\Lughauth\Features\Access\UserVerificationCode\Infrastructure\Driven\UserVerificationCodeCommandRepositoryAdapter;
 use Civi\Lughauth\Features\Access\UserVerificationCode\Domain\Gateway\UserVerificationCodeQueryRepositoryGateway;
 use Civi\Lughauth\Features\Access\UserVerificationCode\Domain\Gateway\UserVerificationCodeCommandRepositoryGateway;
+use Civi\Lughauth\Features\Access\UserVerificationCode\Domain\Gateway\UserVerificationCodeAuditGateway;
+use Civi\Lughauth\Features\Access\UserVerificationCode\Infrastructure\Driven\UserVerificationCodeAuditAdapter;
+use Civi\Lughauth\Features\Access\UserVerificationCode\Infrastructure\Driven\UserVerificationCodeAuditStore;
+use Civi\Lughauth\Shared\Infrastructure\Audit\AuditStores;
 
 class UserVerificationCodePlugin extends MicroPlugin
 {
@@ -19,6 +23,8 @@ class UserVerificationCodePlugin extends MicroPlugin
     {
         $def[UserVerificationCodeQueryRepositoryGateway::class] = \DI\autowire(UserVerificationCodeQueryRepositoryAdapter::class);
         $def[UserVerificationCodeCommandRepositoryGateway::class] = \DI\autowire(UserVerificationCodeCommandRepositoryAdapter::class);
+        $def[UserVerificationCodeAuditGateway::class] = \DI\autowire(UserVerificationCodeAuditAdapter::class);
+        $def[AuditStores::STORES] = [...($def[AuditStores::STORES] ?? []), UserVerificationCodeAuditStore::class];
         return $def;
     }
 }

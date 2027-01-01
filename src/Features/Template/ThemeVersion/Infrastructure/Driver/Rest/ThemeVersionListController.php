@@ -81,6 +81,45 @@ class ThemeVersionListController
             $span->end();
         }
     }
+    /** How many visible items match the filters of the list: an operation on all the items of the filter shows it. */
+    #[OA\Get(
+        path: "/api/document/theme-versions/~/count",
+        tags: ["Theme version"],
+        description:"Count",
+        responses: [
+        new OA\Response(response: 200, description: "Ok", content: new OA\JsonContent(type: "object", ref:"#/components/schemas/CountResult")),
+        new OA\Response(response: 403, description: "Not allowed"),
+    ]
+    )
+    ]
+    public function count(ServerRequestInterface $request, ResponseInterface $response, array $args): ResponseInterface
+    {
+        $this->logDebug("Count Theme version");
+        $span = $this->startSpan("Count Theme version");
+        try {
+            $params = $request->getQueryParams();
+            $uids = $this->pageLimit->uids(isset($params['uids']) ? (string) $params['uids'] : null);
+            if ($uids === false) {
+                $response->getBody()->write('{"error":"too_many_uids"}');
+                return $response->withStatus(400)->withHeader('Content-Type', 'application/json');
+            }
+            $filter = new ThemeVersionFilter(
+                uids: isset($params['uid']) ? [$params['uid']] : $uids,
+                search: $params['search'] ?? null,
+                theme: isset($params['theme']) ? new ThemeRef($params['theme']) : null,
+                themes: isset($params['themes']) ? explode(",", $params['themes']) : null,
+            );
+            $encoded = json_encode(['count' => $this->listUsecase->count($filter)]);
+            $response->getBody()->write($encoded === false ? '' : $encoded);
+            return $response->withStatus(200)
+              ->withHeader('Content-Type', 'application/json');
+        } catch (Throwable $ex) {
+            $span->recordException($ex);
+            throw $ex;
+        } finally {
+            $span->end();
+        }
+    }
     private function nextLink(?ThemeVersionCursor $value, array $params): ?string
     {
         $this->logDebug("Check generic allow for Theme version");

@@ -15,6 +15,7 @@ use Civi\Lughauth\Features\Identity\ConsentPurpose\Application\Usecase\List\Cons
 use Civi\Lughauth\Features\Identity\ConsentPurpose\Application\Usecase\Update\ConsentPurposeUpdateUsecase;
 use Civi\Lughauth\Features\Identity\ConsentPurpose\Application\Usecase\Delete\ConsentPurposeDeleteUsecase;
 use Civi\Lughauth\Features\Identity\ConsentPurpose\Application\Usecase\Retrieve\ConsentPurposeRetrieveUsecase;
+use Civi\Lughauth\Features\Identity\ConsentPurpose\Application\Usecase\History\ConsentPurposeHistoryUsecase;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
 use Civi\Lughauth\Shared\Security\Allow;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
@@ -31,6 +32,7 @@ class ConsentPurposeAllowController
         private readonly ConsentPurposeUpdateUsecase $updateUsecase,
         private readonly ConsentPurposeDeleteUsecase $deleteUsecase,
         private readonly ConsentPurposeRetrieveUsecase $retrieveUsecase,
+        private readonly ConsentPurposeHistoryUsecase $historyUsecase,
     ) {
     }
     /**
@@ -105,6 +107,7 @@ class ConsentPurposeAllowController
                 $this->updateUsecase->allowUpdate($ref),
               $this->deleteUsecase->allowDelete($ref),
               $this->retrieveUsecase->allowRetrieve($ref),
+              $this->historyUsecase->allowHistory($ref),
               ],
               'fields' => [
                 'noEditables' => $this->updateUsecase->fixedFields($ref),

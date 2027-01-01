@@ -146,13 +146,13 @@ class DcrInitialAccessTokenPdoConnector
                      new SqlParam(name: 'uses', value: $entity->getUses(), type: SqlParam::INT),
                      new SqlParam(name: 'allowedGrantTypes', value: $entity->getAllowedGrantTypes(), type: SqlParam::TEXT),
                      new SqlParam(name: 'revokedAt', value: $entity->getRevokedAt(), type: SqlParam::STR),
-                     new SqlParam(name: 'version', value: 0, type: SqlParam::INT)
+                     new SqlParam(name: 'version', value: $entity->getVersion() ?? 0, type: SqlParam::INT)
                 ]);
             } catch (NotUniqueException $ex) {
                 $this->checkDuplicates($entity, true);
                 throw $ex;
             }
-            $created = $entity->withVersion(0);
+            $created = $entity->withVersion($entity->getVersion() ?? 0);
             if ($verify && !$verify($created)) {
                 $this->db->execute('DELETE FROM "access_dcr_initial_access_token" where "uid" = :uid', [
                   new SqlParam(name: 'uid', value: $entity->uid(), type: SqlParam::STR)

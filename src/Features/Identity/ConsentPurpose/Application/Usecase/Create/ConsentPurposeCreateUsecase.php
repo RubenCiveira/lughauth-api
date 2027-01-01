@@ -10,8 +10,11 @@ use Throwable;
 use Civi\Lughauth\Shared\Security\Allow;
 use Civi\Lughauth\Shared\Exception\UnauthorizedException;
 use Civi\Lughauth\Features\Identity\ConsentPurpose\Application\Service\Visibility\ConsentPurposeVisibilityService;
+use Civi\Lughauth\Features\Identity\ConsentPurpose\Domain\Gateway\ConsentPurposeAuditGateway;
 use Civi\Lughauth\Features\Identity\ConsentPurpose\Domain\ConsentPurpose;
 use Civi\Lughauth\Features\Identity\ConsentPurpose\Domain\Gateway\ConsentPurposeCommandRepositoryGateway;
+use Civi\Lughauth\Shared\Exception\ConstraintException;
+use Civi\Lughauth\Shared\Value\Random;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
 use Civi\Lughauth\Shared\Observability\TracerAwareTrait;
 
@@ -24,6 +27,7 @@ class ConsentPurposeCreateUsecase
         private readonly EventDispatcherInterface $dispatcher,
         private readonly ConsentPurposeVisibilityService $visibility,
         private readonly ConsentPurposeCommandRepositoryGateway $writer,
+        private readonly ConsentPurposeAuditGateway $audit,
     ) {
     }
 
@@ -54,12 +58,18 @@ class ConsentPurposeCreateUsecase
             $attributes = $this->visibility->copyWithFixed($params->toAttributes());
             $enriched = $this->dispatcher->dispatch(new ConsentPurposeCreateEnrich($params, $attributes));
             $input = $enriched->getEnrichedAttributes();
+            // The key sent by the client must be a UUID v7, whatever time it carries
+            $key = $input->getUid();
+            if (null !== $key && !Random::isUuid7($key)) {
+                throw ConstraintException::ofError('uuid-v7', ['uid'], [$key]);
+            }
             $entity = ConsentPurpose::create($input);
             $result = $this->writer->create(
                 $entity,
                 fn (ConsentPurpose $created) =>
                             $this->visibility->checkVisibility($created)
             );
+            $this->audit->created('create', $result);
             $output = $this->visibility->copyWithHidden($this->visibility->prepareVisibleData($result));
             return new ConsentPurposeCreateResult($output);
         } catch (Throwable $ex) {

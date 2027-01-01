@@ -17,6 +17,7 @@ use Civi\Lughauth\Features\Template\Snippet\Infrastructure\Driver\Rest\SnippetDe
 use Civi\Lughauth\Features\Template\Snippet\Infrastructure\Driver\Rest\SnippetEnableController;
 use Civi\Lughauth\Features\Template\Snippet\Infrastructure\Driver\Rest\SnippetDisableController;
 use Civi\Lughauth\Features\Template\Snippet\Infrastructure\Driver\Rest\SnippetBulkEditController;
+use Civi\Lughauth\Features\Template\Snippet\Infrastructure\Driver\Rest\SnippetHistoryController;
 use Civi\Lughauth\Shared\Security\Rbac\Handler;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
 use Civi\Lughauth\Shared\Security\SecurityPlugin;
@@ -41,6 +42,10 @@ use Civi\Lughauth\Features\Template\Snippet\Application\Usecase\Retrieve\Snippet
 use Civi\Lughauth\Features\Template\Snippet\Application\Usecase\Delete\SnippetDeleteAllowDecision;
 use Civi\Lughauth\Features\Template\Snippet\Application\Usecase\Enable\SnippetEnableAllowDecision;
 use Civi\Lughauth\Features\Template\Snippet\Application\Usecase\Disable\SnippetDisableAllowDecision;
+use Civi\Lughauth\Features\Template\Snippet\Domain\Gateway\SnippetAuditGateway;
+use Civi\Lughauth\Features\Template\Snippet\Infrastructure\Driven\SnippetAuditAdapter;
+use Civi\Lughauth\Features\Template\Snippet\Infrastructure\Driven\SnippetAuditStore;
+use Civi\Lughauth\Shared\Infrastructure\Audit\AuditStores;
 
 class SnippetPlugin extends MicroPlugin
 {
@@ -51,6 +56,8 @@ class SnippetPlugin extends MicroPlugin
         $def[SnippetCommandRepositoryGateway::class] = \DI\autowire(SnippetCommandRepositoryAdapter::class);
         // Its manage acl joins the summary of GET /api/me/acl/manage
         $def[ManageAclController::CONTRIBUTORS] = [...($def[ManageAclController::CONTRIBUTORS] ?? []), 'document/snippet' => SnippetAllowController::class];
+        $def[SnippetAuditGateway::class] = \DI\autowire(SnippetAuditAdapter::class);
+        $def[AuditStores::STORES] = [...($def[AuditStores::STORES] ?? []), SnippetAuditStore::class];
         return $def;
     }
     #[Override]
@@ -82,6 +89,7 @@ class SnippetPlugin extends MicroPlugin
             $handler->registerResourceAction("snippet", "manage", "READ");
             $handler->registerResourceAction("snippet", "create", "WRITE");
             $handler->registerResourceAction("snippet", "retrieve", "READ");
+            $handler->registerResourceAction("snippet", "history", "READ");
             $handler->registerResourceAction("snippet", "update", "WRITE");
             $handler->registerResourceAction("snippet", "delete", "WRITE");
             $handler->registerResourceAction("snippet", "enable", "WRITE");
@@ -101,8 +109,12 @@ class SnippetPlugin extends MicroPlugin
     public function setRoutesForSnippet(RouteCollectorProxy $snippetGroup): void
     {
         $snippetGroup->get('', [SnippetListController::class, 'list']);
+        $snippetGroup->get('/~/count', [SnippetListController::class, 'count']);
         $snippetGroup->post('', [SnippetCreateController::class, 'create']);
         $snippetGroup->get('/{uid}', [SnippetRetrieveController::class, 'retrieve']);
+        $snippetGroup->get('/{uid}/history', [SnippetHistoryController::class, 'history']);
+        $snippetGroup->get('/{uid}/history/{entryId}/preview', [SnippetHistoryController::class, 'preview']);
+        $snippetGroup->post('/{uid}/history/{entryId}/restore', [SnippetHistoryController::class, 'restore']);
         $snippetGroup->put('/{uid}', [SnippetUpdateController::class, 'update']);
         $snippetGroup->patch('/~/bulk-edit', [SnippetBulkEditController::class, 'bulkEditAllForQuery']);
         $snippetGroup->get('/~/bulk-edit-status/{uid}', [SnippetBulkEditController::class, 'checkBulkEditAllForQueryStatus']);

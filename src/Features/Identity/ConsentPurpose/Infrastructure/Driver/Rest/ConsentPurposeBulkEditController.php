@@ -34,7 +34,7 @@ class ConsentPurposeBulkEditController
     #[OA\Patch(
         path: "/api/identity/consent-purposes/~/bulk-edit",
         tags: ["Consent purpose"],
-        description: "Change some fields (tenant, key, title, description, required) in the Consent purpose that match the filter",
+        description: "Change some fields (tenant, key, title, description, required, activationDate) in the Consent purpose that match the filter",
         requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(type: "object", properties: [
         new OA\Property(property: "changes", type: "array", items: new OA\Items(type: "object", properties: [
           new OA\Property(property: "field", type: "string"),

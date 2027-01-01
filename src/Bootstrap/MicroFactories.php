@@ -48,10 +48,13 @@ use Civi\Lughauth\Shared\AppConfig;
 use Civi\Lughauth\Shared\RuntimeProfile;
 use Civi\Lughauth\Shared\Context;
 use Civi\Lughauth\Shared\Event\EventListenersRegistrarInterface;
-use Civi\Lughauth\Shared\Infrastructure\Audit\AuditablePdoWrapper;
 use Civi\Lughauth\Shared\Infrastructure\Audit\AuditContext;
 use Civi\Lughauth\Shared\Infrastructure\Audit\AuditMiddleware;
-use Civi\Lughauth\Shared\Infrastructure\Audit\AuditQueryService;
+use Civi\Lughauth\Shared\Infrastructure\Audit\AuditManagementService;
+use Civi\Lughauth\Shared\Infrastructure\Audit\AuditPurger;
+use Civi\Lughauth\Shared\Infrastructure\Audit\AuditStores;
+use Civi\Lughauth\Shared\Infrastructure\Audit\AuditWriteService;
+use Civi\Lughauth\Shared\Infrastructure\Audit\AuditReadService;
 use Civi\Lughauth\Shared\Infrastructure\Event\EventBus;
 use Civi\Lughauth\Shared\Infrastructure\Lock\NamespacedLockFactory;
 use Civi\Lughauth\Shared\Infrastructure\Log\MonologGzipRotatingFileHandler;
@@ -166,16 +169,57 @@ final class MicroFactories
         return new CollectorRegistry($storage);
     }
 
-    public static function auditMiddleware(Container $container, Context $appContext, AppConfig $conf): AuditMiddleware
+    public static function auditContext(): AuditContext
     {
-        // The connection opens only when the request writes an audit record or purges.
-        $pdo = static fn (): PDO => $container->get('DIRECT_PDO');
-        return new AuditMiddleware($pdo, $container->get(AuditContext::class), $appContext, $conf, $container->get(LockFactory::class));
+        return new AuditContext();
     }
 
-    public static function auditQueryService(Container $container): AuditQueryService
+    public static function auditMiddleware(Container $container): AuditMiddleware
     {
-        return new AuditQueryService(static fn (): PDO => $container->get('DIRECT_PDO'));
+        return new AuditMiddleware($container->get(AuditContext::class));
+    }
+
+    /** The writer of the audit, on the connection of the use cases; app.features.audit off, it writes nothing. */
+    public static function auditWriteService(Container $container, AppConfig $conf): AuditWriteService
+    {
+        // The connection opens only when a change is recorded.
+        $pdo = static fn (): PDO => $container->get(PDO::class);
+        return new AuditWriteService(
+            $pdo,
+            $container->get(AuditContext::class),
+            $container->get(Context::class),
+            $conf->is('app.features.audit', true)
+        );
+    }
+
+    /** The history of the records, on the connection of the use cases. */
+    public static function auditReadService(Container $container): AuditReadService
+    {
+        return new AuditReadService(static fn (): PDO => $container->get(PDO::class));
+    }
+
+    /** The audited entities, as their plugins added them to the definition AuditStores::STORES. */
+    public static function auditStores(Container $container): AuditStores
+    {
+        $classes = $container->has(AuditStores::STORES) ? $container->get(AuditStores::STORES) : [];
+        return new AuditStores(array_values(array_map(
+            static fn (string $class) => $container->get($class),
+            is_array($classes) ? array_unique($classes) : []
+        )));
+    }
+
+    /** The purge of the audit by retention, on the connection of the application. */
+    public static function auditPurger(Container $container, AppConfig $conf): AuditPurger
+    {
+        $purger = new AuditPurger(static fn (): PDO => $container->get(PDO::class), $container->get(AuditStores::class), $conf);
+        $purger->setLoggerFromContainer($container);
+        return $purger;
+    }
+
+    /** The audit for management, on the connection of the use cases (a recovery writes through them). */
+    public static function auditManagementService(Container $container): AuditManagementService
+    {
+        return new AuditManagementService(static fn (): PDO => $container->get(PDO::class), $container->get(AuditStores::class));
     }
 
     public static function cache(ContainerInterface $container, AppConfig $conf, string $varDir): CacheInterface
@@ -193,17 +237,6 @@ final class MicroFactories
         return new Psr16Cache(new FilesystemAdapter('', 0, $dir));
     }
 
-    /** The connection that writes the audit, apart from the work of the request (its own pool). */
-    public static function directPdo(AppConfig $config): PDO
-    {
-        return new PDO($config->get('database.url'), $config->get('database.username'), $config->get('database.password'), self::pdoOptions($config, 'direct'));
-    }
-
-    public static function auditedPdo(Container $container, AppConfig $config): PDO
-    {
-        return new AuditablePdoWrapper($container->get(AuditContext::class), $config->get('database.url'), $config->get('database.username'), $config->get('database.password'), self::pdoOptions($config));
-    }
-
     public static function pdo(AppConfig $config): PDO
     {
         return new PDO($config->get('database.url'), $config->get('database.username'), $config->get('database.password'), self::pdoOptions($config));
@@ -212,10 +245,9 @@ final class MicroFactories
     /**
      * Options of the plain connections. With database.persistent each FPM worker keeps its connection
      * between requests instead of opening one per request (as a pool would): fewer handshakes and no
-     * sockets in TIME_WAIT under load. It applies to the audited connection too (its statement class goes
-     * with each prepare). PHP shares a persistent connection among the PDOs of the same dsn, user and
-     * password, so DIRECT_PDO, which writes the audit apart from the work of the request, names its own
-     * pool: with the audit on, a worker may keep two connections (count them in max_connections).
+     * sockets in TIME_WAIT under load. The audit writes on the same connection, in the transaction of the
+     * use case. PHP shares a persistent connection among the PDOs of the same dsn, user and password: a
+     * connection that names its own pool ($pool) is kept apart.
      * A persistent connection keeps its session state: whatever a request leaves open (a transaction, a
      * session variable) reaches the next one of that worker.
      *

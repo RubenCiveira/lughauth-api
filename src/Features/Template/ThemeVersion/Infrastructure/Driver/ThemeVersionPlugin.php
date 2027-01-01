@@ -15,6 +15,7 @@ use Civi\Lughauth\Features\Template\ThemeVersion\Infrastructure\Driver\Rest\Them
 use Civi\Lughauth\Features\Template\ThemeVersion\Infrastructure\Driver\Rest\ThemeVersionUpdateController;
 use Civi\Lughauth\Features\Template\ThemeVersion\Infrastructure\Driver\Rest\ThemeVersionDeleteController;
 use Civi\Lughauth\Features\Template\ThemeVersion\Infrastructure\Driver\Rest\ThemeVersionBulkEditController;
+use Civi\Lughauth\Features\Template\ThemeVersion\Infrastructure\Driver\Rest\ThemeVersionHistoryController;
 use Civi\Lughauth\Shared\Security\Rbac\Handler;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
 use Civi\Lughauth\Shared\Security\SecurityPlugin;
@@ -33,6 +34,10 @@ use Civi\Lughauth\Features\Template\ThemeVersion\Application\Usecase\Update\Them
 use Civi\Lughauth\Features\Template\ThemeVersion\Application\Usecase\List\ThemeVersionListAllowDecision;
 use Civi\Lughauth\Features\Template\ThemeVersion\Application\Usecase\Retrieve\ThemeVersionRetrieveAllowDecision;
 use Civi\Lughauth\Features\Template\ThemeVersion\Application\Usecase\Delete\ThemeVersionDeleteAllowDecision;
+use Civi\Lughauth\Features\Template\ThemeVersion\Domain\Gateway\ThemeVersionAuditGateway;
+use Civi\Lughauth\Features\Template\ThemeVersion\Infrastructure\Driven\ThemeVersionAuditAdapter;
+use Civi\Lughauth\Features\Template\ThemeVersion\Infrastructure\Driven\ThemeVersionAuditStore;
+use Civi\Lughauth\Shared\Infrastructure\Audit\AuditStores;
 
 class ThemeVersionPlugin extends MicroPlugin
 {
@@ -43,6 +48,8 @@ class ThemeVersionPlugin extends MicroPlugin
         $def[ThemeVersionCommandRepositoryGateway::class] = \DI\autowire(ThemeVersionCommandRepositoryAdapter::class);
         // Its manage acl joins the summary of GET /api/me/acl/manage
         $def[ManageAclController::CONTRIBUTORS] = [...($def[ManageAclController::CONTRIBUTORS] ?? []), 'document/theme-versions' => ThemeVersionAllowController::class];
+        $def[ThemeVersionAuditGateway::class] = \DI\autowire(ThemeVersionAuditAdapter::class);
+        $def[AuditStores::STORES] = [...($def[AuditStores::STORES] ?? []), ThemeVersionAuditStore::class];
         return $def;
     }
     #[Override]
@@ -70,6 +77,7 @@ class ThemeVersionPlugin extends MicroPlugin
             $handler->registerResourceAction("theme-version", "manage", "READ");
             $handler->registerResourceAction("theme-version", "create", "WRITE");
             $handler->registerResourceAction("theme-version", "retrieve", "READ");
+            $handler->registerResourceAction("theme-version", "history", "READ");
             $handler->registerResourceAction("theme-version", "update", "WRITE");
             $handler->registerResourceAction("theme-version", "delete", "WRITE");
 
@@ -89,8 +97,12 @@ class ThemeVersionPlugin extends MicroPlugin
     public function setRoutesForThemeVersion(RouteCollectorProxy $themeVersionGroup): void
     {
         $themeVersionGroup->get('', [ThemeVersionListController::class, 'list']);
+        $themeVersionGroup->get('/~/count', [ThemeVersionListController::class, 'count']);
         $themeVersionGroup->post('', [ThemeVersionCreateController::class, 'create']);
         $themeVersionGroup->get('/{uid}', [ThemeVersionRetrieveController::class, 'retrieve']);
+        $themeVersionGroup->get('/{uid}/history', [ThemeVersionHistoryController::class, 'history']);
+        $themeVersionGroup->get('/{uid}/history/{entryId}/preview', [ThemeVersionHistoryController::class, 'preview']);
+        $themeVersionGroup->post('/{uid}/history/{entryId}/restore', [ThemeVersionHistoryController::class, 'restore']);
         $themeVersionGroup->put('/{uid}', [ThemeVersionUpdateController::class, 'update']);
         $themeVersionGroup->patch('/~/bulk-edit', [ThemeVersionBulkEditController::class, 'bulkEditAllForQuery']);
         $themeVersionGroup->get('/~/bulk-edit-status/{uid}', [ThemeVersionBulkEditController::class, 'checkBulkEditAllForQueryStatus']);

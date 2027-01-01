@@ -11,6 +11,10 @@ use Civi\Lughauth\Features\Identity\UserProfile\Infrastructure\Driven\UserProfil
 use Civi\Lughauth\Features\Identity\UserProfile\Infrastructure\Driven\UserProfileCommandRepositoryAdapter;
 use Civi\Lughauth\Features\Identity\UserProfile\Domain\Gateway\UserProfileQueryRepositoryGateway;
 use Civi\Lughauth\Features\Identity\UserProfile\Domain\Gateway\UserProfileCommandRepositoryGateway;
+use Civi\Lughauth\Features\Identity\UserProfile\Domain\Gateway\UserProfileAuditGateway;
+use Civi\Lughauth\Features\Identity\UserProfile\Infrastructure\Driven\UserProfileAuditAdapter;
+use Civi\Lughauth\Features\Identity\UserProfile\Infrastructure\Driven\UserProfileAuditStore;
+use Civi\Lughauth\Shared\Infrastructure\Audit\AuditStores;
 
 class UserProfilePlugin extends MicroPlugin
 {
@@ -19,6 +23,8 @@ class UserProfilePlugin extends MicroPlugin
     {
         $def[UserProfileQueryRepositoryGateway::class] = \DI\autowire(UserProfileQueryRepositoryAdapter::class);
         $def[UserProfileCommandRepositoryGateway::class] = \DI\autowire(UserProfileCommandRepositoryAdapter::class);
+        $def[UserProfileAuditGateway::class] = \DI\autowire(UserProfileAuditAdapter::class);
+        $def[AuditStores::STORES] = [...($def[AuditStores::STORES] ?? []), UserProfileAuditStore::class];
         return $def;
     }
 }

@@ -10,6 +10,7 @@ use Throwable;
 use Civi\Lughauth\Shared\Security\Allow;
 use Civi\Lughauth\Shared\Exception\UnauthorizedException;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
+use Civi\Lughauth\Features\Identity\UserFederatedIdentity\Domain\Gateway\UserFederatedIdentityAuditGateway;
 use Civi\Lughauth\Features\Identity\UserFederatedIdentity\Domain\UserFederatedIdentityRef;
 use Civi\Lughauth\Features\Identity\UserFederatedIdentity\Application\Service\Visibility\UserFederatedIdentityVisibilityService;
 use Civi\Lughauth\Features\Identity\UserFederatedIdentity\Domain\Gateway\UserFederatedIdentityCommandRepositoryGateway;
@@ -25,6 +26,7 @@ class UserFederatedIdentityDeleteUsecase
         private readonly EventDispatcherInterface $dispatcher,
         private readonly UserFederatedIdentityVisibilityService $visibility,
         private readonly UserFederatedIdentityCommandRepositoryGateway $writer,
+        private readonly UserFederatedIdentityAuditGateway $audit,
     ) {
     }
 
@@ -58,6 +60,7 @@ class UserFederatedIdentityDeleteUsecase
             $this->dispatcher->dispatch(new UserFederatedIdentityDeleteCheck($original));
             $deleted = $original->delete();
             $this->writer->delete($deleted);
+            $this->audit->deleted('delete', $original);
         } catch (Throwable $ex) {
             $span->recordException($ex);
             throw $ex;

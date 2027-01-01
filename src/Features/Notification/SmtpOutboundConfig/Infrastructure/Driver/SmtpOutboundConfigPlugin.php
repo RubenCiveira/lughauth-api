@@ -15,6 +15,7 @@ use Civi\Lughauth\Features\Notification\SmtpOutboundConfig\Infrastructure\Driver
 use Civi\Lughauth\Features\Notification\SmtpOutboundConfig\Infrastructure\Driver\Rest\SmtpOutboundConfigUpdateController;
 use Civi\Lughauth\Features\Notification\SmtpOutboundConfig\Infrastructure\Driver\Rest\SmtpOutboundConfigDeleteController;
 use Civi\Lughauth\Features\Notification\SmtpOutboundConfig\Infrastructure\Driver\Rest\SmtpOutboundConfigBulkEditController;
+use Civi\Lughauth\Features\Notification\SmtpOutboundConfig\Infrastructure\Driver\Rest\SmtpOutboundConfigHistoryController;
 use Civi\Lughauth\Shared\Security\Rbac\Handler;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
 use Civi\Lughauth\Shared\Security\SecurityPlugin;
@@ -37,6 +38,10 @@ use Civi\Lughauth\Features\Notification\SmtpOutboundConfig\Application\Usecase\U
 use Civi\Lughauth\Features\Notification\SmtpOutboundConfig\Application\Usecase\List\SmtpOutboundConfigListAllowDecision;
 use Civi\Lughauth\Features\Notification\SmtpOutboundConfig\Application\Usecase\Retrieve\SmtpOutboundConfigRetrieveAllowDecision;
 use Civi\Lughauth\Features\Notification\SmtpOutboundConfig\Application\Usecase\Delete\SmtpOutboundConfigDeleteAllowDecision;
+use Civi\Lughauth\Features\Notification\SmtpOutboundConfig\Domain\Gateway\SmtpOutboundConfigAuditGateway;
+use Civi\Lughauth\Features\Notification\SmtpOutboundConfig\Infrastructure\Driven\SmtpOutboundConfigAuditAdapter;
+use Civi\Lughauth\Features\Notification\SmtpOutboundConfig\Infrastructure\Driven\SmtpOutboundConfigAuditStore;
+use Civi\Lughauth\Shared\Infrastructure\Audit\AuditStores;
 
 class SmtpOutboundConfigPlugin extends MicroPlugin
 {
@@ -47,6 +52,8 @@ class SmtpOutboundConfigPlugin extends MicroPlugin
         $def[SmtpOutboundConfigCommandRepositoryGateway::class] = \DI\autowire(SmtpOutboundConfigCommandRepositoryAdapter::class);
         // Its manage acl joins the summary of GET /api/me/acl/manage
         $def[ManageAclController::CONTRIBUTORS] = [...($def[ManageAclController::CONTRIBUTORS] ?? []), 'template/smtp-outbound-config' => SmtpOutboundConfigAllowController::class];
+        $def[SmtpOutboundConfigAuditGateway::class] = \DI\autowire(SmtpOutboundConfigAuditAdapter::class);
+        $def[AuditStores::STORES] = [...($def[AuditStores::STORES] ?? []), SmtpOutboundConfigAuditStore::class];
         return $def;
     }
     #[Override]
@@ -76,6 +83,7 @@ class SmtpOutboundConfigPlugin extends MicroPlugin
             $handler->registerResourceAction("smtp-outbound-config", "manage", "READ");
             $handler->registerResourceAction("smtp-outbound-config", "create", "WRITE");
             $handler->registerResourceAction("smtp-outbound-config", "retrieve", "READ");
+            $handler->registerResourceAction("smtp-outbound-config", "history", "READ");
             $handler->registerResourceAction("smtp-outbound-config", "update", "WRITE");
             $handler->registerResourceAction("smtp-outbound-config", "delete", "WRITE");
 
@@ -102,8 +110,12 @@ class SmtpOutboundConfigPlugin extends MicroPlugin
     public function setRoutesForSmtpOutboundConfig(RouteCollectorProxy $smtpOutboundConfigGroup): void
     {
         $smtpOutboundConfigGroup->get('', [SmtpOutboundConfigListController::class, 'list']);
+        $smtpOutboundConfigGroup->get('/~/count', [SmtpOutboundConfigListController::class, 'count']);
         $smtpOutboundConfigGroup->post('', [SmtpOutboundConfigCreateController::class, 'create']);
         $smtpOutboundConfigGroup->get('/{uid}', [SmtpOutboundConfigRetrieveController::class, 'retrieve']);
+        $smtpOutboundConfigGroup->get('/{uid}/history', [SmtpOutboundConfigHistoryController::class, 'history']);
+        $smtpOutboundConfigGroup->get('/{uid}/history/{entryId}/preview', [SmtpOutboundConfigHistoryController::class, 'preview']);
+        $smtpOutboundConfigGroup->post('/{uid}/history/{entryId}/restore', [SmtpOutboundConfigHistoryController::class, 'restore']);
         $smtpOutboundConfigGroup->put('/{uid}', [SmtpOutboundConfigUpdateController::class, 'update']);
         $smtpOutboundConfigGroup->patch('/~/bulk-edit', [SmtpOutboundConfigBulkEditController::class, 'bulkEditAllForQuery']);
         $smtpOutboundConfigGroup->get('/~/bulk-edit-status/{uid}', [SmtpOutboundConfigBulkEditController::class, 'checkBulkEditAllForQueryStatus']);

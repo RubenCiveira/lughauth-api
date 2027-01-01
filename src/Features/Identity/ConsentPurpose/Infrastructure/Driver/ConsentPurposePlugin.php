@@ -15,6 +15,7 @@ use Civi\Lughauth\Features\Identity\ConsentPurpose\Infrastructure\Driver\Rest\Co
 use Civi\Lughauth\Features\Identity\ConsentPurpose\Infrastructure\Driver\Rest\ConsentPurposeUpdateController;
 use Civi\Lughauth\Features\Identity\ConsentPurpose\Infrastructure\Driver\Rest\ConsentPurposeDeleteController;
 use Civi\Lughauth\Features\Identity\ConsentPurpose\Infrastructure\Driver\Rest\ConsentPurposeBulkEditController;
+use Civi\Lughauth\Features\Identity\ConsentPurpose\Infrastructure\Driver\Rest\ConsentPurposeHistoryController;
 use Civi\Lughauth\Shared\Security\Rbac\Handler;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
 use Civi\Lughauth\Shared\Security\SecurityPlugin;
@@ -37,6 +38,10 @@ use Civi\Lughauth\Features\Identity\ConsentPurpose\Application\Usecase\Update\Co
 use Civi\Lughauth\Features\Identity\ConsentPurpose\Application\Usecase\List\ConsentPurposeListAllowDecision;
 use Civi\Lughauth\Features\Identity\ConsentPurpose\Application\Usecase\Retrieve\ConsentPurposeRetrieveAllowDecision;
 use Civi\Lughauth\Features\Identity\ConsentPurpose\Application\Usecase\Delete\ConsentPurposeDeleteAllowDecision;
+use Civi\Lughauth\Features\Identity\ConsentPurpose\Domain\Gateway\ConsentPurposeAuditGateway;
+use Civi\Lughauth\Features\Identity\ConsentPurpose\Infrastructure\Driven\ConsentPurposeAuditAdapter;
+use Civi\Lughauth\Features\Identity\ConsentPurpose\Infrastructure\Driven\ConsentPurposeAuditStore;
+use Civi\Lughauth\Shared\Infrastructure\Audit\AuditStores;
 
 class ConsentPurposePlugin extends MicroPlugin
 {
@@ -47,6 +52,8 @@ class ConsentPurposePlugin extends MicroPlugin
         $def[ConsentPurposeCommandRepositoryGateway::class] = \DI\autowire(ConsentPurposeCommandRepositoryAdapter::class);
         // Its manage acl joins the summary of GET /api/me/acl/manage
         $def[ManageAclController::CONTRIBUTORS] = [...($def[ManageAclController::CONTRIBUTORS] ?? []), 'identity/consent-purposes' => ConsentPurposeAllowController::class];
+        $def[ConsentPurposeAuditGateway::class] = \DI\autowire(ConsentPurposeAuditAdapter::class);
+        $def[AuditStores::STORES] = [...($def[AuditStores::STORES] ?? []), ConsentPurposeAuditStore::class];
         return $def;
     }
     #[Override]
@@ -76,6 +83,7 @@ class ConsentPurposePlugin extends MicroPlugin
             $handler->registerResourceAction("consent-purpose", "manage", "READ");
             $handler->registerResourceAction("consent-purpose", "create", "WRITE");
             $handler->registerResourceAction("consent-purpose", "retrieve", "READ");
+            $handler->registerResourceAction("consent-purpose", "history", "READ");
             $handler->registerResourceAction("consent-purpose", "update", "WRITE");
             $handler->registerResourceAction("consent-purpose", "delete", "WRITE");
 
@@ -96,8 +104,12 @@ class ConsentPurposePlugin extends MicroPlugin
     public function setRoutesForConsentPurpose(RouteCollectorProxy $consentPurposeGroup): void
     {
         $consentPurposeGroup->get('', [ConsentPurposeListController::class, 'list']);
+        $consentPurposeGroup->get('/~/count', [ConsentPurposeListController::class, 'count']);
         $consentPurposeGroup->post('', [ConsentPurposeCreateController::class, 'create']);
         $consentPurposeGroup->get('/{uid}', [ConsentPurposeRetrieveController::class, 'retrieve']);
+        $consentPurposeGroup->get('/{uid}/history', [ConsentPurposeHistoryController::class, 'history']);
+        $consentPurposeGroup->get('/{uid}/history/{entryId}/preview', [ConsentPurposeHistoryController::class, 'preview']);
+        $consentPurposeGroup->post('/{uid}/history/{entryId}/restore', [ConsentPurposeHistoryController::class, 'restore']);
         $consentPurposeGroup->put('/{uid}', [ConsentPurposeUpdateController::class, 'update']);
         $consentPurposeGroup->patch('/~/bulk-edit', [ConsentPurposeBulkEditController::class, 'bulkEditAllForQuery']);
         $consentPurposeGroup->get('/~/bulk-edit-status/{uid}', [ConsentPurposeBulkEditController::class, 'checkBulkEditAllForQueryStatus']);

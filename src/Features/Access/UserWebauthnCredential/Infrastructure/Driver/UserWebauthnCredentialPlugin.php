@@ -11,6 +11,10 @@ use Civi\Lughauth\Features\Access\UserWebauthnCredential\Infrastructure\Driven\U
 use Civi\Lughauth\Features\Access\UserWebauthnCredential\Infrastructure\Driven\UserWebauthnCredentialCommandRepositoryAdapter;
 use Civi\Lughauth\Features\Access\UserWebauthnCredential\Domain\Gateway\UserWebauthnCredentialQueryRepositoryGateway;
 use Civi\Lughauth\Features\Access\UserWebauthnCredential\Domain\Gateway\UserWebauthnCredentialCommandRepositoryGateway;
+use Civi\Lughauth\Features\Access\UserWebauthnCredential\Domain\Gateway\UserWebauthnCredentialAuditGateway;
+use Civi\Lughauth\Features\Access\UserWebauthnCredential\Infrastructure\Driven\UserWebauthnCredentialAuditAdapter;
+use Civi\Lughauth\Features\Access\UserWebauthnCredential\Infrastructure\Driven\UserWebauthnCredentialAuditStore;
+use Civi\Lughauth\Shared\Infrastructure\Audit\AuditStores;
 
 class UserWebauthnCredentialPlugin extends MicroPlugin
 {
@@ -19,6 +23,8 @@ class UserWebauthnCredentialPlugin extends MicroPlugin
     {
         $def[UserWebauthnCredentialQueryRepositoryGateway::class] = \DI\autowire(UserWebauthnCredentialQueryRepositoryAdapter::class);
         $def[UserWebauthnCredentialCommandRepositoryGateway::class] = \DI\autowire(UserWebauthnCredentialCommandRepositoryAdapter::class);
+        $def[UserWebauthnCredentialAuditGateway::class] = \DI\autowire(UserWebauthnCredentialAuditAdapter::class);
+        $def[AuditStores::STORES] = [...($def[AuditStores::STORES] ?? []), UserWebauthnCredentialAuditStore::class];
         return $def;
     }
 }

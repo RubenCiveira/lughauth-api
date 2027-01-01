@@ -89,9 +89,31 @@ class Phix implements MigrationInterface
         }
     }
 
+    /**
+     * The migrations folder of the project.
+     */
+    protected function migrationsRoot(): string
+    {
+        return __DIR__ . '/../../../../migrations';
+    }
+
+    /**
+     * The folder of the migrations of a Phinx adapter. The generator names it after the database
+     * (postgresql, mariadb), while the DSN gives the PDO driver (pgsql, mysql): both are looked for.
+     */
+    protected function migrationFolder(string $adapter): string
+    {
+        $aliases = ['pgsql' => 'postgresql', 'mysql' => 'mariadb'];
+        $root = $this->migrationsRoot() . '/';
+        if (!is_dir($root . $adapter) && isset($aliases[$adapter]) && is_dir($root . $aliases[$adapter])) {
+            return $root . $aliases[$adapter];
+        }
+        return $root . $adapter;
+    }
+
     protected function discoverMigrationPaths(string $adapter): array
     {
-        $base = realpath(__DIR__ . '/../../../../migrations/' . $adapter . '/schema');
+        $base = realpath($this->migrationFolder($adapter) . '/schema');
         if ($base === false) {
             return [];
         }
@@ -106,7 +128,7 @@ class Phix implements MigrationInterface
         $configArray = [
             'paths' => [
                 'migrations' => $this->discoverMigrationPaths($of),
-                'seed' => realpath(__DIR__ . '/../../../../migrations/' . $of . '/data'),
+                'seed' => realpath($this->migrationFolder($of) . '/data'),
             ],
             'environments' => [
                 'default_migration_table' => '_migration_phix_log',

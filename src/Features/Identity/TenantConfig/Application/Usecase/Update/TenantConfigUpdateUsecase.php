@@ -11,6 +11,7 @@ use Civi\Lughauth\Shared\Security\Allow;
 use Civi\Lughauth\Shared\Exception\UnauthorizedException;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
 use Civi\Lughauth\Features\Identity\TenantConfig\Domain\TenantConfigRef;
+use Civi\Lughauth\Features\Identity\TenantConfig\Domain\Gateway\TenantConfigAuditGateway;
 use Civi\Lughauth\Features\Identity\TenantConfig\Application\Service\Visibility\TenantConfigVisibilityService;
 use Civi\Lughauth\Features\Identity\TenantConfig\Domain\Gateway\TenantConfigCommandRepositoryGateway;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
@@ -27,6 +28,7 @@ class TenantConfigUpdateUsecase
         private readonly EventDispatcherInterface $dispatcher,
         private readonly TenantConfigVisibilityService $visibility,
         private readonly TenantConfigCommandRepositoryGateway $writer,
+        private readonly TenantConfigAuditGateway $audit,
     ) {
     }
 
@@ -72,12 +74,30 @@ class TenantConfigUpdateUsecase
     }
 
     /**
+     * Go back to a version of the history: an update (permission, visibility, check, enrich, field rules and
+     * optimistic lock) that the history records as the usecase restore-version.
+     */
+    public function restore(string $uid, TenantConfigUpdateParams $params): TenantConfigUpdateResult
+    {
+        $this->logDebug("Run restore of a version for Tenant config");
+        $span = $this->startSpan("Run restore of a version for Tenant config");
+        try {
+            return $this->change($uid, fn () => $params, 'restore-version');
+        } catch (Throwable $ex) {
+            $span->recordException($ex);
+            throw $ex;
+        } finally {
+            $span->end();
+        }
+    }
+
+    /**
      * The only path of a change: the update and each item of a bulk edit go through it. `$paramsOf` gives the
      * values to save from the reference and the stored item.
      *
      * @param callable(TenantConfigRef, mixed): TenantConfigUpdateParams $paramsOf
      */
-    private function change(string $uid, callable $paramsOf): TenantConfigUpdateResult
+    private function change(string $uid, callable $paramsOf, string $usecase = 'update'): TenantConfigUpdateResult
     {
         $ref = new TenantConfigRef($uid);
         $allow = $this->allowUpdate($ref);
@@ -93,6 +113,7 @@ class TenantConfigUpdateUsecase
         $enriched = $this->dispatcher->dispatch(new TenantConfigUpdateEnrich($params, $original, $attributes));
         $modified = $original->update($enriched->getEnrichedAttributes());
         $result = $this->writer->update($original, $modified);
+        $this->audit->updated($usecase, $result, $original);
         $output = $this->visibility->copyWithHidden($this->visibility->prepareVisibleData($result));
         return new TenantConfigUpdateResult($output);
     }

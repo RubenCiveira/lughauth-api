@@ -15,6 +15,7 @@ use Civi\Lughauth\Features\Identity\TenantTermsOfUse\Application\Usecase\List\Te
 use Civi\Lughauth\Features\Identity\TenantTermsOfUse\Application\Usecase\Update\TenantTermsOfUseUpdateUsecase;
 use Civi\Lughauth\Features\Identity\TenantTermsOfUse\Application\Usecase\Delete\TenantTermsOfUseDeleteUsecase;
 use Civi\Lughauth\Features\Identity\TenantTermsOfUse\Application\Usecase\Retrieve\TenantTermsOfUseRetrieveUsecase;
+use Civi\Lughauth\Features\Identity\TenantTermsOfUse\Application\Usecase\History\TenantTermsOfUseHistoryUsecase;
 use Civi\Lughauth\Features\Identity\TenantTermsOfUse\Application\Usecase\Enable\TenantTermsOfUseEnableUsecase;
 use Civi\Lughauth\Features\Identity\TenantTermsOfUse\Application\Usecase\Disable\TenantTermsOfUseDisableUsecase;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
@@ -33,6 +34,7 @@ class TenantTermsOfUseAllowController
         private readonly TenantTermsOfUseUpdateUsecase $updateUsecase,
         private readonly TenantTermsOfUseDeleteUsecase $deleteUsecase,
         private readonly TenantTermsOfUseRetrieveUsecase $retrieveUsecase,
+        private readonly TenantTermsOfUseHistoryUsecase $historyUsecase,
         private readonly TenantTermsOfUseEnableUsecase $enableUsecase,
         private readonly TenantTermsOfUseDisableUsecase $disableUsecase,
     ) {
@@ -111,6 +113,7 @@ class TenantTermsOfUseAllowController
                 $this->updateUsecase->allowUpdate($ref),
               $this->deleteUsecase->allowDelete($ref),
               $this->retrieveUsecase->allowRetrieve($ref),
+              $this->historyUsecase->allowHistory($ref),
               $this->enableUsecase->allowEnable($ref),
               $this->disableUsecase->allowDisable($ref),
               ],

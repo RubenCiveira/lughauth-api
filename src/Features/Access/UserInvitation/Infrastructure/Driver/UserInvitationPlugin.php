@@ -11,6 +11,10 @@ use Civi\Lughauth\Features\Access\UserInvitation\Infrastructure\Driven\UserInvit
 use Civi\Lughauth\Features\Access\UserInvitation\Infrastructure\Driven\UserInvitationCommandRepositoryAdapter;
 use Civi\Lughauth\Features\Access\UserInvitation\Domain\Gateway\UserInvitationQueryRepositoryGateway;
 use Civi\Lughauth\Features\Access\UserInvitation\Domain\Gateway\UserInvitationCommandRepositoryGateway;
+use Civi\Lughauth\Features\Access\UserInvitation\Domain\Gateway\UserInvitationAuditGateway;
+use Civi\Lughauth\Features\Access\UserInvitation\Infrastructure\Driven\UserInvitationAuditAdapter;
+use Civi\Lughauth\Features\Access\UserInvitation\Infrastructure\Driven\UserInvitationAuditStore;
+use Civi\Lughauth\Shared\Infrastructure\Audit\AuditStores;
 
 class UserInvitationPlugin extends MicroPlugin
 {
@@ -19,6 +23,8 @@ class UserInvitationPlugin extends MicroPlugin
     {
         $def[UserInvitationQueryRepositoryGateway::class] = \DI\autowire(UserInvitationQueryRepositoryAdapter::class);
         $def[UserInvitationCommandRepositoryGateway::class] = \DI\autowire(UserInvitationCommandRepositoryAdapter::class);
+        $def[UserInvitationAuditGateway::class] = \DI\autowire(UserInvitationAuditAdapter::class);
+        $def[AuditStores::STORES] = [...($def[AuditStores::STORES] ?? []), UserInvitationAuditStore::class];
         return $def;
     }
 }

@@ -11,6 +11,7 @@ use Civi\Lughauth\Shared\Security\Allow;
 use Civi\Lughauth\Shared\Exception\UnauthorizedException;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
 use Civi\Lughauth\Features\Access\UserGroupMembership\Domain\UserGroupMembershipRef;
+use Civi\Lughauth\Features\Access\UserGroupMembership\Domain\Gateway\UserGroupMembershipAuditGateway;
 use Civi\Lughauth\Features\Access\UserGroupMembership\Application\Service\Visibility\UserGroupMembershipVisibilityService;
 use Civi\Lughauth\Features\Access\UserGroupMembership\Domain\Gateway\UserGroupMembershipCommandRepositoryGateway;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
@@ -27,6 +28,7 @@ class UserGroupMembershipUpdateUsecase
         private readonly EventDispatcherInterface $dispatcher,
         private readonly UserGroupMembershipVisibilityService $visibility,
         private readonly UserGroupMembershipCommandRepositoryGateway $writer,
+        private readonly UserGroupMembershipAuditGateway $audit,
     ) {
     }
 
@@ -72,12 +74,30 @@ class UserGroupMembershipUpdateUsecase
     }
 
     /**
+     * Go back to a version of the history: an update (permission, visibility, check, enrich, field rules and
+     * optimistic lock) that the history records as the usecase restore-version.
+     */
+    public function restore(string $uid, UserGroupMembershipUpdateParams $params): UserGroupMembershipUpdateResult
+    {
+        $this->logDebug("Run restore of a version for User group membership");
+        $span = $this->startSpan("Run restore of a version for User group membership");
+        try {
+            return $this->change($uid, fn () => $params, 'restore-version');
+        } catch (Throwable $ex) {
+            $span->recordException($ex);
+            throw $ex;
+        } finally {
+            $span->end();
+        }
+    }
+
+    /**
      * The only path of a change: the update and each item of a bulk edit go through it. `$paramsOf` gives the
      * values to save from the reference and the stored item.
      *
      * @param callable(UserGroupMembershipRef, mixed): UserGroupMembershipUpdateParams $paramsOf
      */
-    private function change(string $uid, callable $paramsOf): UserGroupMembershipUpdateResult
+    private function change(string $uid, callable $paramsOf, string $usecase = 'update'): UserGroupMembershipUpdateResult
     {
         $ref = new UserGroupMembershipRef($uid);
         $allow = $this->allowUpdate($ref);
@@ -93,6 +113,7 @@ class UserGroupMembershipUpdateUsecase
         $enriched = $this->dispatcher->dispatch(new UserGroupMembershipUpdateEnrich($params, $original, $attributes));
         $modified = $original->update($enriched->getEnrichedAttributes());
         $result = $this->writer->update($original, $modified);
+        $this->audit->updated($usecase, $result, $original);
         $output = $this->visibility->copyWithHidden($this->visibility->prepareVisibleData($result));
         return new UserGroupMembershipUpdateResult($output);
     }

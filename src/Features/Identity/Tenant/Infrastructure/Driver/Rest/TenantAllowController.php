@@ -15,6 +15,7 @@ use Civi\Lughauth\Features\Identity\Tenant\Application\Usecase\List\TenantListUs
 use Civi\Lughauth\Features\Identity\Tenant\Application\Usecase\Update\TenantUpdateUsecase;
 use Civi\Lughauth\Features\Identity\Tenant\Application\Usecase\Delete\TenantDeleteUsecase;
 use Civi\Lughauth\Features\Identity\Tenant\Application\Usecase\Retrieve\TenantRetrieveUsecase;
+use Civi\Lughauth\Features\Identity\Tenant\Application\Usecase\History\TenantHistoryUsecase;
 use Civi\Lughauth\Features\Identity\Tenant\Application\Usecase\Enable\TenantEnableUsecase;
 use Civi\Lughauth\Features\Identity\Tenant\Application\Usecase\Disable\TenantDisableUsecase;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
@@ -33,6 +34,7 @@ class TenantAllowController
         private readonly TenantUpdateUsecase $updateUsecase,
         private readonly TenantDeleteUsecase $deleteUsecase,
         private readonly TenantRetrieveUsecase $retrieveUsecase,
+        private readonly TenantHistoryUsecase $historyUsecase,
         private readonly TenantEnableUsecase $enableUsecase,
         private readonly TenantDisableUsecase $disableUsecase,
     ) {
@@ -111,6 +113,7 @@ class TenantAllowController
                 $this->updateUsecase->allowUpdate($ref),
               $this->deleteUsecase->allowDelete($ref),
               $this->retrieveUsecase->allowRetrieve($ref),
+              $this->historyUsecase->allowHistory($ref),
               $this->enableUsecase->allowEnable($ref),
               $this->disableUsecase->allowDisable($ref),
               ],

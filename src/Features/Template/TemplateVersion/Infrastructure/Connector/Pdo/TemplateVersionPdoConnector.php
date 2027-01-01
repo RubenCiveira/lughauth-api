@@ -140,9 +140,9 @@ class TemplateVersionPdoConnector
                  new SqlParam(name: 'subject', value: $entity->getSubject(), type: SqlParam::STR),
                  new SqlParam(name: 'contentHtml', value: $entity->getContentHtml(), type: SqlParam::TEXT),
                  new SqlParam(name: 'contentText', value: $entity->getContentText(), type: SqlParam::TEXT),
-                 new SqlParam(name: 'version', value: 0, type: SqlParam::INT)
+                 new SqlParam(name: 'version', value: $entity->getVersion() ?? 0, type: SqlParam::INT)
             ]);
-            $created = $entity->withVersion(0);
+            $created = $entity->withVersion($entity->getVersion() ?? 0);
             if ($verify && !$verify($created)) {
                 $this->db->execute('DELETE FROM "template_template_version" where "uid" = :uid', [
                   new SqlParam(name: 'uid', value: $entity->uid(), type: SqlParam::STR)

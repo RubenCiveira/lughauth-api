@@ -18,6 +18,10 @@ use Civi\Lughauth\Shared\Security\Identity;
 use Civi\Lughauth\Shared\Security\SecretDigester;
 use Civi\Lughauth\Shared\Security\PasswordHasher;
 use Civi\Lughauth\Shared\Security\KeyRingSecretStorage;
+use Civi\Lughauth\Shared\Infrastructure\Audit\AuditReadService;
+use Civi\Lughauth\Shared\Infrastructure\Audit\AuditWriteService;
+use Civi\Lughauth\Shared\Infrastructure\Audit\AuditContext;
+use Civi\Lughauth\Features\Notification\Message\Infrastructure\Driven\MessageAuditAdapter;
 use Civi\Lughauth\Features\Notification\Message\Domain\Message;
 use PHPUnit\Framework\TestCase;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
@@ -32,6 +36,7 @@ use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
 use Civi\Lughauth\Features\Notification\Message\Infrastructure\Driver\Rest\MessageListController;
 use Civi\Lughauth\Features\Notification\Message\Infrastructure\Driver\Rest\MessageCreateController;
 use Civi\Lughauth\Features\Notification\Message\Infrastructure\Driver\Rest\MessageUpdateController;
+use Civi\Lughauth\Features\Notification\Message\Infrastructure\Driver\Rest\MessageHistoryController;
 use Civi\Lughauth\Features\Notification\Message\Infrastructure\Driver\Rest\MessageDeleteController;
 use Civi\Lughauth\Features\Notification\Message\Infrastructure\Driver\Rest\MessageAllowController;
 
@@ -41,6 +46,8 @@ final class MessageRestControllersUnitTest extends TestCase
     private PDO $pdo;
     private MessageQueryRepositoryAdapter $reader;
     private MessageCommandRepositoryAdapter $writer;
+    /** @var list<object> The events that the writer dispatched */
+    private array $dispatched = [];
 
     protected function setUp(): void
     {
@@ -51,13 +58,24 @@ final class MessageRestControllersUnitTest extends TestCase
         );
         $this->writer = new MessageCommandRepositoryAdapter(
             conn: $conn,
-            dispatcher: $this->passing(),
+            dispatcher: $this->recording(),
             changelog: $this->createStub(EntityChangelogService::class),
         );
         foreach ([$conn, $this->reader, $this->writer] as $observable) {
             $observable->setLogger(new NullLogger());
             $observable->setTracer(new NoopTracer());
         }
+    }
+
+    /** A dispatcher without listeners that keeps what it dispatches. */
+    private function recording(): EventDispatcherInterface
+    {
+        $dispatcher = $this->createStub(EventDispatcherInterface::class);
+        $dispatcher->method('dispatch')->willReturnCallback(function (object $event): object {
+            $this->dispatched[] = $event;
+            return $event;
+        });
+        return $dispatcher;
     }
 
     /** A dispatcher without listeners: returns every event as it is. */
@@ -97,7 +115,7 @@ final class MessageRestControllersUnitTest extends TestCase
             $args[] = $this->createConfiguredStub((string) $parent->getType(), ['checkVisibility' => true]);
         }
         $visibility = new MessageVisibilityService(...$args);
-        $gateway = str_ends_with($type, 'ListUsecase') || str_ends_with($type, 'RetrieveUsecase') ? $this->reader : $this->writer;
+        $gateway = str_ends_with($type, 'ListUsecase') || str_ends_with($type, 'RetrieveUsecase') || str_ends_with($type, 'HistoryUsecase') ? $this->reader : $this->writer;
         $args = [$dispatcher, $visibility, $gateway];
         foreach (array_slice((new \ReflectionMethod($type, '__construct'))->getParameters(), 3) as $extra) {
             $args[] = $this->dependency((string) $extra->getType());
@@ -116,6 +134,11 @@ final class MessageRestControllersUnitTest extends TestCase
             str_ends_with($type, '\\PasswordHasher') => new PasswordHasher(),
             str_ends_with($type, '\\ReversibleSecretStorage') => new KeyRingSecretStorage(['k1' => 'key-of-the-tests'], 'k1'),
             str_ends_with($type, '\\Context') => $this->createConfiguredStub($type, ['getIdentity' => $this->createConfiguredStub(Identity::class, ['getUid' => 'tester', 'getTenant' => 'tenant-of-the-tests'])]),
+            // the usecases a usecase builds on (the retrieve of the history) run on the same stack
+            str_ends_with($type, 'Usecase') => $this->usecase($type),
+            str_ends_with($type, '\\AuditReadService') => new AuditReadService($this->pdo),
+            // the audit of the entity writes for real in the history of the same database
+            str_ends_with($type, 'AuditGateway') => new MessageAuditAdapter(new AuditWriteService($this->pdo, new AuditContext(), null)),
             default => $this->createStub($type),
         };
     }
@@ -297,6 +320,7 @@ final class MessageRestControllersUnitTest extends TestCase
         ));
         $body = $this->retrieved($stored->uid());
         $this->writer->delete($stored);
+        $body['uid'] = '01890a5d-ac96-774b-bcce-b302099a8057';
 
         // @Act
         $response = $this->call(MessageCreateController::class, 'create', $this->request([], $body));
@@ -304,7 +328,7 @@ final class MessageRestControllersUnitTest extends TestCase
         // @Assert
         $this->assertSame(201, $response->getStatusCode());
         $this->assertSame(1, $this->writer->count());
-        $this->assertEquals($stored->uid(), json_decode((string) $response->getBody(), true)['uid']);
+        $this->assertEquals('01890a5d-ac96-774b-bcce-b302099a8057', json_decode((string) $response->getBody(), true)['uid']);
     }
 
     public function test_update_accepts_what_retrieve_answers(): void
@@ -331,6 +355,41 @@ final class MessageRestControllersUnitTest extends TestCase
         $this->assertSame(200, $response->getStatusCode());
         $this->assertSameEntity($body, $this->retrieved($stored->uid()));
         $this->assertEquals(($stored->getVersion() ?? 0) + 1, json_decode((string) $response->getBody(), true)['version']);
+    }
+
+    /** The history answers the page; an update of it can be previewed and restored through the api. */
+    public function test_history_answers_the_page_and_restores(): void
+    {
+        // @Arrange
+        $stored = $this->writer->create(new Message(
+            uid: 'one',
+            target: 'one',
+            tenant: new TenantRef('one'),
+            urgent: true,
+            content: 'one',
+            retries: 1,
+            createdAt: (new \DateTimeImmutable('1980-08-20T14:32:45.123Z')),
+            sendAt: (new \DateTimeImmutable('1980-08-20T14:32:45.123Z')),
+            lockAt: (new \DateTimeImmutable('1980-08-20T14:32:45.123Z')),
+            version: 1,
+        ));
+        $this->call(MessageUpdateController::class, 'update', $this->request([], $this->retrieved($stored->uid())), ['uid' => $stored->uid()]);
+
+        // @Act
+        $response = $this->call(MessageHistoryController::class, 'history', $this->request(['limit' => '5']), ['uid' => $stored->uid()]);
+
+        // @Assert
+        $this->assertSame(200, $response->getStatusCode());
+        $page = json_decode((string) $response->getBody(), true);
+        $this->assertCount(1, $page['content']);
+        $this->assertFalse($page['hasNext']);
+        $entry = $page['content'][0]['id'];
+        $preview = $this->call(MessageHistoryController::class, 'preview', $this->request(), ['uid' => $stored->uid(), 'entryId' => $entry]);
+        $this->assertSame(200, $preview->getStatusCode());
+        $plan = json_decode((string) $preview->getBody(), true);
+        $this->assertTrue($plan['restorable']);
+        $restore = $this->call(MessageHistoryController::class, 'restore', $this->request([], ['version' => $plan['version']]), ['uid' => $stored->uid(), 'entryId' => $entry]);
+        $this->assertSame(200, $restore->getStatusCode());
     }
 
     public function test_delete_answers_no_content(): void

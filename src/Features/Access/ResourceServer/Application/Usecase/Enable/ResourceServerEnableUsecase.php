@@ -10,6 +10,7 @@ use Throwable;
 use Civi\Lughauth\Shared\Security\Allow;
 use Civi\Lughauth\Shared\Exception\UnauthorizedException;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
+use Civi\Lughauth\Features\Access\ResourceServer\Domain\Gateway\ResourceServerAuditGateway;
 use Civi\Lughauth\Features\Access\ResourceServer\Domain\ResourceServerRef;
 use Civi\Lughauth\Features\Access\ResourceServer\Application\Service\Visibility\ResourceServerVisibilityService;
 use Civi\Lughauth\Features\Access\ResourceServer\Domain\Gateway\ResourceServerCommandRepositoryGateway;
@@ -25,6 +26,7 @@ class ResourceServerEnableUsecase
         private readonly EventDispatcherInterface $dispatcher,
         private readonly ResourceServerVisibilityService $visibility,
         private readonly ResourceServerCommandRepositoryGateway $writer,
+        private readonly ResourceServerAuditGateway $audit,
     ) {
     }
 
@@ -58,6 +60,7 @@ class ResourceServerEnableUsecase
             $this->dispatcher->dispatch(new ResourceServerEnableCheck($original));
             $modified = $original->enable();
             $result = $this->writer->update($original, $modified);
+            $this->audit->updated('enable', $result, $original);
             $output = $this->visibility->copyWithHidden($this->visibility->prepareVisibleData($result));
             return new ResourceServerEnableResult($output);
         } catch (Throwable $ex) {

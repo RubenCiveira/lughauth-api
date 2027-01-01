@@ -22,6 +22,9 @@ class ManageDefaults
     /** The name of the action. */
     public const string ACTION = 'manage';
 
+    /** The history of the records works as manage (docs/specs/general/auditoria/README.md). */
+    public const string HISTORY = 'history';
+
     public function __construct(private readonly bool $dev)
     {
     }
@@ -32,12 +35,13 @@ class ManageDefaults
     }
 
     /**
-     * Whether the decision is the manage of the platform administrator on dev, granted without the rbac.
+     * Whether the decision is the manage (or the history) of the platform administrator on dev, granted without
+     * the rbac.
      */
     public function grants(AllowDecision $decision, Identity $identity): bool
     {
         return $this->dev
-            && self::ACTION === $decision->actionName()
+            && in_array($decision->actionName(), [self::ACTION, self::HISTORY], true)
             && $identity->hasRole('admin')
             && $identity->hasScope('platform:global_access');
     }

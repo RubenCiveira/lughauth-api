@@ -18,6 +18,10 @@ use Civi\Lughauth\Shared\Security\Identity;
 use Civi\Lughauth\Shared\Security\SecretDigester;
 use Civi\Lughauth\Shared\Security\PasswordHasher;
 use Civi\Lughauth\Shared\Security\KeyRingSecretStorage;
+use Civi\Lughauth\Shared\Infrastructure\Audit\AuditReadService;
+use Civi\Lughauth\Shared\Infrastructure\Audit\AuditWriteService;
+use Civi\Lughauth\Shared\Infrastructure\Audit\AuditContext;
+use Civi\Lughauth\Features\Template\TemplateVariable\Infrastructure\Driven\TemplateVariableAuditAdapter;
 use PHPUnit\Framework\TestCase;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use Civi\Lughauth\Features\Template\TemplateVariable\Domain\TemplateVariable;
@@ -25,6 +29,7 @@ use Civi\Lughauth\Features\Template\TemplateVariable\Domain\Gateway\TemplateVari
 use Civi\Lughauth\Features\Template\TemplateVariable\Domain\Gateway\TemplateVariableCursor;
 use Civi\Lughauth\Shared\Exception\UnauthorizedException;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
+use Civi\Lughauth\Shared\Exception\ConstraintException;
 use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
 use Civi\Lughauth\Features\Template\TemplateVariable\Application\Usecase\Create\TemplateVariableCreateUsecase;
 use Civi\Lughauth\Features\Template\TemplateVariable\Application\Usecase\Create\TemplateVariableCreateParams;
@@ -33,6 +38,13 @@ use Civi\Lughauth\Features\Template\TemplateVariable\Application\Usecase\Update\
 use Civi\Lughauth\Features\Template\TemplateVariable\Application\Usecase\Update\TemplateVariableUpdateParams;
 use Civi\Lughauth\Features\Template\TemplateVariable\Application\Usecase\Delete\TemplateVariableDeleteUsecase;
 use Civi\Lughauth\Features\Template\TemplateVariable\Application\Usecase\List\TemplateVariableListUsecase;
+use Civi\Lughauth\Features\Template\TemplateVariable\Application\Usecase\History\TemplateVariableHistoryUsecase;
+use Civi\Lughauth\Features\Template\TemplateVariable\Domain\Gateway\TemplateVariableAuditGateway;
+use Civi\Lughauth\Shared\Audit\HistoryQuery;
+use Civi\Lughauth\Features\Template\TemplateVariable\Application\Usecase\Create\TemplateVariableRecoverUsecase;
+use Civi\Lughauth\Shared\Audit\RecoverRequest;
+use Civi\Lughauth\Shared\Audit\RecoverProblem;
+use Civi\Lughauth\Shared\Audit\RecoverStopped;
 use Civi\Lughauth\Features\Template\TemplateVariable\Application\Usecase\Enable\TemplateVariableEnableUsecase;
 use Civi\Lughauth\Features\Template\TemplateVariable\Application\Usecase\Disable\TemplateVariableDisableUsecase;
 
@@ -42,6 +54,8 @@ final class TemplateVariableCrudUsecasesUnitTest extends TestCase
     private PDO $pdo;
     private TemplateVariableQueryRepositoryAdapter $reader;
     private TemplateVariableCommandRepositoryAdapter $writer;
+    /** @var list<object> The events that the writer dispatched */
+    private array $dispatched = [];
 
     protected function setUp(): void
     {
@@ -52,13 +66,24 @@ final class TemplateVariableCrudUsecasesUnitTest extends TestCase
         );
         $this->writer = new TemplateVariableCommandRepositoryAdapter(
             conn: $conn,
-            dispatcher: $this->passing(),
+            dispatcher: $this->recording(),
             changelog: $this->createStub(EntityChangelogService::class),
         );
         foreach ([$conn, $this->reader, $this->writer] as $observable) {
             $observable->setLogger(new NullLogger());
             $observable->setTracer(new NoopTracer());
         }
+    }
+
+    /** A dispatcher without listeners that keeps what it dispatches. */
+    private function recording(): EventDispatcherInterface
+    {
+        $dispatcher = $this->createStub(EventDispatcherInterface::class);
+        $dispatcher->method('dispatch')->willReturnCallback(function (object $event): object {
+            $this->dispatched[] = $event;
+            return $event;
+        });
+        return $dispatcher;
     }
 
     /** A dispatcher without listeners: returns every event as it is. */
@@ -98,7 +123,7 @@ final class TemplateVariableCrudUsecasesUnitTest extends TestCase
             $args[] = $this->createConfiguredStub((string) $parent->getType(), ['checkVisibility' => true]);
         }
         $visibility = new TemplateVariableVisibilityService(...$args);
-        $gateway = str_ends_with($type, 'ListUsecase') || str_ends_with($type, 'RetrieveUsecase') ? $this->reader : $this->writer;
+        $gateway = str_ends_with($type, 'ListUsecase') || str_ends_with($type, 'RetrieveUsecase') || str_ends_with($type, 'HistoryUsecase') ? $this->reader : $this->writer;
         $args = [$dispatcher, $visibility, $gateway];
         foreach (array_slice((new \ReflectionMethod($type, '__construct'))->getParameters(), 3) as $extra) {
             $args[] = $this->dependency((string) $extra->getType());
@@ -117,6 +142,11 @@ final class TemplateVariableCrudUsecasesUnitTest extends TestCase
             str_ends_with($type, '\\PasswordHasher') => new PasswordHasher(),
             str_ends_with($type, '\\ReversibleSecretStorage') => new KeyRingSecretStorage(['k1' => 'key-of-the-tests'], 'k1'),
             str_ends_with($type, '\\Context') => $this->createConfiguredStub($type, ['getIdentity' => $this->createConfiguredStub(Identity::class, ['getUid' => 'tester', 'getTenant' => 'tenant-of-the-tests'])]),
+            // the usecases a usecase builds on (the retrieve of the history) run on the same stack
+            str_ends_with($type, 'Usecase') => $this->usecase($type),
+            str_ends_with($type, '\\AuditReadService') => new AuditReadService($this->pdo),
+            // the audit of the entity writes for real in the history of the same database
+            str_ends_with($type, 'AuditGateway') => new TemplateVariableAuditAdapter(new AuditWriteService($this->pdo, new AuditContext(), null)),
             default => $this->createStub($type),
         };
     }
@@ -133,7 +163,7 @@ final class TemplateVariableCrudUsecasesUnitTest extends TestCase
             value: 'one',
             enabled: true,
             version: 1,
-        ))->toAttributes()));
+        ))->toAttributes()))->uid('01890a5d-ac96-774b-bcce-b302099a8057');
 
         // @Act
         $result = $usecase->create($params);
@@ -142,6 +172,31 @@ final class TemplateVariableCrudUsecasesUnitTest extends TestCase
         $this->assertNotNull($result->getUid());
         $this->assertSame(1, $this->writer->count());
         $this->assertNotNull($this->writer->retrieveForUpdate(new TemplateVariableFilter(uids: [$result->getUid()])));
+    }
+
+    public function test_create_rejects_a_key_that_is_not_v7(): void
+    {
+        // @Arrange
+        $usecase = $this->usecase(TemplateVariableCreateUsecase::class);
+        $params = (new TemplateVariableCreateParams((new TemplateVariable(
+            uid: 'one',
+            code: 'one',
+            tenant: new TenantRef('one'),
+            type: 'one',
+            value: 'one',
+            enabled: true,
+            version: 1,
+        ))->toAttributes()))->uid('550e8400-e29b-41d4-a716-446655440000');
+
+        // @Act
+        try {
+            $usecase->create($params);
+            $this->fail('A key that is not a UUID v7 must be rejected');
+        } catch (ConstraintException $ex) {
+            // @Assert
+            $this->assertTrue($ex->includeViolationCode('uuid-v7'));
+        }
+        $this->assertSame(0, $this->writer->count());
     }
 
     public function test_create_not_allowed_is_rejected(): void
@@ -406,6 +461,208 @@ final class TemplateVariableCrudUsecasesUnitTest extends TestCase
 
         // @Act
         $usecase->list(new TemplateVariableFilter());
+    }
+
+    public function test_history_reads_the_changes_of_the_entity(): void
+    {
+        // @Arrange
+        $stored = $this->writer->create(new TemplateVariable(
+            uid: 'one',
+            code: 'one',
+            tenant: new TenantRef('one'),
+            type: 'one',
+            value: 'one',
+            enabled: true,
+            version: 1,
+        ));
+        $this->dependency(TemplateVariableAuditGateway::class)->created('create', $stored);
+        $usecase = $this->usecase(TemplateVariableHistoryUsecase::class);
+
+        // @Act
+        $page = $usecase->history($stored->uid(), new HistoryQuery());
+
+        // @Assert
+        $this->assertCount(1, $page->content);
+        $this->assertSame('create', $page->content[0]->operation);
+        $this->assertFalse($page->content[0]->restorable);
+        $this->assertFalse($page->hasNext());
+    }
+
+    public function test_history_of_a_missing_entity_is_not_found(): void
+    {
+        // @Arrange
+        $usecase = $this->usecase(TemplateVariableHistoryUsecase::class);
+
+        // @Assert
+        $this->expectException(NotFoundException::class);
+
+        // @Act
+        $usecase->history('missing', new HistoryQuery());
+    }
+
+    public function test_history_not_allowed_is_rejected(): void
+    {
+        // @Arrange
+        $stored = $this->writer->create(new TemplateVariable(
+            uid: 'one',
+            code: 'one',
+            tenant: new TenantRef('one'),
+            type: 'one',
+            value: 'one',
+            enabled: true,
+            version: 1,
+        ));
+        $usecase = $this->usecase(TemplateVariableHistoryUsecase::class, $this->denying());
+
+        // @Assert
+        $this->expectException(UnauthorizedException::class);
+
+        // @Act
+        $usecase->history($stored->uid(), new HistoryQuery());
+    }
+
+    public function test_history_restores_a_version_as_an_update(): void
+    {
+        // @Arrange
+        $stored = $this->writer->create(new TemplateVariable(
+            uid: 'one',
+            code: 'one',
+            tenant: new TenantRef('one'),
+            type: 'one',
+            value: 'one',
+            enabled: true,
+            version: 1,
+        ));
+        $update = $this->usecase(TemplateVariableUpdateUsecase::class);
+        $update->update($stored->uid(), (new TemplateVariableUpdateParams((new TemplateVariable(
+            uid: 'other',
+            code: 'other',
+            tenant: new TenantRef('other'),
+            type: 'other',
+            value: 'other',
+            enabled: false,
+            version: 2,
+        ))->toAttributes()))->unsetUid()->unsetVersion());
+        $update->update($stored->uid(), (new TemplateVariableUpdateParams((new TemplateVariable(
+            uid: 'one',
+            code: 'one',
+            tenant: new TenantRef('one'),
+            type: 'one',
+            value: 'one',
+            enabled: true,
+            version: 1,
+        ))->toAttributes()))->unsetUid()->unsetVersion());
+        $usecase = $this->usecase(TemplateVariableHistoryUsecase::class);
+        $entries = $usecase->history($stored->uid(), new HistoryQuery())->content;
+        $first = $entries[count($entries) - 1];
+
+        // @Act
+        $preview = $usecase->preview($stored->uid(), $first->id);
+        $restored = $usecase->restore($stored->uid(), $first->id, $preview->version);
+
+        // @Assert
+        $this->assertTrue($preview->restorable);
+        $this->assertEquals($preview, $restored);
+        $latest = $usecase->history($stored->uid(), new HistoryQuery(limit: 1))->content;
+        $this->assertSame($preview->changes ? 'restore-version' : 'update', $latest[0]->usecase);
+        $again = $usecase->preview($stored->uid(), $first->id);
+        $this->assertSame([], $again->changes);
+    }
+
+    public function test_history_restore_of_an_entry_of_other_record_is_not_found(): void
+    {
+        // @Arrange
+        $stored = $this->writer->create(new TemplateVariable(
+            uid: 'one',
+            code: 'one',
+            tenant: new TenantRef('one'),
+            type: 'one',
+            value: 'one',
+            enabled: true,
+            version: 1,
+        ));
+        $usecase = $this->usecase(TemplateVariableHistoryUsecase::class);
+
+        // @Act
+        $preview = $usecase->preview($stored->uid(), 'missing');
+
+        // @Assert
+        $this->assertFalse($preview->restorable);
+        $this->expectException(NotFoundException::class);
+        $usecase->restore($stored->uid(), 'missing', $preview->version);
+    }
+
+    private function recoverUsecase(): TemplateVariableRecoverUsecase
+    {
+        $args = [$this->passing(), $this->writer];
+        foreach (array_slice((new \ReflectionMethod(TemplateVariableRecoverUsecase::class, '__construct'))->getParameters(), 2) as $extra) {
+            $args[] = $this->dependency((string) $extra->getType());
+        }
+        $usecase = new TemplateVariableRecoverUsecase(...$args);
+        $usecase->setLogger(new NullLogger());
+        $usecase->setTracer(new NoopTracer());
+        return $usecase;
+    }
+
+    public function test_recover_brings_back_a_deleted_entity_with_its_id(): void
+    {
+        // @Arrange
+        $stored = $this->writer->create(new TemplateVariable(
+            uid: 'one',
+            code: 'one',
+            tenant: new TenantRef('one'),
+            type: 'one',
+            value: 'one',
+            enabled: true,
+            version: 1,
+        ));
+        $snapshot = $this->dependency(TemplateVariableAuditGateway::class)->current($stored);
+        $this->writer->delete($stored);
+        $request = new RecoverRequest('template-variable', $stored->uid(), 'entry-of-the-delete', $snapshot, 4, []);
+        $usecase = $this->recoverUsecase();
+        $this->dispatched = [];
+
+        // @Act
+        $checked = $usecase->check($request);
+        $recovered = $usecase->recover($request);
+
+        // @Assert
+        $this->assertSame([], $checked->problems);
+        $this->assertTrue($recovered->recovered);
+        $this->assertSame(5, $recovered->version);
+        $this->assertNotNull($this->writer->retrieveForUpdate(new TemplateVariableFilter(uids: [$stored->uid()])));
+        $again = $usecase->check($request);
+        $this->assertSame([RecoverProblem::EXISTS], array_map(static fn (RecoverProblem $p): string => $p->reason, $again->problems));
+        $this->assertCount(1, $this->dispatched, 'A recovery is a create for the listeners');
+        $this->assertStringEndsWith('CreateEvent', $this->dispatched[0]::class);
+    }
+
+    public function test_recover_dry_run_dispatches_no_event(): void
+    {
+        // @Arrange
+        $stored = $this->writer->create(new TemplateVariable(
+            uid: 'one',
+            code: 'one',
+            tenant: new TenantRef('one'),
+            type: 'one',
+            value: 'one',
+            enabled: true,
+            version: 1,
+        ));
+        $snapshot = $this->dependency(TemplateVariableAuditGateway::class)->current($stored);
+        $this->writer->delete($stored);
+        $usecase = $this->recoverUsecase();
+        $this->dispatched = [];
+
+        // @Act
+        try {
+            $usecase->recover(new RecoverRequest('template-variable', $stored->uid(), 'entry-of-the-delete', $snapshot, 4, [], null, true));
+            $this->fail('A dry run ends with RecoverStopped');
+        } catch (RecoverStopped $stopped) {
+            // @Assert
+            $this->assertTrue($stopped->plan->dryRun);
+        }
+        $this->assertSame([], $this->dispatched, 'A dry run is undone: nobody hears of it');
     }
 
     public function test_enable_modifies_the_entity(): void

@@ -11,6 +11,7 @@ use Civi\Lughauth\Shared\Security\Allow;
 use Civi\Lughauth\Shared\Exception\UnauthorizedException;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
 use Civi\Lughauth\Features\Identity\TenantLoginProvider\Domain\TenantLoginProviderRef;
+use Civi\Lughauth\Features\Identity\TenantLoginProvider\Domain\Gateway\TenantLoginProviderAuditGateway;
 use Civi\Lughauth\Features\Identity\TenantLoginProvider\Application\Service\Visibility\TenantLoginProviderVisibilityService;
 use Civi\Lughauth\Features\Identity\TenantLoginProvider\Domain\Gateway\TenantLoginProviderCommandRepositoryGateway;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
@@ -27,6 +28,7 @@ class TenantLoginProviderUpdateUsecase
         private readonly EventDispatcherInterface $dispatcher,
         private readonly TenantLoginProviderVisibilityService $visibility,
         private readonly TenantLoginProviderCommandRepositoryGateway $writer,
+        private readonly TenantLoginProviderAuditGateway $audit,
     ) {
     }
 
@@ -72,12 +74,30 @@ class TenantLoginProviderUpdateUsecase
     }
 
     /**
+     * Go back to a version of the history: an update (permission, visibility, check, enrich, field rules and
+     * optimistic lock) that the history records as the usecase restore-version.
+     */
+    public function restore(string $uid, TenantLoginProviderUpdateParams $params): TenantLoginProviderUpdateResult
+    {
+        $this->logDebug("Run restore of a version for Tenant login provider");
+        $span = $this->startSpan("Run restore of a version for Tenant login provider");
+        try {
+            return $this->change($uid, fn () => $params, 'restore-version');
+        } catch (Throwable $ex) {
+            $span->recordException($ex);
+            throw $ex;
+        } finally {
+            $span->end();
+        }
+    }
+
+    /**
      * The only path of a change: the update and each item of a bulk edit go through it. `$paramsOf` gives the
      * values to save from the reference and the stored item.
      *
      * @param callable(TenantLoginProviderRef, mixed): TenantLoginProviderUpdateParams $paramsOf
      */
-    private function change(string $uid, callable $paramsOf): TenantLoginProviderUpdateResult
+    private function change(string $uid, callable $paramsOf, string $usecase = 'update'): TenantLoginProviderUpdateResult
     {
         $ref = new TenantLoginProviderRef($uid);
         $allow = $this->allowUpdate($ref);
@@ -93,6 +113,7 @@ class TenantLoginProviderUpdateUsecase
         $enriched = $this->dispatcher->dispatch(new TenantLoginProviderUpdateEnrich($params, $original, $attributes));
         $modified = $original->update($enriched->getEnrichedAttributes());
         $result = $this->writer->update($original, $modified);
+        $this->audit->updated($usecase, $result, $original);
         $output = $this->visibility->copyWithHidden($this->visibility->prepareVisibleData($result));
         return new TenantLoginProviderUpdateResult($output);
     }

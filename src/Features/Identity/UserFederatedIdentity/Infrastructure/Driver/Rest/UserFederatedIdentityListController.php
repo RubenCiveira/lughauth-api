@@ -88,6 +88,48 @@ class UserFederatedIdentityListController
             $span->end();
         }
     }
+    /** How many visible items match the filters of the list: an operation on all the items of the filter shows it. */
+    #[OA\Get(
+        path: "/api/identity/user-federated-identities/~/count",
+        tags: ["User federated identity"],
+        description:"Count",
+        responses: [
+        new OA\Response(response: 200, description: "Ok", content: new OA\JsonContent(type: "object", ref:"#/components/schemas/CountResult")),
+        new OA\Response(response: 403, description: "Not allowed"),
+    ]
+    )
+    ]
+    public function count(ServerRequestInterface $request, ResponseInterface $response, array $args): ResponseInterface
+    {
+        $this->logDebug("Count User federated identity");
+        $span = $this->startSpan("Count User federated identity");
+        try {
+            $params = $request->getQueryParams();
+            $uids = $this->pageLimit->uids(isset($params['uids']) ? (string) $params['uids'] : null);
+            if ($uids === false) {
+                $response->getBody()->write('{"error":"too_many_uids"}');
+                return $response->withStatus(400)->withHeader('Content-Type', 'application/json');
+            }
+            $filter = new UserFederatedIdentityFilter(
+                uids: isset($params['uid']) ? [$params['uid']] : $uids,
+                search: $params['search'] ?? null,
+                subject: $params['subject'] ?? null,
+                user: isset($params['user']) ? new UserRef($params['user']) : null,
+                users: isset($params['users']) ? explode(",", $params['users']) : null,
+                loginProvider: isset($params['login-provider']) ? new TenantLoginProviderRef($params['login-provider']) : null,
+                loginProviders: isset($params['login-providers']) ? explode(",", $params['login-providers']) : null,
+            );
+            $encoded = json_encode(['count' => $this->listUsecase->count($filter)]);
+            $response->getBody()->write($encoded === false ? '' : $encoded);
+            return $response->withStatus(200)
+              ->withHeader('Content-Type', 'application/json');
+        } catch (Throwable $ex) {
+            $span->recordException($ex);
+            throw $ex;
+        } finally {
+            $span->end();
+        }
+    }
     private function extractOrder(array $order): array
     {
         $this->logDebug("Extract order for User federated identity");

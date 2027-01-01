@@ -11,6 +11,7 @@ use Civi\Lughauth\Shared\Security\Allow;
 use Civi\Lughauth\Shared\Exception\UnauthorizedException;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
 use Civi\Lughauth\Features\Access\DcrInitialAccessToken\Domain\DcrInitialAccessTokenRef;
+use Civi\Lughauth\Features\Access\DcrInitialAccessToken\Domain\Gateway\DcrInitialAccessTokenAuditGateway;
 use Civi\Lughauth\Features\Access\DcrInitialAccessToken\Application\Service\Visibility\DcrInitialAccessTokenVisibilityService;
 use Civi\Lughauth\Features\Access\DcrInitialAccessToken\Domain\Gateway\DcrInitialAccessTokenCommandRepositoryGateway;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
@@ -27,6 +28,7 @@ class DcrInitialAccessTokenUpdateUsecase
         private readonly EventDispatcherInterface $dispatcher,
         private readonly DcrInitialAccessTokenVisibilityService $visibility,
         private readonly DcrInitialAccessTokenCommandRepositoryGateway $writer,
+        private readonly DcrInitialAccessTokenAuditGateway $audit,
     ) {
     }
 
@@ -72,12 +74,30 @@ class DcrInitialAccessTokenUpdateUsecase
     }
 
     /**
+     * Go back to a version of the history: an update (permission, visibility, check, enrich, field rules and
+     * optimistic lock) that the history records as the usecase restore-version.
+     */
+    public function restore(string $uid, DcrInitialAccessTokenUpdateParams $params): DcrInitialAccessTokenUpdateResult
+    {
+        $this->logDebug("Run restore of a version for Dcr initial access token");
+        $span = $this->startSpan("Run restore of a version for Dcr initial access token");
+        try {
+            return $this->change($uid, fn () => $params, 'restore-version');
+        } catch (Throwable $ex) {
+            $span->recordException($ex);
+            throw $ex;
+        } finally {
+            $span->end();
+        }
+    }
+
+    /**
      * The only path of a change: the update and each item of a bulk edit go through it. `$paramsOf` gives the
      * values to save from the reference and the stored item.
      *
      * @param callable(DcrInitialAccessTokenRef, mixed): DcrInitialAccessTokenUpdateParams $paramsOf
      */
-    private function change(string $uid, callable $paramsOf): DcrInitialAccessTokenUpdateResult
+    private function change(string $uid, callable $paramsOf, string $usecase = 'update'): DcrInitialAccessTokenUpdateResult
     {
         $ref = new DcrInitialAccessTokenRef($uid);
         $allow = $this->allowUpdate($ref);
@@ -93,6 +113,7 @@ class DcrInitialAccessTokenUpdateUsecase
         $enriched = $this->dispatcher->dispatch(new DcrInitialAccessTokenUpdateEnrich($params, $original, $attributes));
         $modified = $original->update($enriched->getEnrichedAttributes());
         $result = $this->writer->update($original, $modified);
+        $this->audit->updated($usecase, $result, $original);
         $output = $this->visibility->copyWithHidden($this->visibility->prepareVisibleData($result));
         return new DcrInitialAccessTokenUpdateResult($output);
     }

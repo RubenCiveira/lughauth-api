@@ -5,30 +5,41 @@ declare(strict_types=1);
 
 use PHPUnit\Framework\TestCase;
 use Civi\Lughauth\Shared\Infrastructure\Audit\AuditContext;
-use Civi\Lughauth\Shared\Infrastructure\Audit\AuditChange;
 
 final class AuditContextUnitTest extends TestCase
 {
-    public function testActionAndChangesLifecycle(): void
+    public function testTheActionIsTheOneOfTheRequest(): void
     {
         $context = new AuditContext();
-        $this->assertFalse($context->hasAction());
-        $this->assertNull($context->getActionId());
+        $context->begin('0B8A8D1E-5B62-4C39-9A4C-1F2E3D4C5B6A');
 
-        $context->setActionId('action-1');
-        $this->assertTrue($context->hasAction());
-        $this->assertSame('action-1', $context->getActionId());
+        $this->assertSame('0b8a8d1e-5b62-4c39-9a4c-1f2e3d4c5b6a', $context->actionId());
+        $this->assertSame($context->actionId(), $context->actionId());
+    }
 
-        $change = new AuditChange('action-1', 'User', '1', 'update', ['name' => 'A']);
-        $context->addChange($change);
-        $changes = $context->consumeChanges();
+    public function testARequestIdThatIsNoUuidGivesTheUuidJavaDerives(): void
+    {
+        // UUID.nameUUIDFromBytes("request".getBytes(UTF_8))
+        $this->assertSame('10573b87-3d2f-35a3-a5d5-58a45e328e47', AuditContext::actionIdOf('request'));
+    }
 
-        $this->assertCount(1, $changes);
-        $this->assertSame($change, $changes[0]);
-        $this->assertSame([], $context->consumeChanges());
+    public function testWithoutRequestTheActionIsRandomAndKeptUntilReset(): void
+    {
+        $context = new AuditContext();
+        $first = $context->actionId();
 
+        $this->assertMatchesRegularExpression('/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/', $first);
+        $this->assertSame($first, $context->actionId());
         $context->reset();
-        $this->assertFalse($context->hasAction());
-        $this->assertNull($context->getActionId());
+        $this->assertNotSame($first, $context->actionId());
+    }
+
+    public function testTheChannelSaysWhoActs(): void
+    {
+        $this->assertSame('batch', (new AuditContext())->getChannel());
+        $this->assertSame('system', AuditContext::actorTypeOf('batch'));
+        $this->assertSame('system', AuditContext::actorTypeOf('sync'));
+        $this->assertSame('user', AuditContext::actorTypeOf('rest'));
+        $this->assertSame('user', AuditContext::actorTypeOf(AuditContext::MANAGEMENT));
     }
 }

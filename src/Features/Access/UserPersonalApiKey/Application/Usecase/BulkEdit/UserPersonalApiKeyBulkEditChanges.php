@@ -13,6 +13,7 @@ use Civi\Lughauth\Shared\Value\Validation\ConstraintFailList;
 use Civi\Lughauth\Features\Identity\User\Domain\UserRef;
 use Civi\Lughauth\Features\Access\UserPersonalApiKey\Domain\ValueObject\UserPersonalApiKeyNameVO;
 use Civi\Lughauth\Features\Access\UserPersonalApiKey\Domain\ValueObject\UserPersonalApiKeyScopesVO;
+use Civi\Lughauth\Features\Access\UserPersonalApiKey\Domain\ValueObject\UserPersonalApiKeyExpiresAtVO;
 
 /**
  * The changes of a bulk edit of UserPersonalApiKey: the fields, in the order they are applied, and the
@@ -25,11 +26,14 @@ final class UserPersonalApiKeyBulkEditChanges
       'user' => ['set'],
       'name' => ['replace', 'prefix', 'suffix'],
       'scopes' => ['replace', 'prefix', 'suffix'],
+      'expiresAt' => ['replace', 'clear'],
     ];
     /** The integer fields: multiply rounds them. */
     private const array INTEGERS = [];
     /** The operations computed with the value of the item. */
     private const array COMPUTED = ['prefix', 'suffix', 'add', 'multiply'];
+    /** The many to many lists: their value is a list of references. */
+    private const array LISTS = [];
 
     /**
      * @param array<int, array{field: string, operation: string, value: mixed}> $changes
@@ -158,6 +162,7 @@ final class UserPersonalApiKeyBulkEditChanges
         match ($field) {
             'name' => UserPersonalApiKeyNameVO::tryFrom($value, $errors),
             'scopes' => UserPersonalApiKeyScopesVO::tryFrom($value, $errors),
+            'expiresAt' => UserPersonalApiKeyExpiresAtVO::tryFrom($value, $errors),
             default => null,
         };
     }
@@ -168,6 +173,7 @@ final class UserPersonalApiKeyBulkEditChanges
             'user' => $attributes->user(is_string($value) ? new UserRef($value) : null),
             'name' => $attributes->name(null === $value ? null : UserPersonalApiKeyNameVO::tryFrom($value, $errors)),
             'scopes' => $attributes->scopes(null === $value ? null : UserPersonalApiKeyScopesVO::tryFrom($value, $errors)),
+            'expiresAt' => $attributes->expiresAt(null === $value ? null : UserPersonalApiKeyExpiresAtVO::tryFrom($value, $errors)),
             default => null,
         };
     }

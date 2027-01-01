@@ -18,6 +18,7 @@ use Civi\Lughauth\Features\Template\SnippetAsset\Infrastructure\Driver\Rest\Snip
 use Civi\Lughauth\Features\Template\SnippetAsset\Infrastructure\Driver\Rest\SnippetAssetDisableController;
 use Civi\Lughauth\Features\Template\SnippetAsset\Infrastructure\Driver\Rest\SnippetAssetTempContentUploadController;
 use Civi\Lughauth\Features\Template\SnippetAsset\Infrastructure\Driver\Rest\SnippetAssetBulkEditController;
+use Civi\Lughauth\Features\Template\SnippetAsset\Infrastructure\Driver\Rest\SnippetAssetHistoryController;
 use Civi\Lughauth\Shared\Security\Rbac\Handler;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
 use Civi\Lughauth\Shared\Security\SecurityPlugin;
@@ -39,6 +40,10 @@ use Civi\Lughauth\Features\Template\SnippetAsset\Application\Usecase\Delete\Snip
 use Civi\Lughauth\Features\Template\SnippetAsset\Application\Usecase\UploadContent\SnippetAssetUploadContentAllowDecision;
 use Civi\Lughauth\Features\Template\SnippetAsset\Application\Usecase\Enable\SnippetAssetEnableAllowDecision;
 use Civi\Lughauth\Features\Template\SnippetAsset\Application\Usecase\Disable\SnippetAssetDisableAllowDecision;
+use Civi\Lughauth\Features\Template\SnippetAsset\Domain\Gateway\SnippetAssetAuditGateway;
+use Civi\Lughauth\Features\Template\SnippetAsset\Infrastructure\Driven\SnippetAssetAuditAdapter;
+use Civi\Lughauth\Features\Template\SnippetAsset\Infrastructure\Driven\SnippetAssetAuditStore;
+use Civi\Lughauth\Shared\Infrastructure\Audit\AuditStores;
 
 class SnippetAssetPlugin extends MicroPlugin
 {
@@ -49,6 +54,8 @@ class SnippetAssetPlugin extends MicroPlugin
         $def[SnippetAssetCommandRepositoryGateway::class] = \DI\autowire(SnippetAssetCommandRepositoryAdapter::class);
         // Its manage acl joins the summary of GET /api/me/acl/manage
         $def[ManageAclController::CONTRIBUTORS] = [...($def[ManageAclController::CONTRIBUTORS] ?? []), 'document/snippet-asset' => SnippetAssetAllowController::class];
+        $def[SnippetAssetAuditGateway::class] = \DI\autowire(SnippetAssetAuditAdapter::class);
+        $def[AuditStores::STORES] = [...($def[AuditStores::STORES] ?? []), SnippetAssetAuditStore::class];
         return $def;
     }
     #[Override]
@@ -79,6 +86,7 @@ class SnippetAssetPlugin extends MicroPlugin
             $handler->registerResourceAction("snippet-asset", "manage", "READ");
             $handler->registerResourceAction("snippet-asset", "create", "WRITE");
             $handler->registerResourceAction("snippet-asset", "retrieve", "READ");
+            $handler->registerResourceAction("snippet-asset", "history", "READ");
             $handler->registerResourceAction("snippet-asset", "update", "WRITE");
             $handler->registerResourceAction("snippet-asset", "delete", "WRITE");
             $handler->registerResourceAction("snippet-asset", "enable", "WRITE");
@@ -100,8 +108,12 @@ class SnippetAssetPlugin extends MicroPlugin
     public function setRoutesForSnippetAsset(RouteCollectorProxy $snippetAssetGroup): void
     {
         $snippetAssetGroup->get('', [SnippetAssetListController::class, 'list']);
+        $snippetAssetGroup->get('/~/count', [SnippetAssetListController::class, 'count']);
         $snippetAssetGroup->post('', [SnippetAssetCreateController::class, 'create']);
         $snippetAssetGroup->get('/{uid}', [SnippetAssetRetrieveController::class, 'retrieve']);
+        $snippetAssetGroup->get('/{uid}/history', [SnippetAssetHistoryController::class, 'history']);
+        $snippetAssetGroup->get('/{uid}/history/{entryId}/preview', [SnippetAssetHistoryController::class, 'preview']);
+        $snippetAssetGroup->post('/{uid}/history/{entryId}/restore', [SnippetAssetHistoryController::class, 'restore']);
         $snippetAssetGroup->get('/{uid}/content', [SnippetAssetRetrieveController::class, 'retrieveContent']);
         $snippetAssetGroup->put('/{uid}', [SnippetAssetUpdateController::class, 'update']);
         $snippetAssetGroup->patch('/~/bulk-edit', [SnippetAssetBulkEditController::class, 'bulkEditAllForQuery']);

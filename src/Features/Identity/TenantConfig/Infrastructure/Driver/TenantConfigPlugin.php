@@ -15,6 +15,7 @@ use Civi\Lughauth\Features\Identity\TenantConfig\Infrastructure\Driver\Rest\Tena
 use Civi\Lughauth\Features\Identity\TenantConfig\Infrastructure\Driver\Rest\TenantConfigUpdateController;
 use Civi\Lughauth\Features\Identity\TenantConfig\Infrastructure\Driver\Rest\TenantConfigDeleteController;
 use Civi\Lughauth\Features\Identity\TenantConfig\Infrastructure\Driver\Rest\TenantConfigBulkEditController;
+use Civi\Lughauth\Features\Identity\TenantConfig\Infrastructure\Driver\Rest\TenantConfigHistoryController;
 use Civi\Lughauth\Shared\Security\Rbac\Handler;
 use Civi\Lughauth\Shared\Infrastructure\MicroPlugin;
 use Civi\Lughauth\Shared\Security\SecurityPlugin;
@@ -37,6 +38,10 @@ use Civi\Lughauth\Features\Identity\TenantConfig\Application\Usecase\Update\Tena
 use Civi\Lughauth\Features\Identity\TenantConfig\Application\Usecase\List\TenantConfigListAllowDecision;
 use Civi\Lughauth\Features\Identity\TenantConfig\Application\Usecase\Retrieve\TenantConfigRetrieveAllowDecision;
 use Civi\Lughauth\Features\Identity\TenantConfig\Application\Usecase\Delete\TenantConfigDeleteAllowDecision;
+use Civi\Lughauth\Features\Identity\TenantConfig\Domain\Gateway\TenantConfigAuditGateway;
+use Civi\Lughauth\Features\Identity\TenantConfig\Infrastructure\Driven\TenantConfigAuditAdapter;
+use Civi\Lughauth\Features\Identity\TenantConfig\Infrastructure\Driven\TenantConfigAuditStore;
+use Civi\Lughauth\Shared\Infrastructure\Audit\AuditStores;
 
 class TenantConfigPlugin extends MicroPlugin
 {
@@ -47,6 +52,8 @@ class TenantConfigPlugin extends MicroPlugin
         $def[TenantConfigCommandRepositoryGateway::class] = \DI\autowire(TenantConfigCommandRepositoryAdapter::class);
         // Its manage acl joins the summary of GET /api/me/acl/manage
         $def[ManageAclController::CONTRIBUTORS] = [...($def[ManageAclController::CONTRIBUTORS] ?? []), 'identity/tenants-config' => TenantConfigAllowController::class];
+        $def[TenantConfigAuditGateway::class] = \DI\autowire(TenantConfigAuditAdapter::class);
+        $def[AuditStores::STORES] = [...($def[AuditStores::STORES] ?? []), TenantConfigAuditStore::class];
         return $def;
     }
     #[Override]
@@ -76,6 +83,7 @@ class TenantConfigPlugin extends MicroPlugin
             $handler->registerResourceAction("tenant-config", "manage", "READ");
             $handler->registerResourceAction("tenant-config", "create", "WRITE");
             $handler->registerResourceAction("tenant-config", "retrieve", "READ");
+            $handler->registerResourceAction("tenant-config", "history", "READ");
             $handler->registerResourceAction("tenant-config", "update", "WRITE");
             $handler->registerResourceAction("tenant-config", "delete", "WRITE");
 
@@ -118,8 +126,12 @@ class TenantConfigPlugin extends MicroPlugin
     public function setRoutesForTenantConfig(RouteCollectorProxy $tenantConfigGroup): void
     {
         $tenantConfigGroup->get('', [TenantConfigListController::class, 'list']);
+        $tenantConfigGroup->get('/~/count', [TenantConfigListController::class, 'count']);
         $tenantConfigGroup->post('', [TenantConfigCreateController::class, 'create']);
         $tenantConfigGroup->get('/{uid}', [TenantConfigRetrieveController::class, 'retrieve']);
+        $tenantConfigGroup->get('/{uid}/history', [TenantConfigHistoryController::class, 'history']);
+        $tenantConfigGroup->get('/{uid}/history/{entryId}/preview', [TenantConfigHistoryController::class, 'preview']);
+        $tenantConfigGroup->post('/{uid}/history/{entryId}/restore', [TenantConfigHistoryController::class, 'restore']);
         $tenantConfigGroup->put('/{uid}', [TenantConfigUpdateController::class, 'update']);
         $tenantConfigGroup->patch('/~/bulk-edit', [TenantConfigBulkEditController::class, 'bulkEditAllForQuery']);
         $tenantConfigGroup->get('/~/bulk-edit-status/{uid}', [TenantConfigBulkEditController::class, 'checkBulkEditAllForQueryStatus']);

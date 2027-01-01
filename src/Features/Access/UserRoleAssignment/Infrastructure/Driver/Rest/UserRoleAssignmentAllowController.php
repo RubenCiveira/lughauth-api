@@ -15,6 +15,7 @@ use Civi\Lughauth\Features\Access\UserRoleAssignment\Application\Usecase\List\Us
 use Civi\Lughauth\Features\Access\UserRoleAssignment\Application\Usecase\Update\UserRoleAssignmentUpdateUsecase;
 use Civi\Lughauth\Features\Access\UserRoleAssignment\Application\Usecase\Delete\UserRoleAssignmentDeleteUsecase;
 use Civi\Lughauth\Features\Access\UserRoleAssignment\Application\Usecase\Retrieve\UserRoleAssignmentRetrieveUsecase;
+use Civi\Lughauth\Features\Access\UserRoleAssignment\Application\Usecase\History\UserRoleAssignmentHistoryUsecase;
 use Civi\Lughauth\Shared\Exception\NotFoundException;
 use Civi\Lughauth\Shared\Security\Allow;
 use Civi\Lughauth\Shared\Observability\LoggerAwareTrait;
@@ -31,6 +32,7 @@ class UserRoleAssignmentAllowController
         private readonly UserRoleAssignmentUpdateUsecase $updateUsecase,
         private readonly UserRoleAssignmentDeleteUsecase $deleteUsecase,
         private readonly UserRoleAssignmentRetrieveUsecase $retrieveUsecase,
+        private readonly UserRoleAssignmentHistoryUsecase $historyUsecase,
     ) {
     }
     /**
@@ -105,6 +107,7 @@ class UserRoleAssignmentAllowController
                 $this->updateUsecase->allowUpdate($ref),
               $this->deleteUsecase->allowDelete($ref),
               $this->retrieveUsecase->allowRetrieve($ref),
+              $this->historyUsecase->allowHistory($ref),
               ],
               'fields' => [
                 'noEditables' => $this->updateUsecase->fixedFields($ref),

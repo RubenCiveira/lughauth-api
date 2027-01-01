@@ -6,96 +6,149 @@ declare(strict_types=1);
 namespace Civi\Lughauth\Shared\Infrastructure\Audit;
 
 /**
- * Request-scoped context for collecting audit trail data during a single HTTP request.
+ * The action every change of the current entry point belongs to (docs/specs/general/auditoria/README.md).
  *
- * AuditContext acts as a temporary accumulator for database changes that occur
- * during request processing. The middleware assigns an action ID at the start
- * of each request, and auditable PDO statements register their changes here.
- * At the end of the request, collected changes are persisted to the audit log.
+ * One action per entry point: the audit middleware starts one per request, and a process without request (a
+ * command, a worker) gets one the first time it writes. Its id is the request id when it is a uuid, a uuid derived
+ * from it otherwise, or a random one; so every change of a request (an update, the items of a bulk edit that runs
+ * at its end) goes to the same `_audit_action` row without any other shared state.
  *
- * This class is designed to be registered as a request-scoped singleton in the
- * dependency injection container.
- *
- * @see AuditMiddleware     Sets the action ID and persists collected changes.
- * @see AuditablePdoStatement Registers changes during query execution.
+ * The channel says how the entry point was invoked: rest (a request), batch (a task or a command), sync (a
+ * message), internal or management. Batch and sync act as the system.
  */
 final class AuditContext
 {
-    /** @var string|null The UUID identifying the current audit action. */
+    /** The channel of the recoveries and other operations of management. */
+    public const string MANAGEMENT = 'management';
+
     private ?string $actionId = null;
 
-    /** @var AuditChange[] Accumulated changes during the current request. */
-    private array $changes = [];
+    private ?string $requestId = null;
+
+    private string $channel;
+
+    private ?string $userAgent = null;
+
+    private ?string $method = null;
+
+    private ?string $path = null;
 
     /**
-     * Sets the action ID for the current request context.
-     *
-     * @param string $actionId The UUID identifying this audit action.
-     *
-     * @return void
+     * @param string|null $channel The channel when no request starts the action: batch on the command line, rest
+     *                             otherwise.
      */
-    public function setActionId(string $actionId): void
+    public function __construct(?string $channel = null)
     {
-        $this->actionId = $actionId;
+        $this->channel = $channel ?? (PHP_SAPI === 'cli' ? 'batch' : 'rest');
     }
 
     /**
-     * Returns the current action ID, if set.
+     * Starts the action of an entry point.
      *
-     * @return string|null The action UUID or null if not in an audit context.
+     * @param string|null $requestId The id of the request, if it has one.
+     * @param string      $channel   How it was invoked.
+     * @param string|null $userAgent The client that sent it.
+     * @param string|null $method    The http method.
+     * @param string|null $path      The path requested.
      */
-    public function getActionId(): ?string
-    {
-        return $this->actionId;
+    public function begin(
+        ?string $requestId,
+        string $channel = 'rest',
+        ?string $userAgent = null,
+        ?string $method = null,
+        ?string $path = null
+    ): void {
+        $this->actionId = null;
+        $this->requestId = null === $requestId || '' === trim($requestId) ? null : $requestId;
+        $this->channel = $channel;
+        $this->userAgent = $userAgent;
+        $this->method = $method;
+        $this->path = $path;
     }
 
     /**
-     * Checks whether an audit action context is currently active.
-     *
-     * @return bool True if an action ID has been set.
+     * The id of the action, created the first time it is asked for.
      */
-    public function hasAction(): bool
+    public function actionId(): string
     {
-        return $this->actionId !== null;
+        return $this->actionId ??= self::actionIdOf($this->requestId);
     }
 
     /**
-     * Registers a change to be included in the current audit action.
-     *
-     * @param AuditChange $change The change record to add.
-     *
-     * @return void
+     * The id of the action of a request: the request id when it is a uuid, a uuid derived from it otherwise, and a
+     * random one without request. The derived one is the same as Java's UUID.nameUUIDFromBytes.
      */
-    public function addChange(AuditChange $change): void
+    public static function actionIdOf(?string $requestId): string
     {
-        $this->changes[] = $change;
+        if (null === $requestId || '' === trim($requestId)) {
+            return self::random();
+        }
+        if (1 === preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i', $requestId)) {
+            return strtolower($requestId);
+        }
+        $hash = md5($requestId, true);
+        $hash[6] = chr((ord($hash[6]) & 0x0f) | 0x30);
+        $hash[8] = chr((ord($hash[8]) & 0x3f) | 0x80);
+        return self::format($hash);
+    }
+
+    private static function random(): string
+    {
+        $bytes = random_bytes(16);
+        $bytes[6] = chr((ord($bytes[6]) & 0x0f) | 0x40);
+        $bytes[8] = chr((ord($bytes[8]) & 0x3f) | 0x80);
+        return self::format($bytes);
+    }
+
+    private static function format(string $bytes): string
+    {
+        $hex = bin2hex($bytes);
+        return substr($hex, 0, 8) . '-' . substr($hex, 8, 4) . '-' . substr($hex, 12, 4) . '-'
+            . substr($hex, 16, 4) . '-' . substr($hex, 20, 12);
+    }
+
+    public function getRequestId(): ?string
+    {
+        return $this->requestId;
+    }
+
+    public function getChannel(): string
+    {
+        return $this->channel;
     }
 
     /**
-     * Retrieves and clears all accumulated changes.
-     *
-     * This method is typically called at the end of a request to persist
-     * the collected changes and prepare for the next request.
-     *
-     * @return AuditChange[] The accumulated changes.
+     * Who acts for a channel: the batch and the messages act as the system.
      */
-    public function consumeChanges(): array
+    public static function actorTypeOf(string $channel): string
     {
-        $out = $this->changes;
-        $this->changes = [];
-        return $out;
+        return in_array($channel, ['batch', 'sync'], true) ? 'system' : 'user';
+    }
+
+    public function getUserAgent(): ?string
+    {
+        return $this->userAgent;
+    }
+
+    public function getMethod(): ?string
+    {
+        return $this->method;
+    }
+
+    public function getPath(): ?string
+    {
+        return $this->path;
     }
 
     /**
-     * Resets the context to its initial state.
-     *
-     * Clears both the action ID and any accumulated changes.
-     *
-     * @return void
+     * Forgets the action: the next change starts another one.
      */
     public function reset(): void
     {
         $this->actionId = null;
-        $this->changes = [];
+        $this->requestId = null;
+        $this->userAgent = null;
+        $this->method = null;
+        $this->path = null;
     }
 }
