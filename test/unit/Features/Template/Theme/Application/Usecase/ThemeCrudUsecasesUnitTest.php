@@ -161,6 +161,7 @@ final class ThemeCrudUsecasesUnitTest extends TestCase
             name: 'one',
             isDefault: true,
             enabled: true,
+            embeddedKey: 'one',
             version: 1,
         ))->toAttributes()))->uid('01890a5d-ac96-774b-bcce-b302099a8057');
 
@@ -183,6 +184,7 @@ final class ThemeCrudUsecasesUnitTest extends TestCase
             name: 'one',
             isDefault: true,
             enabled: true,
+            embeddedKey: 'one',
             version: 1,
         ))->toAttributes()))->uid('550e8400-e29b-41d4-a716-446655440000');
 
@@ -212,6 +214,7 @@ final class ThemeCrudUsecasesUnitTest extends TestCase
             name: 'one',
             isDefault: true,
             enabled: true,
+            embeddedKey: 'one',
             version: 1,
         ))->toAttributes())));
     }
@@ -225,6 +228,7 @@ final class ThemeCrudUsecasesUnitTest extends TestCase
             name: 'one',
             isDefault: true,
             enabled: true,
+            embeddedKey: 'one',
             version: 1,
         ));
         $usecase = $this->usecase(ThemeRetrieveUsecase::class);
@@ -258,6 +262,7 @@ final class ThemeCrudUsecasesUnitTest extends TestCase
             name: 'one',
             isDefault: true,
             enabled: true,
+            embeddedKey: 'one',
             version: 1,
         ));
         $usecase = $this->usecase(ThemeRetrieveUsecase::class, $this->denying());
@@ -278,6 +283,7 @@ final class ThemeCrudUsecasesUnitTest extends TestCase
             name: 'one',
             isDefault: true,
             enabled: true,
+            embeddedKey: 'one',
             version: 1,
         ));
         $usecase = $this->usecase(ThemeUpdateUsecase::class);
@@ -289,6 +295,7 @@ final class ThemeCrudUsecasesUnitTest extends TestCase
             name: 'other',
             isDefault: false,
             enabled: false,
+            embeddedKey: 'other',
             version: 2,
         ))->toAttributes()))->unsetUid()->unsetVersion());
 
@@ -313,6 +320,7 @@ final class ThemeCrudUsecasesUnitTest extends TestCase
             name: 'other',
             isDefault: false,
             enabled: false,
+            embeddedKey: 'other',
             version: 2,
         ))->toAttributes()))->unsetUid()->unsetVersion());
     }
@@ -326,6 +334,7 @@ final class ThemeCrudUsecasesUnitTest extends TestCase
             name: 'one',
             isDefault: true,
             enabled: true,
+            embeddedKey: 'one',
             version: 1,
         ));
         $usecase = $this->usecase(ThemeUpdateUsecase::class, $this->denying());
@@ -340,6 +349,7 @@ final class ThemeCrudUsecasesUnitTest extends TestCase
             name: 'other',
             isDefault: false,
             enabled: false,
+            embeddedKey: 'other',
             version: 2,
         ))->toAttributes()))->unsetUid()->unsetVersion());
     }
@@ -353,6 +363,7 @@ final class ThemeCrudUsecasesUnitTest extends TestCase
             name: 'one',
             isDefault: true,
             enabled: true,
+            embeddedKey: 'one',
             version: 1,
         ));
         $this->writer->create(new Theme(
@@ -361,6 +372,7 @@ final class ThemeCrudUsecasesUnitTest extends TestCase
             name: 'other',
             isDefault: false,
             enabled: false,
+            embeddedKey: 'other',
             version: 2,
         ));
         $usecase = $this->usecase(ThemeDeleteUsecase::class);
@@ -394,6 +406,7 @@ final class ThemeCrudUsecasesUnitTest extends TestCase
             name: 'one',
             isDefault: true,
             enabled: true,
+            embeddedKey: 'one',
             version: 1,
         ));
         $usecase = $this->usecase(ThemeDeleteUsecase::class, $this->denying());
@@ -414,6 +427,7 @@ final class ThemeCrudUsecasesUnitTest extends TestCase
             name: 'one',
             isDefault: true,
             enabled: true,
+            embeddedKey: 'one',
             version: 1,
         ));
         $this->writer->create(new Theme(
@@ -422,6 +436,7 @@ final class ThemeCrudUsecasesUnitTest extends TestCase
             name: 'other',
             isDefault: false,
             enabled: false,
+            embeddedKey: 'other',
             version: 2,
         ));
         $usecase = $this->usecase(ThemeListUsecase::class);
@@ -457,6 +472,7 @@ final class ThemeCrudUsecasesUnitTest extends TestCase
             name: 'one',
             isDefault: true,
             enabled: true,
+            embeddedKey: 'one',
             version: 1,
         ));
         $this->dependency(ThemeAuditGateway::class)->created('create', $stored);
@@ -493,6 +509,7 @@ final class ThemeCrudUsecasesUnitTest extends TestCase
             name: 'one',
             isDefault: true,
             enabled: true,
+            embeddedKey: 'one',
             version: 1,
         ));
         $usecase = $this->usecase(ThemeHistoryUsecase::class, $this->denying());
@@ -513,6 +530,7 @@ final class ThemeCrudUsecasesUnitTest extends TestCase
             name: 'one',
             isDefault: true,
             enabled: true,
+            embeddedKey: 'one',
             version: 1,
         ));
         $update = $this->usecase(ThemeUpdateUsecase::class);
@@ -522,6 +540,7 @@ final class ThemeCrudUsecasesUnitTest extends TestCase
             name: 'other',
             isDefault: false,
             enabled: false,
+            embeddedKey: 'other',
             version: 2,
         ))->toAttributes()))->unsetUid()->unsetVersion());
         $update->update($stored->uid(), (new ThemeUpdateParams((new Theme(
@@ -530,6 +549,7 @@ final class ThemeCrudUsecasesUnitTest extends TestCase
             name: 'one',
             isDefault: true,
             enabled: true,
+            embeddedKey: 'one',
             version: 1,
         ))->toAttributes()))->unsetUid()->unsetVersion());
         $usecase = $this->usecase(ThemeHistoryUsecase::class);
@@ -558,6 +578,7 @@ final class ThemeCrudUsecasesUnitTest extends TestCase
             name: 'one',
             isDefault: true,
             enabled: true,
+            embeddedKey: 'one',
             version: 1,
         ));
         $usecase = $this->usecase(ThemeHistoryUsecase::class);
@@ -592,6 +613,7 @@ final class ThemeCrudUsecasesUnitTest extends TestCase
             name: 'one',
             isDefault: true,
             enabled: true,
+            embeddedKey: 'one',
             version: 1,
         ));
         $snapshot = $this->dependency(ThemeAuditGateway::class)->current($stored);
@@ -624,6 +646,7 @@ final class ThemeCrudUsecasesUnitTest extends TestCase
             name: 'one',
             isDefault: true,
             enabled: true,
+            embeddedKey: 'one',
             version: 1,
         ));
         $snapshot = $this->dependency(ThemeAuditGateway::class)->current($stored);
@@ -651,6 +674,7 @@ final class ThemeCrudUsecasesUnitTest extends TestCase
             name: 'one',
             isDefault: true,
             enabled: true,
+            embeddedKey: 'one',
             version: 1,
         ));
         $usecase = $this->usecase(ThemeEnableUsecase::class);
@@ -683,6 +707,7 @@ final class ThemeCrudUsecasesUnitTest extends TestCase
             name: 'one',
             isDefault: true,
             enabled: true,
+            embeddedKey: 'one',
             version: 1,
         ));
         $usecase = $this->usecase(ThemeEnableUsecase::class, $this->denying());
@@ -703,6 +728,7 @@ final class ThemeCrudUsecasesUnitTest extends TestCase
             name: 'one',
             isDefault: true,
             enabled: true,
+            embeddedKey: 'one',
             version: 1,
         ));
         $usecase = $this->usecase(ThemeDisableUsecase::class);
@@ -735,6 +761,7 @@ final class ThemeCrudUsecasesUnitTest extends TestCase
             name: 'one',
             isDefault: true,
             enabled: true,
+            embeddedKey: 'one',
             version: 1,
         ));
         $usecase = $this->usecase(ThemeDisableUsecase::class, $this->denying());

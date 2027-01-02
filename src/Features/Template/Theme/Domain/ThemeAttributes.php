@@ -10,6 +10,7 @@ use Civi\Lughauth\Features\Template\Theme\Domain\ValueObject\Holder\ThemeTenantA
 use Civi\Lughauth\Features\Template\Theme\Domain\ValueObject\Holder\ThemeNameAttributeHolder;
 use Civi\Lughauth\Features\Template\Theme\Domain\ValueObject\Holder\ThemeIsDefaultAttributeHolder;
 use Civi\Lughauth\Features\Template\Theme\Domain\ValueObject\Holder\ThemeEnabledAttributeHolder;
+use Civi\Lughauth\Features\Template\Theme\Domain\ValueObject\Holder\ThemeEmbeddedKeyAttributeHolder;
 use Civi\Lughauth\Features\Template\Theme\Domain\ValueObject\Holder\ThemeVersionAttributeHolder;
 use Civi\Lughauth\Shared\Value\Validation\ConstraintFailList;
 
@@ -20,6 +21,7 @@ class ThemeAttributes
     use ThemeNameAttributeHolder;
     use ThemeIsDefaultAttributeHolder;
     use ThemeEnabledAttributeHolder;
+    use ThemeEmbeddedKeyAttributeHolder;
     use ThemeVersionAttributeHolder;
 
     private const array UNSETS = [
@@ -28,6 +30,7 @@ class ThemeAttributes
       'name' => 'unsetName',
       'isDefault' => 'unsetIsDefault',
       'enabled' => 'unsetEnabled',
+      'embeddedKey' => 'unsetEmbeddedKey',
       'version' => 'unsetVersion',
     ];
 
@@ -39,6 +42,7 @@ class ThemeAttributes
         $name = $this->nameTryBuildInitial($errors);
         $isDefault = $this->isDefaultTryBuildInitial($errors);
         $enabled = $this->enabledTryBuildInitial($errors);
+        $embeddedKey = $this->embeddedKeyTryBuildInitial($errors);
         $version = $this->versionTryBuildInitial($errors);
         if ($errors->hasErrors()) {
             throw $errors->asConstraintException();
@@ -51,6 +55,7 @@ class ThemeAttributes
             name: $name,
             isDefault: $isDefault,
             enabled: $enabled,
+            embeddedKey: $embeddedKey,
             version: $version,
         );
     }
@@ -63,6 +68,7 @@ class ThemeAttributes
         $this->withAssertedNameRules($value, $errorsList);
         $this->withAssertedIsDefaultRules($value, $errorsList);
         $this->withAssertedEnabledRules($value, $errorsList);
+        $this->withAssertedEmbeddedKeyRules($value, $errorsList);
         $this->withAssertedVersionRules($value, $errorsList);
         if ($errorsList->hasErrors()) {
             throw $errorsList->asConstraintException();
@@ -82,6 +88,7 @@ class ThemeAttributes
         $this->withDefaultName();
         $this->withDefaultIsDefault();
         $this->withDefaultEnabled();
+        $this->withDefaultEmbeddedKey();
         $this->withDefaultVersion();
         return $this;
     }

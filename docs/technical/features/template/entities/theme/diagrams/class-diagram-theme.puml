@@ -24,6 +24,7 @@ uid:string
 name:string
 isDefault:boolean
 enabled:boolean
+embeddedKey:string
 version:integer
 list()
 retrieve()

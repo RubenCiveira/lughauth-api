@@ -185,6 +185,7 @@ final class ThemeAssetBatchTasksUnitTest extends TestCase
             type: 'one',
             content: 'store://bin',
             enabled: true,
+            packageHash: 'one',
             version: 1,
         ));
         $other = $this->writer->create(new ThemeAsset(
@@ -194,6 +195,7 @@ final class ThemeAssetBatchTasksUnitTest extends TestCase
             type: 'other',
             content: 'store://obin',
             enabled: false,
+            packageHash: 'other',
             version: 2,
         ));
         $reader = $this->build(ThemeAssetTaskReader::class);
@@ -226,6 +228,7 @@ final class ThemeAssetBatchTasksUnitTest extends TestCase
             type: 'one',
             content: 'store://bin',
             enabled: true,
+            packageHash: 'one',
             version: 1,
         ));
         $this->writer->create(new ThemeAsset(
@@ -235,6 +238,7 @@ final class ThemeAssetBatchTasksUnitTest extends TestCase
             type: 'other',
             content: 'store://obin',
             enabled: false,
+            packageHash: 'other',
             version: 2,
         ));
 
@@ -256,6 +260,7 @@ final class ThemeAssetBatchTasksUnitTest extends TestCase
             type: 'one',
             content: 'store://bin',
             enabled: true,
+            packageHash: 'one',
             version: 1,
         ));
         $other = $this->writer->create(new ThemeAsset(
@@ -265,6 +270,7 @@ final class ThemeAssetBatchTasksUnitTest extends TestCase
             type: 'other',
             content: 'store://obin',
             enabled: false,
+            packageHash: 'other',
             version: 2,
         ));
 
@@ -289,6 +295,7 @@ final class ThemeAssetBatchTasksUnitTest extends TestCase
             type: 'one',
             content: 'store://bin',
             enabled: true,
+            packageHash: 'one',
             version: 1,
         ));
         $other = $this->writer->create(new ThemeAsset(
@@ -298,6 +305,7 @@ final class ThemeAssetBatchTasksUnitTest extends TestCase
             type: 'other',
             content: 'store://obin',
             enabled: false,
+            packageHash: 'other',
             version: 2,
         ));
 
@@ -322,6 +330,7 @@ final class ThemeAssetBatchTasksUnitTest extends TestCase
             type: 'one',
             content: 'store://bin',
             enabled: true,
+            packageHash: 'one',
             version: 1,
         ));
         $other = $this->writer->create(new ThemeAsset(
@@ -331,6 +340,7 @@ final class ThemeAssetBatchTasksUnitTest extends TestCase
             type: 'other',
             content: 'store://obin',
             enabled: false,
+            packageHash: 'other',
             version: 2,
         ));
         $values = new ThemeAsset(
@@ -340,6 +350,7 @@ final class ThemeAssetBatchTasksUnitTest extends TestCase
             type: 'other',
             content: 'store://obin',
             enabled: false,
+            packageHash: 'other',
             version: 2,
         );
         $changes = ThemeAssetBulkEditChanges::parse([['field' => 'theme', 'operation' => 'set', 'value' => $values->getTheme()->uid()]]);
@@ -375,6 +386,7 @@ final class ThemeAssetBatchTasksUnitTest extends TestCase
             type: 'one',
             content: 'store://bin',
             enabled: true,
+            packageHash: 'one',
             version: 1,
         ));
         $changes = ThemeAssetBulkEditChanges::parse([['field' => 'code', 'operation' => 'prefix', 'value' => 'P-']]);

@@ -63,6 +63,7 @@ final class ThemeAssetQueryRepositoryAdapterUnitTest extends TestCase
             type: 'one',
             content: 'store://bin',
             enabled: true,
+            packageHash: 'one',
             version: 1,
         ));
         $this->conn->create(new ThemeAsset(
@@ -72,6 +73,7 @@ final class ThemeAssetQueryRepositoryAdapterUnitTest extends TestCase
             type: 'other',
             content: 'store://obin',
             enabled: false,
+            packageHash: 'other',
             version: 2,
         ));
         $repository = $this->repository();
@@ -98,6 +100,7 @@ final class ThemeAssetQueryRepositoryAdapterUnitTest extends TestCase
             type: 'one',
             content: 'store://bin',
             enabled: true,
+            packageHash: 'one',
             version: 1,
         ));
         $other = $this->conn->create(new ThemeAsset(
@@ -107,6 +110,7 @@ final class ThemeAssetQueryRepositoryAdapterUnitTest extends TestCase
             type: 'other',
             content: 'store://obin',
             enabled: false,
+            packageHash: 'other',
             version: 2,
         ));
         $repository = $this->repository();
@@ -132,6 +136,7 @@ final class ThemeAssetQueryRepositoryAdapterUnitTest extends TestCase
             type: 'one',
             content: 'store://bin',
             enabled: true,
+            packageHash: 'one',
             version: 1,
         ));
         $other = $this->conn->create(new ThemeAsset(
@@ -141,6 +146,7 @@ final class ThemeAssetQueryRepositoryAdapterUnitTest extends TestCase
             type: 'other',
             content: 'store://obin',
             enabled: false,
+            packageHash: 'other',
             version: 2,
         ));
         $repository = $this->repository();
@@ -172,6 +178,7 @@ final class ThemeAssetQueryRepositoryAdapterUnitTest extends TestCase
             type: 'one',
             content: 'store://bin',
             enabled: true,
+            packageHash: 'one',
             version: 1,
         ));
         $other = new ThemeAsset(
@@ -181,6 +188,7 @@ final class ThemeAssetQueryRepositoryAdapterUnitTest extends TestCase
             type: 'other',
             content: 'store://obin',
             enabled: false,
+            packageHash: 'other',
             version: 2,
         );
         $repository = $this->repository();

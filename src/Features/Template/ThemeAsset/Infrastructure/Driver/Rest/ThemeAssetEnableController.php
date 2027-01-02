@@ -146,6 +146,7 @@ class ThemeAssetEnableController
                 $dto->content = $this->links->create($url, $request);
             }
             $dto->enabled = $value->isEnabled();
+            $dto->packageHash = $value->getPackageHash();
             $dto->version = $value->getVersion();
             return $dto;
         } catch (Throwable $ex) {

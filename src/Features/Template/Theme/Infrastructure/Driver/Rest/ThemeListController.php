@@ -181,6 +181,7 @@ class ThemeListController
             $dto->name = $value->getName();
             $dto->isDefault = $value->isIsDefault();
             $dto->enabled = $value->isEnabled();
+            $dto->embeddedKey = $value->getEmbeddedKey();
             $dto->version = $value->getVersion();
             return $dto;
         } catch (Throwable $ex) {

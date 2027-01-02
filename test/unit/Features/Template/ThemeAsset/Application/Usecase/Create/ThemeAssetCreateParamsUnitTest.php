@@ -9,6 +9,7 @@ use Civi\Lughauth\Features\Template\ThemeAsset\Domain\ValueObject\ThemeAssetCode
 use Civi\Lughauth\Features\Template\ThemeAsset\Domain\ValueObject\ThemeAssetTypeVO;
 use Civi\Lughauth\Features\Template\ThemeAsset\Domain\ValueObject\ThemeAssetContentVO;
 use Civi\Lughauth\Features\Template\ThemeAsset\Domain\ValueObject\ThemeAssetEnabledVO;
+use Civi\Lughauth\Features\Template\ThemeAsset\Domain\ValueObject\ThemeAssetPackageHashVO;
 use Civi\Lughauth\Features\Template\ThemeAsset\Domain\ValueObject\ThemeAssetVersionVO;
 use Civi\Lughauth\Features\Template\ThemeAsset\Application\Usecase\Create\ThemeAssetCreateParams;
 use PHPUnit\Framework\TestCase;
@@ -73,6 +74,17 @@ final class ThemeAssetCreateParamsUnitTest extends TestCase
         $value->unsetEnabled();
         $this->assertEquals(false, $value->getEnabledOrCurrent(ThemeAssetEnabledVO::from($enabledOtherValue))->value());
         $this->assertNotEquals(true, $value->getEnabledOrCurrent(ThemeAssetEnabledVO::from($enabledOtherValue))->value());
+        $packageHashOneValue = 'one';
+        $packageHashOtherValue = 'other';
+        $copy = $value->packageHash($packageHashOneValue);
+        $this->assertSame($value, $copy);
+        $this->assertEquals('one', $value->getPackageHash());
+        $this->assertNotEquals('other', $value->getPackageHash());
+        $this->assertEquals('one', $value->getPackageHashOrCurrent(ThemeAssetPackageHashVO::from($packageHashOtherValue))->value());
+        $this->assertNotEquals('other', $value->getPackageHashOrCurrent(ThemeAssetPackageHashVO::from($packageHashOtherValue))->value());
+        $value->unsetPackageHash();
+        $this->assertEquals('other', $value->getPackageHashOrCurrent(ThemeAssetPackageHashVO::from($packageHashOtherValue))->value());
+        $this->assertNotEquals('one', $value->getPackageHashOrCurrent(ThemeAssetPackageHashVO::from($packageHashOtherValue))->value());
         $versionOneValue = 1;
         $versionOtherValue = 2;
         $copy = $value->version($versionOneValue);

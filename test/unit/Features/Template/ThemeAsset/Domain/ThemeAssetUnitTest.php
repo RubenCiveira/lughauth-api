@@ -19,6 +19,7 @@ final class ThemeAssetUnitTest extends TestCase
             type: 'one',
             content: 'store://bin',
             enabled: true,
+            packageHash: 'one',
             version: 1,
         );
 
@@ -37,6 +38,8 @@ final class ThemeAssetUnitTest extends TestCase
         $this->assertTrue($one->isTypeChanged());
         $this->assertEquals($one->getContent(), $other->getContent());
         $this->assertTrue($one->isContentChanged());
+        $this->assertEquals($one->getPackageHash(), $other->getPackageHash());
+        $this->assertTrue($one->isPackageHashChanged());
         $this->assertEquals($one->getVersion(), $other->getVersion());
         $this->assertTrue($one->isVersionChanged());
     }
@@ -50,6 +53,7 @@ final class ThemeAssetUnitTest extends TestCase
             type: 'one',
             content: 'store://bin',
             enabled: true,
+            packageHash: 'one',
             version: 1,
         );
         $other = new ThemeAsset(
@@ -59,6 +63,7 @@ final class ThemeAssetUnitTest extends TestCase
             type: 'other',
             content: 'store://obin',
             enabled: false,
+            packageHash: 'other',
             version: 2,
         );
 
@@ -75,6 +80,8 @@ final class ThemeAssetUnitTest extends TestCase
         $this->assertTrue($one->isTypeChanged($base));
         $this->assertEquals($one->getContent(), $other->getContent());
         $this->assertTrue($one->isContentChanged($base));
+        $this->assertEquals($one->getPackageHash(), $other->getPackageHash());
+        $this->assertTrue($one->isPackageHashChanged($base));
         $this->assertEquals($one->getVersion(), $other->getVersion());
         $this->assertTrue($one->isVersionChanged($base));
     }
@@ -88,6 +95,7 @@ final class ThemeAssetUnitTest extends TestCase
             type: 'one',
             content: 'store://bin',
             enabled: true,
+            packageHash: 'one',
             version: 1,
         );
 
@@ -100,6 +108,7 @@ final class ThemeAssetUnitTest extends TestCase
         $this->assertEquals('one', $json['code']);
         $this->assertEquals('one', $json['type']);
         $this->assertEquals(true, $json['enabled']);
+        $this->assertEquals('one', $json['packageHash']);
         $this->assertEquals(1, $json['version']);
     }
     public function test_create_store_values(): void
@@ -112,6 +121,7 @@ final class ThemeAssetUnitTest extends TestCase
             type: 'one',
             content: 'store://bin',
             enabled: true,
+            packageHash: 'one',
             version: 1,
         );
 
@@ -128,6 +138,8 @@ final class ThemeAssetUnitTest extends TestCase
         $this->assertTrue($one->isTypeChanged());
         $this->assertEquals($one->getContent(), $other->getContent());
         $this->assertTrue($one->isContentChanged());
+        $this->assertEquals($one->getPackageHash(), $other->getPackageHash());
+        $this->assertTrue($one->isPackageHashChanged());
         $this->assertEquals($one->getVersion(), $other->getVersion());
         $this->assertTrue($one->isVersionChanged());
         $this->assertCount(0, $one->getTheEvents());
@@ -142,6 +154,7 @@ final class ThemeAssetUnitTest extends TestCase
             type: 'one',
             content: 'store://bin',
             enabled: true,
+            packageHash: 'one',
             version: 1,
         );
         $other = new ThemeAsset(
@@ -151,6 +164,7 @@ final class ThemeAssetUnitTest extends TestCase
             type: 'other',
             content: 'store://obin',
             enabled: false,
+            packageHash: 'other',
             version: 2,
         );
 
@@ -167,6 +181,8 @@ final class ThemeAssetUnitTest extends TestCase
         $this->assertTrue($one->isTypeChanged($base));
         $this->assertEquals($one->getContent(), $other->getContent());
         $this->assertTrue($one->isContentChanged($base));
+        $this->assertEquals($one->getPackageHash(), $other->getPackageHash());
+        $this->assertTrue($one->isPackageHashChanged($base));
         $this->assertEquals($one->getVersion(), $other->getVersion());
         $this->assertTrue($one->isVersionChanged($base));
         $this->assertCount(0, $other->getTheEvents());
@@ -182,6 +198,7 @@ final class ThemeAssetUnitTest extends TestCase
             type: 'one',
             content: 'store://bin',
             enabled: true,
+            packageHash: 'one',
             version: 1,
         );
 
@@ -198,6 +215,8 @@ final class ThemeAssetUnitTest extends TestCase
         $this->assertTrue($one->isTypeChanged());
         $this->assertEquals($one->getContent(), $other->getContent());
         $this->assertTrue($one->isContentChanged());
+        $this->assertEquals($one->getPackageHash(), $other->getPackageHash());
+        $this->assertTrue($one->isPackageHashChanged());
         $this->assertEquals($one->getVersion(), $other->getVersion());
         $this->assertTrue($one->isVersionChanged());
     }
@@ -211,6 +230,7 @@ final class ThemeAssetUnitTest extends TestCase
             type: 'one',
             content: 'store://bin',
             enabled: true,
+            packageHash: 'one',
             version: 1,
         );
         $sourceEnabled = false;
@@ -235,6 +255,7 @@ final class ThemeAssetUnitTest extends TestCase
             type: 'one',
             content: 'store://bin',
             enabled: true,
+            packageHash: 'one',
             version: 1,
         );
         $sourceEnabled = true;

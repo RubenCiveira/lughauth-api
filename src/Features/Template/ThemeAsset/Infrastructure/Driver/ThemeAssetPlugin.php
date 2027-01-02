@@ -97,6 +97,7 @@ class ThemeAssetPlugin extends MicroPlugin
             $handler->registerResourceAttribute("theme-asset", "type", "MANAGE");
             $handler->registerResourceAttribute("theme-asset", "content", "MANAGE");
             $handler->registerResourceAttribute("theme-asset", "enabled", "MANAGE");
+            $handler->registerResourceAttribute("theme-asset", "packageHash", "MANAGE");
             $handler->registerResourceAttribute("theme-asset", "version", "MANAGE");
         }, StartupProcessor::before(SecurityPlugin::STARTUP_ORDER));
     }

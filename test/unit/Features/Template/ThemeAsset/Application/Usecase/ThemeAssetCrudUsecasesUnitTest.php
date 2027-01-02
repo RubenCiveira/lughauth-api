@@ -166,6 +166,7 @@ final class ThemeAssetCrudUsecasesUnitTest extends TestCase
             type: 'one',
             content: 'store://bin',
             enabled: true,
+            packageHash: 'one',
             version: 1,
         ))->toAttributes()))->content(ThemeAssetContentVO::from('store://bin'))->uid('01890a5d-ac96-774b-bcce-b302099a8057');
 
@@ -189,6 +190,7 @@ final class ThemeAssetCrudUsecasesUnitTest extends TestCase
             type: 'one',
             content: 'store://bin',
             enabled: true,
+            packageHash: 'one',
             version: 1,
         ))->toAttributes()))->content(ThemeAssetContentVO::from('store://bin'))->uid('550e8400-e29b-41d4-a716-446655440000');
 
@@ -219,6 +221,7 @@ final class ThemeAssetCrudUsecasesUnitTest extends TestCase
             type: 'one',
             content: 'store://bin',
             enabled: true,
+            packageHash: 'one',
             version: 1,
         ))->toAttributes()))->content(ThemeAssetContentVO::from('store://bin')));
     }
@@ -233,6 +236,7 @@ final class ThemeAssetCrudUsecasesUnitTest extends TestCase
             type: 'one',
             content: 'store://bin',
             enabled: true,
+            packageHash: 'one',
             version: 1,
         ));
         $usecase = $this->usecase(ThemeAssetRetrieveUsecase::class);
@@ -267,6 +271,7 @@ final class ThemeAssetCrudUsecasesUnitTest extends TestCase
             type: 'one',
             content: 'store://bin',
             enabled: true,
+            packageHash: 'one',
             version: 1,
         ));
         $usecase = $this->usecase(ThemeAssetRetrieveUsecase::class, $this->denying());
@@ -288,6 +293,7 @@ final class ThemeAssetCrudUsecasesUnitTest extends TestCase
             type: 'one',
             content: 'store://bin',
             enabled: true,
+            packageHash: 'one',
             version: 1,
         ));
         $usecase = $this->usecase(ThemeAssetUpdateUsecase::class);
@@ -300,6 +306,7 @@ final class ThemeAssetCrudUsecasesUnitTest extends TestCase
             type: 'other',
             content: 'store://obin',
             enabled: false,
+            packageHash: 'other',
             version: 2,
         ))->toAttributes()))->unsetUid()->content(ThemeAssetContentVO::from('store://obin'))->unsetVersion());
 
@@ -325,6 +332,7 @@ final class ThemeAssetCrudUsecasesUnitTest extends TestCase
             type: 'other',
             content: 'store://obin',
             enabled: false,
+            packageHash: 'other',
             version: 2,
         ))->toAttributes()))->unsetUid()->content(ThemeAssetContentVO::from('store://obin'))->unsetVersion());
     }
@@ -339,6 +347,7 @@ final class ThemeAssetCrudUsecasesUnitTest extends TestCase
             type: 'one',
             content: 'store://bin',
             enabled: true,
+            packageHash: 'one',
             version: 1,
         ));
         $usecase = $this->usecase(ThemeAssetUpdateUsecase::class, $this->denying());
@@ -354,6 +363,7 @@ final class ThemeAssetCrudUsecasesUnitTest extends TestCase
             type: 'other',
             content: 'store://obin',
             enabled: false,
+            packageHash: 'other',
             version: 2,
         ))->toAttributes()))->unsetUid()->content(ThemeAssetContentVO::from('store://obin'))->unsetVersion());
     }
@@ -368,6 +378,7 @@ final class ThemeAssetCrudUsecasesUnitTest extends TestCase
             type: 'one',
             content: 'store://bin',
             enabled: true,
+            packageHash: 'one',
             version: 1,
         ));
         $this->writer->create(new ThemeAsset(
@@ -377,6 +388,7 @@ final class ThemeAssetCrudUsecasesUnitTest extends TestCase
             type: 'other',
             content: 'store://obin',
             enabled: false,
+            packageHash: 'other',
             version: 2,
         ));
         $usecase = $this->usecase(ThemeAssetDeleteUsecase::class);
@@ -411,6 +423,7 @@ final class ThemeAssetCrudUsecasesUnitTest extends TestCase
             type: 'one',
             content: 'store://bin',
             enabled: true,
+            packageHash: 'one',
             version: 1,
         ));
         $usecase = $this->usecase(ThemeAssetDeleteUsecase::class, $this->denying());
@@ -432,6 +445,7 @@ final class ThemeAssetCrudUsecasesUnitTest extends TestCase
             type: 'one',
             content: 'store://bin',
             enabled: true,
+            packageHash: 'one',
             version: 1,
         ));
         $this->writer->create(new ThemeAsset(
@@ -441,6 +455,7 @@ final class ThemeAssetCrudUsecasesUnitTest extends TestCase
             type: 'other',
             content: 'store://obin',
             enabled: false,
+            packageHash: 'other',
             version: 2,
         ));
         $usecase = $this->usecase(ThemeAssetListUsecase::class);
@@ -477,6 +492,7 @@ final class ThemeAssetCrudUsecasesUnitTest extends TestCase
             type: 'one',
             content: 'store://bin',
             enabled: true,
+            packageHash: 'one',
             version: 1,
         ));
         $this->dependency(ThemeAssetAuditGateway::class)->created('create', $stored);
@@ -514,6 +530,7 @@ final class ThemeAssetCrudUsecasesUnitTest extends TestCase
             type: 'one',
             content: 'store://bin',
             enabled: true,
+            packageHash: 'one',
             version: 1,
         ));
         $usecase = $this->usecase(ThemeAssetHistoryUsecase::class, $this->denying());
@@ -535,6 +552,7 @@ final class ThemeAssetCrudUsecasesUnitTest extends TestCase
             type: 'one',
             content: 'store://bin',
             enabled: true,
+            packageHash: 'one',
             version: 1,
         ));
         $update = $this->usecase(ThemeAssetUpdateUsecase::class);
@@ -545,6 +563,7 @@ final class ThemeAssetCrudUsecasesUnitTest extends TestCase
             type: 'other',
             content: 'store://obin',
             enabled: false,
+            packageHash: 'other',
             version: 2,
         ))->toAttributes()))->unsetUid()->content(ThemeAssetContentVO::from('store://obin'))->unsetVersion());
         $update->update($stored->uid(), (new ThemeAssetUpdateParams((new ThemeAsset(
@@ -554,6 +573,7 @@ final class ThemeAssetCrudUsecasesUnitTest extends TestCase
             type: 'one',
             content: 'store://bin',
             enabled: true,
+            packageHash: 'one',
             version: 1,
         ))->toAttributes()))->unsetUid()->content(ThemeAssetContentVO::from('store://bin'))->unsetVersion());
         $usecase = $this->usecase(ThemeAssetHistoryUsecase::class);
@@ -583,6 +603,7 @@ final class ThemeAssetCrudUsecasesUnitTest extends TestCase
             type: 'one',
             content: 'store://bin',
             enabled: true,
+            packageHash: 'one',
             version: 1,
         ));
         $usecase = $this->usecase(ThemeAssetHistoryUsecase::class);
@@ -618,6 +639,7 @@ final class ThemeAssetCrudUsecasesUnitTest extends TestCase
             type: 'one',
             content: 'store://bin',
             enabled: true,
+            packageHash: 'one',
             version: 1,
         ));
         $snapshot = $this->dependency(ThemeAssetAuditGateway::class)->current($stored);
@@ -648,6 +670,7 @@ final class ThemeAssetCrudUsecasesUnitTest extends TestCase
             type: 'one',
             content: 'store://bin',
             enabled: true,
+            packageHash: 'one',
             version: 1,
         ));
         $usecase = $this->usecase(ThemeAssetEnableUsecase::class);
@@ -681,6 +704,7 @@ final class ThemeAssetCrudUsecasesUnitTest extends TestCase
             type: 'one',
             content: 'store://bin',
             enabled: true,
+            packageHash: 'one',
             version: 1,
         ));
         $usecase = $this->usecase(ThemeAssetEnableUsecase::class, $this->denying());
@@ -702,6 +726,7 @@ final class ThemeAssetCrudUsecasesUnitTest extends TestCase
             type: 'one',
             content: 'store://bin',
             enabled: true,
+            packageHash: 'one',
             version: 1,
         ));
         $usecase = $this->usecase(ThemeAssetDisableUsecase::class);
@@ -735,6 +760,7 @@ final class ThemeAssetCrudUsecasesUnitTest extends TestCase
             type: 'one',
             content: 'store://bin',
             enabled: true,
+            packageHash: 'one',
             version: 1,
         ));
         $usecase = $this->usecase(ThemeAssetDisableUsecase::class, $this->denying());

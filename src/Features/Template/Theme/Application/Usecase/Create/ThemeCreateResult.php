@@ -10,6 +10,7 @@ use Civi\Lughauth\Features\Template\Theme\Domain\ValueObject\Holder\ThemeTenantA
 use Civi\Lughauth\Features\Template\Theme\Domain\ValueObject\Holder\ThemeNameAttributeHolder;
 use Civi\Lughauth\Features\Template\Theme\Domain\ValueObject\Holder\ThemeIsDefaultAttributeHolder;
 use Civi\Lughauth\Features\Template\Theme\Domain\ValueObject\Holder\ThemeEnabledAttributeHolder;
+use Civi\Lughauth\Features\Template\Theme\Domain\ValueObject\Holder\ThemeEmbeddedKeyAttributeHolder;
 use Civi\Lughauth\Features\Template\Theme\Domain\ValueObject\Holder\ThemeVersionAttributeHolder;
 use Civi\Lughauth\Features\Template\Theme\Domain\ThemeAttributes;
 
@@ -20,6 +21,7 @@ class ThemeCreateResult
     use ThemeNameAttributeHolder;
     use ThemeIsDefaultAttributeHolder;
     use ThemeEnabledAttributeHolder;
+    use ThemeEmbeddedKeyAttributeHolder;
     use ThemeVersionAttributeHolder;
 
     private const array UNSETS = [
@@ -28,6 +30,7 @@ class ThemeCreateResult
       'name' => 'unsetName',
       'isDefault' => 'unsetIsDefault',
       'enabled' => 'unsetEnabled',
+      'embeddedKey' => 'unsetEmbeddedKey',
       'version' => 'unsetVersion',
     ];
 
@@ -39,6 +42,7 @@ class ThemeCreateResult
             $this->readNameFrom($att);
             $this->readIsDefaultFrom($att);
             $this->readEnabledFrom($att);
+            $this->readEmbeddedKeyFrom($att);
             $this->readVersionFrom($att);
         }
     }
@@ -50,6 +54,7 @@ class ThemeCreateResult
         $this->writeNameTo($att);
         $this->writeIsDefaultTo($att);
         $this->writeEnabledTo($att);
+        $this->writeEmbeddedKeyTo($att);
         $this->writeVersionTo($att);
         return $att;
     }
@@ -66,6 +71,7 @@ class ThemeCreateResult
         $this->withDefaultName();
         $this->withDefaultIsDefault();
         $this->withDefaultEnabled();
+        $this->withDefaultEmbeddedKey();
         $this->withDefaultVersion();
         return $this;
     }

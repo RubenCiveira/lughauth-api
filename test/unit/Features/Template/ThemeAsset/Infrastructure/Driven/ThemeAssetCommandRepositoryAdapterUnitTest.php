@@ -74,6 +74,7 @@ final class ThemeAssetCommandRepositoryAdapterUnitTest extends TestCase
             type: 'one',
             content: 'store://bin',
             enabled: true,
+            packageHash: 'one',
             version: 1,
         );
 
@@ -100,6 +101,7 @@ final class ThemeAssetCommandRepositoryAdapterUnitTest extends TestCase
             type: 'one',
             content: 'store://bin',
             enabled: true,
+            packageHash: 'one',
             version: 1,
         ));
         $changed = $created->replace((new ThemeAsset(
@@ -109,6 +111,7 @@ final class ThemeAssetCommandRepositoryAdapterUnitTest extends TestCase
             type: 'other',
             content: 'store://obin',
             enabled: false,
+            packageHash: 'other',
             version: 2,
         ))->toAttributes())->withVersion($created->getVersion());
 
@@ -133,6 +136,7 @@ final class ThemeAssetCommandRepositoryAdapterUnitTest extends TestCase
             type: 'one',
             content: 'store://bin',
             enabled: true,
+            packageHash: 'one',
             version: 1,
         ));
         $repository->update(new ThemeAssetRef($created->uid()), $created);
@@ -155,6 +159,7 @@ final class ThemeAssetCommandRepositoryAdapterUnitTest extends TestCase
             type: 'one',
             content: 'store://bin',
             enabled: true,
+            packageHash: 'one',
             version: 1,
         );
 
@@ -176,6 +181,7 @@ final class ThemeAssetCommandRepositoryAdapterUnitTest extends TestCase
             type: 'one',
             content: 'store://bin',
             enabled: true,
+            packageHash: 'one',
             version: 1,
         );
 
@@ -204,6 +210,7 @@ final class ThemeAssetCommandRepositoryAdapterUnitTest extends TestCase
             type: 'one',
             content: 'store://bin',
             enabled: true,
+            packageHash: 'one',
             version: 1,
         ));
         $other = $repository->create(new ThemeAsset(
@@ -213,6 +220,7 @@ final class ThemeAssetCommandRepositoryAdapterUnitTest extends TestCase
             type: 'other',
             content: 'store://obin',
             enabled: false,
+            packageHash: 'other',
             version: 2,
         ));
 
@@ -237,6 +245,7 @@ final class ThemeAssetCommandRepositoryAdapterUnitTest extends TestCase
             type: 'one',
             content: 'store://bin',
             enabled: true,
+            packageHash: 'one',
             version: 1,
         ));
         $repository->create(new ThemeAsset(
@@ -246,6 +255,7 @@ final class ThemeAssetCommandRepositoryAdapterUnitTest extends TestCase
             type: 'other',
             content: 'store://obin',
             enabled: false,
+            packageHash: 'other',
             version: 2,
         ));
 
@@ -268,6 +278,7 @@ final class ThemeAssetCommandRepositoryAdapterUnitTest extends TestCase
             type: 'one',
             content: 'store://bin',
             enabled: true,
+            packageHash: 'one',
             version: 1,
         ));
 
@@ -282,6 +293,7 @@ final class ThemeAssetCommandRepositoryAdapterUnitTest extends TestCase
             type: 'one',
             content: 'store://bin',
             enabled: true,
+            packageHash: 'one',
             version: 1,
         ));
     }
@@ -296,6 +308,7 @@ final class ThemeAssetCommandRepositoryAdapterUnitTest extends TestCase
             type: 'one',
             content: 'store://bin',
             enabled: true,
+            packageHash: 'one',
             version: 1,
         ));
         $other = new ThemeAsset(
@@ -305,6 +318,7 @@ final class ThemeAssetCommandRepositoryAdapterUnitTest extends TestCase
             type: 'other',
             content: 'store://obin',
             enabled: false,
+            packageHash: 'other',
             version: 2,
         );
         $repository = $this->repository();

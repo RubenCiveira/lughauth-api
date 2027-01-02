@@ -19,6 +19,7 @@ use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
 use Civi\Lughauth\Features\Template\Theme\Domain\ValueObject\ThemeNameVO;
 use Civi\Lughauth\Features\Template\Theme\Domain\ValueObject\ThemeIsDefaultVO;
 use Civi\Lughauth\Features\Template\Theme\Domain\ValueObject\ThemeEnabledVO;
+use Civi\Lughauth\Features\Template\Theme\Domain\ValueObject\ThemeEmbeddedKeyVO;
 use Civi\Lughauth\Features\Template\Theme\Domain\ValueObject\ThemeVersionVO;
 use Civi\Lughauth\Shared\Value\Validation\ConstraintFailList;
 use Civi\Lughauth\Features\Template\Theme\Application\Usecase\Create\ThemeCreateParams;
@@ -89,6 +90,7 @@ class ThemeCreateController
             }
             $value->isDefault(ThemeIsDefaultVO::tryFrom($body['isDefault'] ?? null, $errorsList));
             $value->enabled(ThemeEnabledVO::tryFrom($body['enabled'] ?? null, $errorsList));
+            $value->embeddedKey(ThemeEmbeddedKeyVO::tryFrom($body['embeddedKey'] ?? null, $errorsList));
             $value->version(ThemeVersionVO::tryFrom($body['version'] ?? null, $errorsList));
             if ($errorsList->hasErrors()) {
                 throw $errorsList->asConstraintException();
@@ -113,6 +115,7 @@ class ThemeCreateController
             $dto->name = $value->getName();
             $dto->isDefault = $value->isIsDefault();
             $dto->enabled = $value->isEnabled();
+            $dto->embeddedKey = $value->getEmbeddedKey();
             $dto->version = $value->getVersion();
             return $dto;
         } catch (Throwable $ex) {

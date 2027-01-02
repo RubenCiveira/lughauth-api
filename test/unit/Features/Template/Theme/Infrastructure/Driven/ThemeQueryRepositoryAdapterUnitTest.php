@@ -60,6 +60,7 @@ final class ThemeQueryRepositoryAdapterUnitTest extends TestCase
             name: 'one',
             isDefault: true,
             enabled: true,
+            embeddedKey: 'one',
             version: 1,
         ));
         $this->conn->create(new Theme(
@@ -68,6 +69,7 @@ final class ThemeQueryRepositoryAdapterUnitTest extends TestCase
             name: 'other',
             isDefault: false,
             enabled: false,
+            embeddedKey: 'other',
             version: 2,
         ));
         $repository = $this->repository();
@@ -93,6 +95,7 @@ final class ThemeQueryRepositoryAdapterUnitTest extends TestCase
             name: 'one',
             isDefault: true,
             enabled: true,
+            embeddedKey: 'one',
             version: 1,
         ));
         $other = $this->conn->create(new Theme(
@@ -101,6 +104,7 @@ final class ThemeQueryRepositoryAdapterUnitTest extends TestCase
             name: 'other',
             isDefault: false,
             enabled: false,
+            embeddedKey: 'other',
             version: 2,
         ));
         $repository = $this->repository();
@@ -125,6 +129,7 @@ final class ThemeQueryRepositoryAdapterUnitTest extends TestCase
             name: 'one',
             isDefault: true,
             enabled: true,
+            embeddedKey: 'one',
             version: 1,
         ));
         $other = $this->conn->create(new Theme(
@@ -133,6 +138,7 @@ final class ThemeQueryRepositoryAdapterUnitTest extends TestCase
             name: 'other',
             isDefault: false,
             enabled: false,
+            embeddedKey: 'other',
             version: 2,
         ));
         $repository = $this->repository();
@@ -163,6 +169,7 @@ final class ThemeQueryRepositoryAdapterUnitTest extends TestCase
             name: 'one',
             isDefault: true,
             enabled: true,
+            embeddedKey: 'one',
             version: 1,
         ));
         $other = new Theme(
@@ -171,6 +178,7 @@ final class ThemeQueryRepositoryAdapterUnitTest extends TestCase
             name: 'other',
             isDefault: false,
             enabled: false,
+            embeddedKey: 'other',
             version: 2,
         );
         $repository = $this->repository();

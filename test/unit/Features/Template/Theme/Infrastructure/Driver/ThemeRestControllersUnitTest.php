@@ -230,6 +230,7 @@ final class ThemeRestControllersUnitTest extends TestCase
             name: 'one',
             isDefault: true,
             enabled: true,
+            embeddedKey: 'one',
             version: 1,
         ));
 
@@ -258,6 +259,7 @@ final class ThemeRestControllersUnitTest extends TestCase
             name: 'one',
             isDefault: true,
             enabled: true,
+            embeddedKey: 'one',
             version: 1,
         ));
         $this->writer->create(new Theme(
@@ -266,6 +268,7 @@ final class ThemeRestControllersUnitTest extends TestCase
             name: 'other',
             isDefault: false,
             enabled: false,
+            embeddedKey: 'other',
             version: 2,
         ));
 
@@ -302,6 +305,7 @@ final class ThemeRestControllersUnitTest extends TestCase
             name: 'one',
             isDefault: true,
             enabled: true,
+            embeddedKey: 'one',
             version: 1,
         ));
         $body = $this->retrieved($stored->uid());
@@ -326,6 +330,7 @@ final class ThemeRestControllersUnitTest extends TestCase
             name: 'one',
             isDefault: true,
             enabled: true,
+            embeddedKey: 'one',
             version: 1,
         ));
         $body = $this->retrieved($stored->uid());
@@ -349,6 +354,7 @@ final class ThemeRestControllersUnitTest extends TestCase
             name: 'one',
             isDefault: true,
             enabled: true,
+            embeddedKey: 'one',
             version: 1,
         ));
         $this->call(ThemeUpdateController::class, 'update', $this->request([], $this->retrieved($stored->uid())), ['uid' => $stored->uid()]);
@@ -379,6 +385,7 @@ final class ThemeRestControllersUnitTest extends TestCase
             name: 'one',
             isDefault: true,
             enabled: true,
+            embeddedKey: 'one',
             version: 1,
         ));
 
@@ -399,6 +406,7 @@ final class ThemeRestControllersUnitTest extends TestCase
             name: 'one',
             isDefault: true,
             enabled: true,
+            embeddedKey: 'one',
             version: 1,
         ));
 
@@ -419,6 +427,7 @@ final class ThemeRestControllersUnitTest extends TestCase
             name: 'one',
             isDefault: true,
             enabled: true,
+            embeddedKey: 'one',
             version: 1,
         ));
 
@@ -439,6 +448,7 @@ final class ThemeRestControllersUnitTest extends TestCase
             name: 'one',
             isDefault: true,
             enabled: true,
+            embeddedKey: 'one',
             version: 1,
         ));
 

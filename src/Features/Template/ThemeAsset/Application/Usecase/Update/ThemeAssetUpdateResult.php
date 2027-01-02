@@ -11,6 +11,7 @@ use Civi\Lughauth\Features\Template\ThemeAsset\Domain\ValueObject\Holder\ThemeAs
 use Civi\Lughauth\Features\Template\ThemeAsset\Domain\ValueObject\Holder\ThemeAssetTypeAttributeHolder;
 use Civi\Lughauth\Features\Template\ThemeAsset\Domain\ValueObject\Holder\ThemeAssetContentAttributeHolder;
 use Civi\Lughauth\Features\Template\ThemeAsset\Domain\ValueObject\Holder\ThemeAssetEnabledAttributeHolder;
+use Civi\Lughauth\Features\Template\ThemeAsset\Domain\ValueObject\Holder\ThemeAssetPackageHashAttributeHolder;
 use Civi\Lughauth\Features\Template\ThemeAsset\Domain\ValueObject\Holder\ThemeAssetVersionAttributeHolder;
 use Civi\Lughauth\Features\Template\ThemeAsset\Domain\ThemeAssetAttributes;
 
@@ -22,6 +23,7 @@ class ThemeAssetUpdateResult
     use ThemeAssetTypeAttributeHolder;
     use ThemeAssetContentAttributeHolder;
     use ThemeAssetEnabledAttributeHolder;
+    use ThemeAssetPackageHashAttributeHolder;
     use ThemeAssetVersionAttributeHolder;
 
     private const array UNSETS = [
@@ -31,6 +33,7 @@ class ThemeAssetUpdateResult
       'type' => 'unsetType',
       'content' => 'unsetContent',
       'enabled' => 'unsetEnabled',
+      'packageHash' => 'unsetPackageHash',
       'version' => 'unsetVersion',
     ];
 
@@ -43,6 +46,7 @@ class ThemeAssetUpdateResult
             $this->readTypeFrom($att);
             $this->readContentFrom($att);
             $this->readEnabledFrom($att);
+            $this->readPackageHashFrom($att);
             $this->readVersionFrom($att);
         }
     }
@@ -55,6 +59,7 @@ class ThemeAssetUpdateResult
         $this->writeTypeTo($att);
         $this->writeContentTo($att);
         $this->writeEnabledTo($att);
+        $this->writePackageHashTo($att);
         $this->writeVersionTo($att);
         return $att;
     }
@@ -72,6 +77,7 @@ class ThemeAssetUpdateResult
         $this->withDefaultType();
         $this->withDefaultContent();
         $this->withDefaultEnabled();
+        $this->withDefaultPackageHash();
         $this->withDefaultVersion();
         return $this;
     }

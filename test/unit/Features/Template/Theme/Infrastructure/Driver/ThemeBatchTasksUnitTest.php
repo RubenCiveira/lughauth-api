@@ -179,6 +179,7 @@ final class ThemeBatchTasksUnitTest extends TestCase
             name: 'one',
             isDefault: true,
             enabled: true,
+            embeddedKey: 'one',
             version: 1,
         ));
         $other = $this->writer->create(new Theme(
@@ -187,6 +188,7 @@ final class ThemeBatchTasksUnitTest extends TestCase
             name: 'other',
             isDefault: false,
             enabled: false,
+            embeddedKey: 'other',
             version: 2,
         ));
         $reader = $this->build(ThemeTaskReader::class);
@@ -218,6 +220,7 @@ final class ThemeBatchTasksUnitTest extends TestCase
             name: 'one',
             isDefault: true,
             enabled: true,
+            embeddedKey: 'one',
             version: 1,
         ));
         $this->writer->create(new Theme(
@@ -226,6 +229,7 @@ final class ThemeBatchTasksUnitTest extends TestCase
             name: 'other',
             isDefault: false,
             enabled: false,
+            embeddedKey: 'other',
             version: 2,
         ));
 
@@ -246,6 +250,7 @@ final class ThemeBatchTasksUnitTest extends TestCase
             name: 'one',
             isDefault: true,
             enabled: true,
+            embeddedKey: 'one',
             version: 1,
         ));
         $other = $this->writer->create(new Theme(
@@ -254,6 +259,7 @@ final class ThemeBatchTasksUnitTest extends TestCase
             name: 'other',
             isDefault: false,
             enabled: false,
+            embeddedKey: 'other',
             version: 2,
         ));
 
@@ -277,6 +283,7 @@ final class ThemeBatchTasksUnitTest extends TestCase
             name: 'one',
             isDefault: true,
             enabled: true,
+            embeddedKey: 'one',
             version: 1,
         ));
         $other = $this->writer->create(new Theme(
@@ -285,6 +292,7 @@ final class ThemeBatchTasksUnitTest extends TestCase
             name: 'other',
             isDefault: false,
             enabled: false,
+            embeddedKey: 'other',
             version: 2,
         ));
 
@@ -308,6 +316,7 @@ final class ThemeBatchTasksUnitTest extends TestCase
             name: 'one',
             isDefault: true,
             enabled: true,
+            embeddedKey: 'one',
             version: 1,
         ));
         $other = $this->writer->create(new Theme(
@@ -316,6 +325,7 @@ final class ThemeBatchTasksUnitTest extends TestCase
             name: 'other',
             isDefault: false,
             enabled: false,
+            embeddedKey: 'other',
             version: 2,
         ));
         $values = new Theme(
@@ -324,6 +334,7 @@ final class ThemeBatchTasksUnitTest extends TestCase
             name: 'other',
             isDefault: false,
             enabled: false,
+            embeddedKey: 'other',
             version: 2,
         );
         $changes = ThemeBulkEditChanges::parse([['field' => 'tenant', 'operation' => 'setNull']]);
@@ -358,6 +369,7 @@ final class ThemeBatchTasksUnitTest extends TestCase
             name: 'one',
             isDefault: true,
             enabled: true,
+            embeddedKey: 'one',
             version: 1,
         ));
         $changes = ThemeBulkEditChanges::parse([['field' => 'name', 'operation' => 'prefix', 'value' => 'P-']]);
@@ -368,5 +380,26 @@ final class ThemeBatchTasksUnitTest extends TestCase
         // @Assert
         $changed = $this->reader->resolve(new ThemeRef($one->uid()));
         $this->assertSame(null === $one->getName() ? null : 'P-' . $one->getName(), $changed->getName());
+    }
+
+    public function test_bulk_edit_clear_empties_an_optional_field(): void
+    {
+        // @Arrange
+        $one = $this->writer->create(new Theme(
+            uid: 'one',
+            tenant: new TenantRef('one'),
+            name: 'one',
+            isDefault: true,
+            enabled: true,
+            embeddedKey: 'one',
+            version: 1,
+        ));
+        $changes = ThemeBulkEditChanges::parse([['field' => 'embeddedKey', 'operation' => 'clear']]);
+
+        // @Act
+        $this->runTask(ThemeTaskBulkEdit::class, ['filter' => new ThemeFilter(), 'changes' => $changes]);
+
+        // @Assert
+        $this->assertNull($this->reader->resolve(new ThemeRef($one->uid()))->getEmbeddedKey());
     }
 }

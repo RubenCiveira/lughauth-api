@@ -27,6 +27,7 @@ final class ThemeAssetAuditAdapterUnitTest extends TestCase
             type: 'one',
             content: 'store://bin',
             enabled: true,
+            packageHash: 'one',
             version: 1,
         );
         $other = new ThemeAsset(
@@ -36,6 +37,7 @@ final class ThemeAssetAuditAdapterUnitTest extends TestCase
             type: 'other',
             content: 'store://obin',
             enabled: false,
+            packageHash: 'other',
             version: 2,
         );
         // @Act

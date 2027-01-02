@@ -12,6 +12,7 @@ use Civi\Lughauth\Shared\Value\Validation\ConstraintFail;
 use Civi\Lughauth\Shared\Value\Validation\ConstraintFailList;
 use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
 use Civi\Lughauth\Features\Template\Theme\Domain\ValueObject\ThemeNameVO;
+use Civi\Lughauth\Features\Template\Theme\Domain\ValueObject\ThemeEmbeddedKeyVO;
 
 /**
  * The changes of a bulk edit of Theme: the fields, in the order they are applied, and the
@@ -25,6 +26,7 @@ final class ThemeBulkEditChanges
       'name' => ['replace', 'prefix', 'suffix'],
       'isDefault' => ['setTrue', 'setFalse'],
       'enabled' => ['setTrue', 'setFalse'],
+      'embeddedKey' => ['replace', 'prefix', 'suffix', 'clear'],
     ];
     /** The integer fields: multiply rounds them. */
     private const array INTEGERS = [];
@@ -150,6 +152,7 @@ final class ThemeBulkEditChanges
     {
         return match ($field) {
             'name' => $original->getName(),
+            'embeddedKey' => $original->getEmbeddedKey(),
             default => null,
         };
     }
@@ -158,6 +161,7 @@ final class ThemeBulkEditChanges
     {
         match ($field) {
             'name' => ThemeNameVO::tryFrom($value, $errors),
+            'embeddedKey' => ThemeEmbeddedKeyVO::tryFrom($value, $errors),
             default => null,
         };
     }
@@ -169,6 +173,7 @@ final class ThemeBulkEditChanges
             'name' => $attributes->name(null === $value ? null : ThemeNameVO::tryFrom($value, $errors)),
             'isDefault' => $attributes->isDefault($value),
             'enabled' => $attributes->enabled($value),
+            'embeddedKey' => $attributes->embeddedKey(null === $value ? null : ThemeEmbeddedKeyVO::tryFrom($value, $errors)),
             default => null,
         };
     }

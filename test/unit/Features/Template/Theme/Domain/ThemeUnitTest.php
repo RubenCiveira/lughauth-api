@@ -18,6 +18,7 @@ final class ThemeUnitTest extends TestCase
             name: 'one',
             isDefault: true,
             enabled: true,
+            embeddedKey: 'one',
             version: 1,
         );
 
@@ -36,6 +37,8 @@ final class ThemeUnitTest extends TestCase
         $this->assertTrue($one->isIsDefaultChanged());
         $this->assertEquals($one->isEnabled(), $other->isEnabled());
         $this->assertTrue($one->isEnabledChanged());
+        $this->assertEquals($one->getEmbeddedKey(), $other->getEmbeddedKey());
+        $this->assertTrue($one->isEmbeddedKeyChanged());
         $this->assertEquals($one->getVersion(), $other->getVersion());
         $this->assertTrue($one->isVersionChanged());
     }
@@ -48,6 +51,7 @@ final class ThemeUnitTest extends TestCase
             name: 'one',
             isDefault: true,
             enabled: true,
+            embeddedKey: 'one',
             version: 1,
         );
         $other = new Theme(
@@ -56,6 +60,7 @@ final class ThemeUnitTest extends TestCase
             name: 'other',
             isDefault: false,
             enabled: false,
+            embeddedKey: 'other',
             version: 2,
         );
 
@@ -72,6 +77,8 @@ final class ThemeUnitTest extends TestCase
         $this->assertTrue($one->isIsDefaultChanged($base));
         $this->assertEquals($one->isEnabled(), $other->isEnabled());
         $this->assertTrue($one->isEnabledChanged($base));
+        $this->assertEquals($one->getEmbeddedKey(), $other->getEmbeddedKey());
+        $this->assertTrue($one->isEmbeddedKeyChanged($base));
         $this->assertEquals($one->getVersion(), $other->getVersion());
         $this->assertTrue($one->isVersionChanged($base));
     }
@@ -84,6 +91,7 @@ final class ThemeUnitTest extends TestCase
             name: 'one',
             isDefault: true,
             enabled: true,
+            embeddedKey: 'one',
             version: 1,
         );
 
@@ -96,6 +104,7 @@ final class ThemeUnitTest extends TestCase
         $this->assertEquals('one', $json['name']);
         $this->assertEquals(true, $json['isDefault']);
         $this->assertEquals(true, $json['enabled']);
+        $this->assertEquals('one', $json['embeddedKey']);
         $this->assertEquals(1, $json['version']);
     }
     public function test_create_store_values(): void
@@ -107,6 +116,7 @@ final class ThemeUnitTest extends TestCase
             name: 'one',
             isDefault: true,
             enabled: true,
+            embeddedKey: 'one',
             version: 1,
         );
 
@@ -123,6 +133,8 @@ final class ThemeUnitTest extends TestCase
         $this->assertTrue($one->isIsDefaultChanged());
         $this->assertEquals($one->isEnabled(), $other->isEnabled());
         $this->assertTrue($one->isEnabledChanged());
+        $this->assertEquals($one->getEmbeddedKey(), $other->getEmbeddedKey());
+        $this->assertTrue($one->isEmbeddedKeyChanged());
         $this->assertEquals($one->getVersion(), $other->getVersion());
         $this->assertTrue($one->isVersionChanged());
         $this->assertCount(0, $one->getTheEvents());
@@ -136,6 +148,7 @@ final class ThemeUnitTest extends TestCase
             name: 'one',
             isDefault: true,
             enabled: true,
+            embeddedKey: 'one',
             version: 1,
         );
         $other = new Theme(
@@ -144,6 +157,7 @@ final class ThemeUnitTest extends TestCase
             name: 'other',
             isDefault: false,
             enabled: false,
+            embeddedKey: 'other',
             version: 2,
         );
 
@@ -160,6 +174,8 @@ final class ThemeUnitTest extends TestCase
         $this->assertTrue($one->isIsDefaultChanged($base));
         $this->assertEquals($one->isEnabled(), $other->isEnabled());
         $this->assertTrue($one->isEnabledChanged($base));
+        $this->assertEquals($one->getEmbeddedKey(), $other->getEmbeddedKey());
+        $this->assertTrue($one->isEmbeddedKeyChanged($base));
         $this->assertEquals($one->getVersion(), $other->getVersion());
         $this->assertTrue($one->isVersionChanged($base));
         $this->assertCount(0, $other->getTheEvents());
@@ -174,6 +190,7 @@ final class ThemeUnitTest extends TestCase
             name: 'one',
             isDefault: true,
             enabled: true,
+            embeddedKey: 'one',
             version: 1,
         );
 
@@ -190,6 +207,8 @@ final class ThemeUnitTest extends TestCase
         $this->assertTrue($one->isIsDefaultChanged());
         $this->assertEquals($one->isEnabled(), $other->isEnabled());
         $this->assertTrue($one->isEnabledChanged());
+        $this->assertEquals($one->getEmbeddedKey(), $other->getEmbeddedKey());
+        $this->assertTrue($one->isEmbeddedKeyChanged());
         $this->assertEquals($one->getVersion(), $other->getVersion());
         $this->assertTrue($one->isVersionChanged());
     }
@@ -202,6 +221,7 @@ final class ThemeUnitTest extends TestCase
             name: 'one',
             isDefault: true,
             enabled: true,
+            embeddedKey: 'one',
             version: 1,
         );
         $sourceEnabled = false;
@@ -225,6 +245,7 @@ final class ThemeUnitTest extends TestCase
             name: 'one',
             isDefault: true,
             enabled: true,
+            embeddedKey: 'one',
             version: 1,
         );
         $sourceEnabled = true;

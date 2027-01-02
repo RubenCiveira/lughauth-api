@@ -136,13 +136,14 @@ class ThemeAssetPdoConnector
         $span = $this->startSpan("Execute insert sql query for Theme asset");
         try {
             try {
-                $this->db->execute('INSERT INTO "template_theme_asset" ( "uid", "theme", "code", "type", "content", "enabled", "version") VALUES ( :uid, :theme, :code, :type, :content, :enabled, :version)', [
+                $this->db->execute('INSERT INTO "template_theme_asset" ( "uid", "theme", "code", "type", "content", "enabled", "package_hash", "version") VALUES ( :uid, :theme, :code, :type, :content, :enabled, :packageHash, :version)', [
                      new SqlParam(name: 'uid', value: $entity->uid(), type: SqlParam::STR),
                      new SqlParam(name: 'theme', value: $entity->getTheme()->uid(), type: SqlParam::STR),
                      new SqlParam(name: 'code', value: $entity->getCode(), type: SqlParam::STR),
                      new SqlParam(name: 'type', value: $entity->getType(), type: SqlParam::STR),
                      new SqlParam(name: 'content', value: $entity->getContent(), type: SqlParam::STR),
                      new SqlParam(name: 'enabled', value: $entity->isEnabled(), type: SqlParam::BOOL),
+                     new SqlParam(name: 'packageHash', value: $entity->getPackageHash(), type: SqlParam::STR),
                      new SqlParam(name: 'version', value: $entity->getVersion() ?? 0, type: SqlParam::INT)
                 ]);
             } catch (NotUniqueException $ex) {
@@ -170,13 +171,14 @@ class ThemeAssetPdoConnector
         $span = $this->startSpan("Execute update sql query for Theme asset");
         try {
             try {
-                $result = $this->db->execute('UPDATE "template_theme_asset" SET "theme" = :theme , "code" = :code , "type" = :type , "content" = :content , "enabled" = :enabled , "version" = :version WHERE "uid" = :uid and "version" = :_lock_version', [
+                $result = $this->db->execute('UPDATE "template_theme_asset" SET "theme" = :theme , "code" = :code , "type" = :type , "content" = :content , "enabled" = :enabled , "package_hash" = :packageHash , "version" = :version WHERE "uid" = :uid and "version" = :_lock_version', [
                      new SqlParam(name: 'uid', value: $update->uid(), type: SqlParam::STR),
                      new SqlParam(name: 'theme', value: $update->getTheme()->uid(), type: SqlParam::STR),
                      new SqlParam(name: 'code', value: $update->getCode(), type: SqlParam::STR),
                      new SqlParam(name: 'type', value: $update->getType(), type: SqlParam::STR),
                      new SqlParam(name: 'content', value: $update->getContent(), type: SqlParam::STR),
                      new SqlParam(name: 'enabled', value: $update->isEnabled(), type: SqlParam::BOOL),
+                     new SqlParam(name: 'packageHash', value: $update->getPackageHash(), type: SqlParam::STR),
                      new SqlParam(name: 'version', value: ($update->getVersion() ?? 0) + 1, type: SqlParam::INT),
                      new SqlParam(name: '_lock_version', value: $update->getVersion(), type: SqlParam::INT)
                 ]);
@@ -412,6 +414,7 @@ class ThemeAssetPdoConnector
             }
             $content = ThemeAssetContentVO::fromStored($rawContent);
             $enabled = isset($row['enabled']) ? !! $row['enabled'] : null;
+            $packageHash = $row['package_hash'] ?? null;
             $version = $row['version'] ?? null;
             return new ThemeAsset(
                 uid: $uid,
@@ -420,6 +423,7 @@ class ThemeAssetPdoConnector
                 type: $type,
                 content: $content,
                 enabled: $enabled,
+                packageHash: $packageHash,
                 version: $version,
             );
         } catch (Throwable $ex) {

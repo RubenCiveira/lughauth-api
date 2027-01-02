@@ -135,12 +135,13 @@ class ThemePdoConnector
         $span = $this->startSpan("Execute insert sql query for Theme");
         try {
             try {
-                $this->db->execute('INSERT INTO "template_theme" ( "uid", "tenant", "name", "is_default", "enabled", "version") VALUES ( :uid, :tenant, :name, :isDefault, :enabled, :version)', [
+                $this->db->execute('INSERT INTO "template_theme" ( "uid", "tenant", "name", "is_default", "enabled", "embedded_key", "version") VALUES ( :uid, :tenant, :name, :isDefault, :enabled, :embeddedKey, :version)', [
                      new SqlParam(name: 'uid', value: $entity->uid(), type: SqlParam::STR),
                      new SqlParam(name: 'tenant', value: $entity->getTenant()?->uid(), type: SqlParam::STR),
                      new SqlParam(name: 'name', value: $entity->getName(), type: SqlParam::STR),
                      new SqlParam(name: 'isDefault', value: $entity->isIsDefault(), type: SqlParam::BOOL),
                      new SqlParam(name: 'enabled', value: $entity->isEnabled(), type: SqlParam::BOOL),
+                     new SqlParam(name: 'embeddedKey', value: $entity->getEmbeddedKey(), type: SqlParam::STR),
                      new SqlParam(name: 'version', value: $entity->getVersion() ?? 0, type: SqlParam::INT)
                 ]);
             } catch (NotUniqueException $ex) {
@@ -168,12 +169,13 @@ class ThemePdoConnector
         $span = $this->startSpan("Execute update sql query for Theme");
         try {
             try {
-                $result = $this->db->execute('UPDATE "template_theme" SET "tenant" = :tenant , "name" = :name , "is_default" = :isDefault , "enabled" = :enabled , "version" = :version WHERE "uid" = :uid and "version" = :_lock_version', [
+                $result = $this->db->execute('UPDATE "template_theme" SET "tenant" = :tenant , "name" = :name , "is_default" = :isDefault , "enabled" = :enabled , "embedded_key" = :embeddedKey , "version" = :version WHERE "uid" = :uid and "version" = :_lock_version', [
                      new SqlParam(name: 'uid', value: $update->uid(), type: SqlParam::STR),
                      new SqlParam(name: 'tenant', value: $update->getTenant()?->uid(), type: SqlParam::STR),
                      new SqlParam(name: 'name', value: $update->getName(), type: SqlParam::STR),
                      new SqlParam(name: 'isDefault', value: $update->isIsDefault(), type: SqlParam::BOOL),
                      new SqlParam(name: 'enabled', value: $update->isEnabled(), type: SqlParam::BOOL),
+                     new SqlParam(name: 'embeddedKey', value: $update->getEmbeddedKey(), type: SqlParam::STR),
                      new SqlParam(name: 'version', value: ($update->getVersion() ?? 0) + 1, type: SqlParam::INT),
                      new SqlParam(name: '_lock_version', value: $update->getVersion(), type: SqlParam::INT)
                 ]);
@@ -404,6 +406,7 @@ class ThemePdoConnector
             }
             $isDefault = isset($row['is_default']) ? !! $row['is_default'] : null;
             $enabled = isset($row['enabled']) ? !! $row['enabled'] : null;
+            $embeddedKey = $row['embedded_key'] ?? null;
             $version = $row['version'] ?? null;
             return new Theme(
                 uid: $uid,
@@ -411,6 +414,7 @@ class ThemePdoConnector
                 name: $name,
                 isDefault: $isDefault,
                 enabled: $enabled,
+                embeddedKey: $embeddedKey,
                 version: $version,
             );
         } catch (Throwable $ex) {

@@ -56,6 +56,13 @@ class ThemeAssetApiDTO
     )]
     public ?bool $enabled = null;
     #[OA\Property(
+        property: "packageHash",
+        title: "package hash",
+        description: 'SHA-256 of the packaged file last applied to the asset, set when the theme is installed or updated from a package. Empty for a file added by hand, which an update never touches.',
+        type: "string"
+    )]
+    public ?string $packageHash = null;
+    #[OA\Property(
         property: "version",
         title: "version",
         description: 'Campo con el número de version de theme asset para controlar bloqueos optimistas',

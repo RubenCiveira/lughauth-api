@@ -71,6 +71,7 @@ final class ThemeCommandRepositoryAdapterUnitTest extends TestCase
             name: 'one',
             isDefault: true,
             enabled: true,
+            embeddedKey: 'one',
             version: 1,
         );
 
@@ -96,6 +97,7 @@ final class ThemeCommandRepositoryAdapterUnitTest extends TestCase
             name: 'one',
             isDefault: true,
             enabled: true,
+            embeddedKey: 'one',
             version: 1,
         ));
         $changed = $created->replace((new Theme(
@@ -104,6 +106,7 @@ final class ThemeCommandRepositoryAdapterUnitTest extends TestCase
             name: 'other',
             isDefault: false,
             enabled: false,
+            embeddedKey: 'other',
             version: 2,
         ))->toAttributes())->withVersion($created->getVersion());
 
@@ -127,6 +130,7 @@ final class ThemeCommandRepositoryAdapterUnitTest extends TestCase
             name: 'one',
             isDefault: true,
             enabled: true,
+            embeddedKey: 'one',
             version: 1,
         ));
         $repository->update(new ThemeRef($created->uid()), $created);
@@ -148,6 +152,7 @@ final class ThemeCommandRepositoryAdapterUnitTest extends TestCase
             name: 'one',
             isDefault: true,
             enabled: true,
+            embeddedKey: 'one',
             version: 1,
         );
 
@@ -168,6 +173,7 @@ final class ThemeCommandRepositoryAdapterUnitTest extends TestCase
             name: 'one',
             isDefault: true,
             enabled: true,
+            embeddedKey: 'one',
             version: 1,
         );
 
@@ -195,6 +201,7 @@ final class ThemeCommandRepositoryAdapterUnitTest extends TestCase
             name: 'one',
             isDefault: true,
             enabled: true,
+            embeddedKey: 'one',
             version: 1,
         ));
         $other = $repository->create(new Theme(
@@ -203,6 +210,7 @@ final class ThemeCommandRepositoryAdapterUnitTest extends TestCase
             name: 'other',
             isDefault: false,
             enabled: false,
+            embeddedKey: 'other',
             version: 2,
         ));
 
@@ -226,6 +234,7 @@ final class ThemeCommandRepositoryAdapterUnitTest extends TestCase
             name: 'one',
             isDefault: true,
             enabled: true,
+            embeddedKey: 'one',
             version: 1,
         ));
         $repository->create(new Theme(
@@ -234,6 +243,7 @@ final class ThemeCommandRepositoryAdapterUnitTest extends TestCase
             name: 'other',
             isDefault: false,
             enabled: false,
+            embeddedKey: 'other',
             version: 2,
         ));
 
@@ -255,6 +265,7 @@ final class ThemeCommandRepositoryAdapterUnitTest extends TestCase
             name: 'one',
             isDefault: true,
             enabled: true,
+            embeddedKey: 'one',
             version: 1,
         ));
 
@@ -268,6 +279,7 @@ final class ThemeCommandRepositoryAdapterUnitTest extends TestCase
             name: 'one',
             isDefault: true,
             enabled: true,
+            embeddedKey: 'one',
             version: 1,
         ));
     }
@@ -281,6 +293,7 @@ final class ThemeCommandRepositoryAdapterUnitTest extends TestCase
             name: 'one',
             isDefault: true,
             enabled: true,
+            embeddedKey: 'one',
             version: 1,
         ));
         $other = new Theme(
@@ -289,6 +302,7 @@ final class ThemeCommandRepositoryAdapterUnitTest extends TestCase
             name: 'other',
             isDefault: false,
             enabled: false,
+            embeddedKey: 'other',
             version: 2,
         );
         $repository = $this->repository();

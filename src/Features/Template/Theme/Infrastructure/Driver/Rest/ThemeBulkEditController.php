@@ -34,7 +34,7 @@ class ThemeBulkEditController
     #[OA\Patch(
         path: "/api/document/theme/~/bulk-edit",
         tags: ["Theme"],
-        description: "Change some fields (tenant, name, isDefault, enabled) in the Theme that match the filter",
+        description: "Change some fields (tenant, name, isDefault, enabled, embeddedKey) in the Theme that match the filter",
         requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(type: "object", properties: [
         new OA\Property(property: "changes", type: "array", items: new OA\Items(type: "object", properties: [
           new OA\Property(property: "field", type: "string"),

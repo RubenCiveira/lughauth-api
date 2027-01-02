@@ -49,6 +49,13 @@ class ThemeApiDTO
     )]
     public ?bool $enabled = null;
     #[OA\Property(
+        property: "embeddedKey",
+        title: "embedded key",
+        description: 'Key of the theme in the catalog packaged with the application (e.g. documents/corporate). With it, the theme can be reinstalled from the package; without it, it is updated by importing a ZIP.',
+        type: "string"
+    )]
+    public ?string $embeddedKey = null;
+    #[OA\Property(
         property: "version",
         title: "version",
         description: 'Campo con el número de version de theme para controlar bloqueos optimistas',

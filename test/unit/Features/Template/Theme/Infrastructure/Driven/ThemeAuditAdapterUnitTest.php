@@ -26,6 +26,7 @@ final class ThemeAuditAdapterUnitTest extends TestCase
             name: 'one',
             isDefault: true,
             enabled: true,
+            embeddedKey: 'one',
             version: 1,
         );
         $other = new Theme(
@@ -34,6 +35,7 @@ final class ThemeAuditAdapterUnitTest extends TestCase
             name: 'other',
             isDefault: false,
             enabled: false,
+            embeddedKey: 'other',
             version: 2,
         );
         // @Act

@@ -16,6 +16,8 @@ use Civi\Lughauth\Features\Template\ThemeAsset\Domain\ValueObject\ThemeAssetCont
 use Civi\Lughauth\Features\Template\ThemeAsset\Domain\ValueObject\Accessor\ThemeAssetContentAccessor;
 use Civi\Lughauth\Features\Template\ThemeAsset\Domain\ValueObject\ThemeAssetEnabledVO;
 use Civi\Lughauth\Features\Template\ThemeAsset\Domain\ValueObject\Accessor\ThemeAssetEnabledAccessor;
+use Civi\Lughauth\Features\Template\ThemeAsset\Domain\ValueObject\ThemeAssetPackageHashVO;
+use Civi\Lughauth\Features\Template\ThemeAsset\Domain\ValueObject\Accessor\ThemeAssetPackageHashAccessor;
 use Civi\Lughauth\Features\Template\ThemeAsset\Domain\ValueObject\ThemeAssetVersionVO;
 use Civi\Lughauth\Features\Template\ThemeAsset\Domain\ValueObject\Accessor\ThemeAssetVersionAccessor;
 use Civi\Lughauth\Features\Template\ThemeAsset\Domain\Formula\EnabledCalculator;
@@ -35,6 +37,7 @@ class ThemeAsset extends ThemeAssetRef
     use ThemeAssetTypeAccessor;
     use ThemeAssetContentAccessor;
     use ThemeAssetEnabledAccessor;
+    use ThemeAssetPackageHashAccessor;
     use ThemeAssetVersionAccessor;
     private array $recordedEvents = [];
 
@@ -45,6 +48,7 @@ class ThemeAsset extends ThemeAssetRef
         ThemeAssetTypeVO|string $type,
         ThemeAssetContentVO|string $content,
         ThemeAssetEnabledVO|bool|null $enabled = null,
+        ThemeAssetPackageHashVO|string|null $packageHash = null,
         ThemeAssetVersionVO|int|null $version = null,
     ) {
         parent::__construct($uid);
@@ -53,6 +57,7 @@ class ThemeAsset extends ThemeAssetRef
         $this->_type = ThemeAssetTypeVO::from($type);
         $this->_content = ThemeAssetContentVO::from($content);
         $this->_enabled = null === $enabled ? ThemeAssetEnabledVO::empty() : ThemeAssetEnabledVO::from($enabled);
+        $this->_packageHash = null === $packageHash ? ThemeAssetPackageHashVO::empty() : ThemeAssetPackageHashVO::from($packageHash);
         $this->_version = null === $version ? ThemeAssetVersionVO::empty() : ThemeAssetVersionVO::from($version);
     }
     public function replace(ThemeAssetAttributes $values): ThemeAsset
@@ -63,6 +68,7 @@ class ThemeAsset extends ThemeAssetRef
         $value->_type = $values->getTypeOrCurrent($this->_type);
         $value->_content = $values->getContentOrCurrent($this->_content);
         $value->_enabled = $values->getEnabledOrCurrent($this->_enabled);
+        $value->_packageHash = $values->getPackageHashOrCurrent($this->_packageHash);
         $value->_version = $values->getVersionOrCurrent($this->_version);
         return $value;
     }
@@ -119,6 +125,7 @@ class ThemeAsset extends ThemeAssetRef
         $data['code'] = $this->getCode();
         $data['type'] = $this->getType();
         $data['enabled'] = $this->isEnabled();
+        $data['packageHash'] = $this->getPackageHash();
         $data['version'] = $this->getVersion();
         return $data;
     }
@@ -131,6 +138,7 @@ class ThemeAsset extends ThemeAssetRef
           ->type($this->_type)
           ->content($this->_content)
           ->enabled($this->_enabled)
+          ->packageHash($this->_packageHash)
           ->version($this->_version);
     }
     public function getTheEvents(): array

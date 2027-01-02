@@ -22,6 +22,7 @@ use Civi\Lughauth\Features\Template\ThemeAsset\Domain\ValueObject\ThemeAssetType
 use Civi\Lughauth\Features\Template\ThemeAsset\Domain\ValueObject\ThemeAssetContentVO;
 use Civi\Lughauth\Shared\Context;
 use Civi\Lughauth\Shared\Security\MagicLinkService;
+use Civi\Lughauth\Features\Template\ThemeAsset\Domain\ValueObject\ThemeAssetPackageHashVO;
 use Civi\Lughauth\Features\Template\ThemeAsset\Domain\ValueObject\ThemeAssetVersionVO;
 use Civi\Lughauth\Shared\Value\Validation\ConstraintFailList;
 use Civi\Lughauth\Features\Template\ThemeAsset\Application\Usecase\Update\ThemeAssetUpdateParams;
@@ -117,6 +118,7 @@ class ThemeAssetUpdateController
                     $value->content($valueContent);
                 }
             }
+            $value->packageHash(ThemeAssetPackageHashVO::tryFrom($body['packageHash'] ?? null, $errorsList));
             $value->version(ThemeAssetVersionVO::tryFrom($body['version'] ?? null, $errorsList));
             if ($errorsList->hasErrors()) {
                 throw $errorsList->asConstraintException();
@@ -145,6 +147,7 @@ class ThemeAssetUpdateController
                 $dto->content = $this->links->create($url, $request);
             }
             $dto->enabled = $value->isEnabled();
+            $dto->packageHash = $value->getPackageHash();
             $dto->version = $value->getVersion();
             return $dto;
         } catch (Throwable $ex) {

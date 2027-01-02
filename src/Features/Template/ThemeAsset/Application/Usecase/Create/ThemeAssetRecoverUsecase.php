@@ -25,6 +25,7 @@ use Civi\Lughauth\Features\Template\ThemeAsset\Domain\ValueObject\ThemeAssetThem
 use Civi\Lughauth\Features\Template\Theme\Domain\ThemeRef;
 use Civi\Lughauth\Features\Template\ThemeAsset\Domain\ValueObject\ThemeAssetCodeVO;
 use Civi\Lughauth\Features\Template\ThemeAsset\Domain\ValueObject\ThemeAssetTypeVO;
+use Civi\Lughauth\Features\Template\ThemeAsset\Domain\ValueObject\ThemeAssetPackageHashVO;
 use Civi\Lughauth\Features\Template\ThemeAsset\Domain\ValueObject\ThemeAssetUidVO;
 use Civi\Lughauth\Features\Template\ThemeAsset\Domain\ValueObject\ThemeAssetVersionVO;
 
@@ -39,7 +40,7 @@ class ThemeAssetRecoverUsecase
 
     /** The fields of the entity for its recoveries. */
     private const array FIELDS = [
-      'restorable' => ['theme', 'code', 'type'],
+      'restorable' => ['theme', 'code', 'type', 'packageHash'],
       'ignored' => ['uid', 'version'],
       'masked' => [],
       'required' => [],
@@ -144,6 +145,7 @@ class ThemeAssetRecoverUsecase
             'theme' => $params->theme(ThemeAssetThemeVO::tryFrom(null === $value ? null : new ThemeRef($value), $fails)),
             'code' => $params->code(ThemeAssetCodeVO::tryFrom(HistoryRestorePlanner::read($value, 'text'), $fails)),
             'type' => $params->type(ThemeAssetTypeVO::tryFrom(HistoryRestorePlanner::read($value, 'text'), $fails)),
+            'packageHash' => $params->packageHash(ThemeAssetPackageHashVO::tryFrom(HistoryRestorePlanner::read($value, 'text'), $fails)),
             default => null,
         };
     }

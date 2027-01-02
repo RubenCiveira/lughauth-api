@@ -7,6 +7,7 @@ namespace Civi\Lughauth\Bootstrap\Plugin;
 
 use Civi\Lughauth\Shared\Infrastructure\AggregatedMicroPlugin;
 use Civi\Lughauth\Features\Document\Rendering\Infrastructure\Driver\RenderingPlugin;
+use Civi\Lughauth\Features\Document\Package\Infrastructure\Driver\ThemePackagePlugin;
 use Civi\Lughauth\Features\Template\Snippet\Infrastructure\Driver\SnippetPlugin;
 use Civi\Lughauth\Features\Template\ThemeVersion\Infrastructure\Driver\ThemeVersionPlugin;
 use Civi\Lughauth\Features\Template\SnippetVersion\Infrastructure\Driver\SnippetVersionPlugin;
@@ -23,6 +24,7 @@ class TemplatePlugin extends AggregatedMicroPlugin
     {
         parent::__construct([
           new RenderingPlugin(),
+          new ThemePackagePlugin(),
           new \Civi\Lughauth\Features\Template\Template\Infrastructure\Driver\TemplatePlugin(),
           new SnippetPlugin(),
           new ThemeVersionPlugin(),

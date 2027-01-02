@@ -64,7 +64,8 @@
     "sokil/php-isocodes" : "^4.4",
     "sokil/php-isocodes-db-only" : "^4.0",
     "onelogin/php-saml" : "^4.3",
-    "php" : ">=8.4"
+    "php" : ">=8.4",
+    "ext-zip" : "*"
   },
   "require-dev" : {
     "phpunit/phpunit" : "^13.1",

@@ -11,6 +11,7 @@ use Civi\Lughauth\Features\Template\ThemeAsset\Domain\ValueObject\Holder\ThemeAs
 use Civi\Lughauth\Features\Template\ThemeAsset\Domain\ValueObject\Holder\ThemeAssetTypeAttributeHolder;
 use Civi\Lughauth\Features\Template\ThemeAsset\Domain\ValueObject\Holder\ThemeAssetContentAttributeHolder;
 use Civi\Lughauth\Features\Template\ThemeAsset\Domain\ValueObject\Holder\ThemeAssetEnabledAttributeHolder;
+use Civi\Lughauth\Features\Template\ThemeAsset\Domain\ValueObject\Holder\ThemeAssetPackageHashAttributeHolder;
 use Civi\Lughauth\Features\Template\ThemeAsset\Domain\ValueObject\Holder\ThemeAssetVersionAttributeHolder;
 use Civi\Lughauth\Shared\Value\Validation\ConstraintFailList;
 
@@ -22,6 +23,7 @@ class ThemeAssetAttributes
     use ThemeAssetTypeAttributeHolder;
     use ThemeAssetContentAttributeHolder;
     use ThemeAssetEnabledAttributeHolder;
+    use ThemeAssetPackageHashAttributeHolder;
     use ThemeAssetVersionAttributeHolder;
 
     private const array UNSETS = [
@@ -31,6 +33,7 @@ class ThemeAssetAttributes
       'type' => 'unsetType',
       'content' => 'unsetContent',
       'enabled' => 'unsetEnabled',
+      'packageHash' => 'unsetPackageHash',
       'version' => 'unsetVersion',
     ];
 
@@ -43,6 +46,7 @@ class ThemeAssetAttributes
         $type = $this->typeTryBuildInitial($errors);
         $content = $this->contentTryBuildInitial($errors);
         $enabled = $this->enabledTryBuildInitial($errors);
+        $packageHash = $this->packageHashTryBuildInitial($errors);
         $version = $this->versionTryBuildInitial($errors);
         if ($errors->hasErrors()) {
             throw $errors->asConstraintException();
@@ -59,6 +63,7 @@ class ThemeAssetAttributes
             type: $type,
             content: $content,
             enabled: $enabled,
+            packageHash: $packageHash,
             version: $version,
         );
     }
@@ -72,6 +77,7 @@ class ThemeAssetAttributes
         $this->withAssertedTypeRules($value, $errorsList);
         $this->withAssertedContentRules($value, $errorsList);
         $this->withAssertedEnabledRules($value, $errorsList);
+        $this->withAssertedPackageHashRules($value, $errorsList);
         $this->withAssertedVersionRules($value, $errorsList);
         if ($errorsList->hasErrors()) {
             throw $errorsList->asConstraintException();
@@ -92,6 +98,7 @@ class ThemeAssetAttributes
         $this->withDefaultType();
         $this->withDefaultContent();
         $this->withDefaultEnabled();
+        $this->withDefaultPackageHash();
         $this->withDefaultVersion();
         return $this;
     }

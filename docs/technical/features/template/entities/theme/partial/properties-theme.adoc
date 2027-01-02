@@ -9,5 +9,7 @@ Is default (boolean)::
 Theme used by templates that do not name one.
 Enabled (boolean)::
 Disabled themes are not used when rendering.
+Embedded key (string)::
+Key of the theme in the catalog packaged with the application (e.g. documents/corporate). With it, the theme can be reinstalled from the package; without it, it is updated by importing a ZIP.
 Version (integer)::
 Campo con el número de version de theme para controlar bloqueos optimistas

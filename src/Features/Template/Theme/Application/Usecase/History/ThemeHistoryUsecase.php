@@ -33,6 +33,7 @@ use Civi\Lughauth\Features\Identity\Tenant\Domain\TenantRef;
 use Civi\Lughauth\Features\Template\Theme\Domain\ValueObject\ThemeNameVO;
 use Civi\Lughauth\Features\Template\Theme\Domain\ValueObject\ThemeIsDefaultVO;
 use Civi\Lughauth\Features\Template\Theme\Domain\ValueObject\ThemeEnabledVO;
+use Civi\Lughauth\Features\Template\Theme\Domain\ValueObject\ThemeEmbeddedKeyVO;
 use Civi\Lughauth\Features\Template\Theme\Domain\ValueObject\ThemeVersionVO;
 
 /**
@@ -106,7 +107,7 @@ class ThemeHistoryUsecase
 
     /** The fields of the entity for its restores. */
     private const array FIELDS = [
-      'restorable' => ['tenant', 'name', 'isDefault', 'enabled'],
+      'restorable' => ['tenant', 'name', 'isDefault', 'enabled', 'embeddedKey'],
       'ignored' => ['uid', 'version'],
       'masked' => [],
       'omitted' => [],
@@ -206,6 +207,7 @@ class ThemeHistoryUsecase
             'name' => $params->name(ThemeNameVO::tryFrom(HistoryRestorePlanner::read($value, 'text'), $fails)),
             'isDefault' => $params->isDefault(ThemeIsDefaultVO::tryFrom(HistoryRestorePlanner::read($value, 'bool'), $fails)),
             'enabled' => $params->enabled(ThemeEnabledVO::tryFrom(HistoryRestorePlanner::read($value, 'bool'), $fails)),
+            'embeddedKey' => $params->embeddedKey(ThemeEmbeddedKeyVO::tryFrom(HistoryRestorePlanner::read($value, 'text'), $fails)),
             default => $fails->add(new ConstraintFail('not-restorable', [$field], [$value ?? ''], [])),
         };
     }

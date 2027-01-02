@@ -239,6 +239,7 @@ final class ThemeAssetRestControllersUnitTest extends TestCase
             type: 'one',
             content: 'store://bin',
             enabled: true,
+            packageHash: 'one',
             version: 1,
         ));
 
@@ -268,6 +269,7 @@ final class ThemeAssetRestControllersUnitTest extends TestCase
             type: 'one',
             content: 'store://bin',
             enabled: true,
+            packageHash: 'one',
             version: 1,
         ));
         $this->writer->create(new ThemeAsset(
@@ -277,6 +279,7 @@ final class ThemeAssetRestControllersUnitTest extends TestCase
             type: 'other',
             content: 'store://obin',
             enabled: false,
+            packageHash: 'other',
             version: 2,
         ));
 
@@ -367,6 +370,7 @@ final class ThemeAssetRestControllersUnitTest extends TestCase
             type: 'one',
             content: 'store://bin',
             enabled: true,
+            packageHash: 'one',
             version: 1,
         ));
         $body = $this->retrieved($stored->uid());
@@ -393,6 +397,7 @@ final class ThemeAssetRestControllersUnitTest extends TestCase
             type: 'one',
             content: 'store://bin',
             enabled: true,
+            packageHash: 'one',
             version: 1,
         ));
         $body = $this->retrieved($stored->uid());
@@ -417,6 +422,7 @@ final class ThemeAssetRestControllersUnitTest extends TestCase
             type: 'one',
             content: 'store://bin',
             enabled: true,
+            packageHash: 'one',
             version: 1,
         ));
         $this->call(ThemeAssetUpdateController::class, 'update', $this->request([], $this->retrieved($stored->uid())), ['uid' => $stored->uid()]);
@@ -448,6 +454,7 @@ final class ThemeAssetRestControllersUnitTest extends TestCase
             type: 'one',
             content: 'store://bin',
             enabled: true,
+            packageHash: 'one',
             version: 1,
         ));
 
@@ -469,6 +476,7 @@ final class ThemeAssetRestControllersUnitTest extends TestCase
             type: 'one',
             content: 'store://bin',
             enabled: true,
+            packageHash: 'one',
             version: 1,
         ));
 
@@ -490,6 +498,7 @@ final class ThemeAssetRestControllersUnitTest extends TestCase
             type: 'one',
             content: 'store://bin',
             enabled: true,
+            packageHash: 'one',
             version: 1,
         ));
 
@@ -511,6 +520,7 @@ final class ThemeAssetRestControllersUnitTest extends TestCase
             type: 'one',
             content: 'store://bin',
             enabled: true,
+            packageHash: 'one',
             version: 1,
         ));
 

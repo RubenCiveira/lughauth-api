@@ -11,5 +11,7 @@ Content* (binary)::
 The file itself.
 Enabled (boolean)::
 Disabled assets are not served.
+Package hash (string)::
+SHA-256 of the packaged file last applied to the asset, set when the theme is installed or updated from a package. Empty for a file added by hand, which an update never touches.
 Version (integer)::
 Campo con el número de version de theme asset para controlar bloqueos optimistas

@@ -14,6 +14,8 @@ use Civi\Lughauth\Features\Template\Theme\Domain\ValueObject\ThemeIsDefaultVO;
 use Civi\Lughauth\Features\Template\Theme\Domain\ValueObject\Accessor\ThemeIsDefaultAccessor;
 use Civi\Lughauth\Features\Template\Theme\Domain\ValueObject\ThemeEnabledVO;
 use Civi\Lughauth\Features\Template\Theme\Domain\ValueObject\Accessor\ThemeEnabledAccessor;
+use Civi\Lughauth\Features\Template\Theme\Domain\ValueObject\ThemeEmbeddedKeyVO;
+use Civi\Lughauth\Features\Template\Theme\Domain\ValueObject\Accessor\ThemeEmbeddedKeyAccessor;
 use Civi\Lughauth\Features\Template\Theme\Domain\ValueObject\ThemeVersionVO;
 use Civi\Lughauth\Features\Template\Theme\Domain\ValueObject\Accessor\ThemeVersionAccessor;
 use Civi\Lughauth\Features\Template\Theme\Domain\Event\ThemeCreateEvent;
@@ -29,6 +31,7 @@ class Theme extends ThemeRef
     use ThemeNameAccessor;
     use ThemeIsDefaultAccessor;
     use ThemeEnabledAccessor;
+    use ThemeEmbeddedKeyAccessor;
     use ThemeVersionAccessor;
     private array $recordedEvents = [];
 
@@ -38,6 +41,7 @@ class Theme extends ThemeRef
         ThemeTenantVO|TenantRef|null $tenant = null,
         ThemeIsDefaultVO|bool|null $isDefault = null,
         ThemeEnabledVO|bool|null $enabled = null,
+        ThemeEmbeddedKeyVO|string|null $embeddedKey = null,
         ThemeVersionVO|int|null $version = null,
     ) {
         parent::__construct($uid);
@@ -45,6 +49,7 @@ class Theme extends ThemeRef
         $this->_name = ThemeNameVO::from($name);
         $this->_isDefault = null === $isDefault ? ThemeIsDefaultVO::empty() : ThemeIsDefaultVO::from($isDefault);
         $this->_enabled = null === $enabled ? ThemeEnabledVO::empty() : ThemeEnabledVO::from($enabled);
+        $this->_embeddedKey = null === $embeddedKey ? ThemeEmbeddedKeyVO::empty() : ThemeEmbeddedKeyVO::from($embeddedKey);
         $this->_version = null === $version ? ThemeVersionVO::empty() : ThemeVersionVO::from($version);
     }
     public function replace(ThemeAttributes $values): Theme
@@ -54,6 +59,7 @@ class Theme extends ThemeRef
         $value->_name = $values->getNameOrCurrent($this->_name);
         $value->_isDefault = $values->getIsDefaultOrCurrent($this->_isDefault);
         $value->_enabled = $values->getEnabledOrCurrent($this->_enabled);
+        $value->_embeddedKey = $values->getEmbeddedKeyOrCurrent($this->_embeddedKey);
         $value->_version = $values->getVersionOrCurrent($this->_version);
         return $value;
     }
@@ -104,6 +110,7 @@ class Theme extends ThemeRef
         $data['name'] = $this->getName();
         $data['isDefault'] = $this->isIsDefault();
         $data['enabled'] = $this->isEnabled();
+        $data['embeddedKey'] = $this->getEmbeddedKey();
         $data['version'] = $this->getVersion();
         return $data;
     }
@@ -115,6 +122,7 @@ class Theme extends ThemeRef
           ->name($this->_name)
           ->isDefault($this->_isDefault)
           ->enabled($this->_enabled)
+          ->embeddedKey($this->_embeddedKey)
           ->version($this->_version);
     }
     public function getTheEvents(): array

@@ -118,6 +118,7 @@ uid:string
 name:string
 isDefault:boolean
 enabled:boolean
+embeddedKey:string
 version:integer
 list()
 retrieve()
@@ -153,6 +154,7 @@ code:string
 type:string
 content:binary
 enabled:boolean
+packageHash:string
 version:integer
 list()
 retrieve()
